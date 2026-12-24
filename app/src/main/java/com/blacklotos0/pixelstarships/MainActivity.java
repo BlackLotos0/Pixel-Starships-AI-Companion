@@ -12,9 +12,13 @@ import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.content.Context;
 import android.widget.ArrayAdapter;
+import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.Filter;
+import android.widget.Filterable;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -32,18 +36,28 @@ import java.io.InputStream;
 import java.net.URL;
 import javax.net.ssl.HttpsURLConnection;
 import java.nio.charset.StandardCharsets;
+import java.text.DateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import org.json.JSONException;
 
 public final class MainActivity extends Activity {
     private static final int PICK_IMAGE = 41;
     private static final int MAX_IMAGE_BYTES = 8 * 1024 * 1024;
     private static final int MAX_RESPONSE_BYTES = 1024 * 1024;
+    private static final int MAX_ROOM_CATALOG_BYTES = 8 * 1024 * 1024;
+    private static final String ROOM_CATALOG_URL = "https://pixyship.com/api/rooms";
+    private static final String ROOM_CATALOG_CACHE = "room_catalog.json";
     private static final String PREFERENCES = "companion";
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
@@ -106,6 +120,9 @@ public final class MainActivity extends Activity {
         Button simulateButton = addButton(page, "Сравнить пары экипажа");
         simulateButton.setOnClickListener(view -> simulate());
 
+        Button roomCatalogButton = addButton(page, "Открыть каталог всех отсеков");
+        roomCatalogButton.setOnClickListener(view -> openRoomCatalog());
+
         addHeading(page, "Обучение на ваших боях");
         outcomeSpinner = new Spinner(this);
         outcomeSpinner.setAdapter(new ArrayAdapter<>(
@@ -164,6 +181,336 @@ public final class MainActivity extends Activity {
             resultView.setText("Не удалось прочитать локальную историю боёв: " + error.getMessage());
             return;
         }
+        finishDiagnose(history, wins, losses);
+    }
+
+    private void openRoomCatalog() {
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                    .setTitle("Каталог отсеков")
+                    .setNegativeButton("Закрыть", (ignored, which) -> ignored.dismiss())
+                    .create();
+            LinearLayout content = new LinearLayout(this);
+            content.setOrientation(LinearLayout.VERTICAL);
+            int padding = dp(12);
+            content.setPadding(padding, padding, padding, padding);
+
+            TextView status = new TextView(this);
+            status.setText("Каталог загружается…");
+            content.addView(status);
+
+            EditText search = new EditText(this);
+            search.setHint("Поиск по названию или типу");
+            content.addView(search);
+
+            ListView list = new ListView(this);
+            content.addView(list, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(380)
+            ));
+
+            Button refresh = new Button(this);
+            refresh.setText("Обновить список из PixyShip");
+            content.addView(refresh);
+
+            dialog.setView(content);
+            dialog.show();
+            dialog.getWindow().setLayout(
+                    (int) (getResources().getDisplayMetrics().widthPixels * 0.94),
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+
+            JSONArray cached = readRoomCatalogCache();
+            if (cached != null) {
+                attachRoomCatalog(cached, search, list);
+                status.setText("Сохранённый каталог: " + cached.length() + " отсеков. "
+                        + readRoomCatalogCacheTime());
+            } else {
+                status.setText("Локального каталога пока нет. Подключитесь к интернету и обновите список.");
+            }
+
+            refresh.setOnClickListener(view -> fetchRoomCatalog(status, search, list, refresh));
+            if (cached == null) {
+                fetchRoomCatalog(status, search, list, refresh);
+            }
+        }
+
+    private void fetchRoomCatalog(
+            TextView status,
+            EditText search,
+            ListView list,
+            Button refresh
+    ) {
+            refresh.setEnabled(false);
+            status.setText("Загружаю каталог PixyShip…");
+            executor.execute(() -> {
+                HttpsURLConnection connection = null;
+                try {
+                    connection = (HttpsURLConnection) new URL(ROOM_CATALOG_URL).openConnection();
+                    connection.setRequestMethod("GET");
+                    connection.setConnectTimeout(10_000);
+                    connection.setReadTimeout(30_000);
+                    connection.setRequestProperty("Accept", "application/json");
+                    connection.setRequestProperty("Referer", "https://pixyship.com/");
+                    connection.setRequestProperty("Origin", "https://pixyship.com");
+                    connection.setRequestProperty(
+                            "User-Agent",
+                            "Mozilla/5.0 (Android) AppleWebKit/537.36 Chrome/126 Mobile Safari/537.36"
+                    );
+                    int responseCode = connection.getResponseCode();
+                    if (responseCode < 200 || responseCode >= 300) {
+                        throw new IllegalStateException("PixyShip вернул HTTP " + responseCode + ".");
+                    }
+                    byte[] response = readBounded(connection.getInputStream(), MAX_ROOM_CATALOG_BYTES);
+                    JSONArray rooms = parseRoomCatalog(response);
+                    persistRoomCatalog(response);
+                    runOnUiThread(() -> {
+                        attachRoomCatalog(rooms, search, list);
+                        status.setText("Каталог PixyShip обновлён: " + rooms.length() + " отсеков. "
+                                + DateFormat.getDateTimeInstance().format(new Date()));
+                        refresh.setEnabled(true);
+                    });
+                } catch (Exception error) {
+                    runOnUiThread(() -> {
+                        status.setText("Не удалось обновить каталог: " + error.getMessage()
+                                + (readRoomCatalogCache() == null
+                                ? "\nПроверьте интернет и попробуйте ещё раз."
+                                : "\nПоказан последний сохранённый каталог."));
+                        refresh.setEnabled(true);
+                    });
+                } finally {
+                    if (connection != null) {
+                        connection.disconnect();
+                    }
+                }
+            });
+        }
+
+    private void attachRoomCatalog(JSONArray rooms, EditText search, ListView list) {
+            RoomCatalogAdapter adapter = new RoomCatalogAdapter(rooms);
+            list.setAdapter(adapter);
+            if (search.getTag() == null) {
+                search.setTag(Boolean.TRUE);
+                search.addTextChangedListener(new android.text.TextWatcher() {
+                    @Override
+                    public void beforeTextChanged(CharSequence value, int start, int count, int after) {
+                    }
+
+                    @Override
+                    public void onTextChanged(CharSequence value, int start, int before, int count) {
+                        Object currentAdapter = list.getAdapter();
+                        if (currentAdapter instanceof RoomCatalogAdapter) {
+                            ((RoomCatalogAdapter) currentAdapter).getFilter().filter(value);
+                        }
+                    }
+
+                    @Override
+                    public void afterTextChanged(android.text.Editable value) {
+                    }
+                });
+            }
+            list.setOnItemClickListener((parent, view, position, id) -> {
+                JSONObject room = adapter.getItem(position);
+                if (room != null) {
+                    new AlertDialog.Builder(this)
+                            .setTitle(room.optString("name", "Отсек"))
+                            .setMessage(formatRoomDetails(room))
+                            .setPositiveButton("Закрыть", (ignored, which) -> ignored.dismiss())
+                            .show();
+                }
+            });
+        }
+
+    private JSONArray readRoomCatalogCache() {
+            try (InputStream input = openFileInput(ROOM_CATALOG_CACHE)) {
+                return parseRoomCatalog(readBounded(input, MAX_ROOM_CATALOG_BYTES));
+            } catch (Exception ignored) {
+                return null;
+            }
+        }
+
+    private String readRoomCatalogCacheTime() {
+            long savedAt = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+                    .getLong("room_catalog_saved_at", 0);
+            if (savedAt == 0) {
+                return "Время обновления неизвестно.";
+            }
+            return "Обновлён " + DateFormat.getDateTimeInstance().format(new Date(savedAt)) + ".";
+        }
+
+    private void persistRoomCatalog(byte[] response) throws Exception {
+            try (java.io.FileOutputStream output = openFileOutput(ROOM_CATALOG_CACHE, MODE_PRIVATE)) {
+                output.write(response);
+                output.getFD().sync();
+            }
+            getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+                    .edit()
+                    .putLong("room_catalog_saved_at", System.currentTimeMillis())
+                    .apply();
+        }
+
+    private static JSONArray parseRoomCatalog(byte[] response) throws JSONException {
+            JSONObject root = new JSONObject(new String(response, StandardCharsets.UTF_8));
+            Object data = root.has("data") ? root.opt("data") : root;
+            if (!(data instanceof JSONObject)) {
+                throw new JSONException("Ответ каталога имеет неверный формат.");
+            }
+            JSONObject roomMap = (JSONObject) data;
+            JSONArray rooms = new JSONArray();
+            java.util.Iterator<String> keys = roomMap.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                JSONObject room = roomMap.optJSONObject(key);
+                if (room == null || !room.has("id")) {
+                    continue;
+                }
+                rooms.put(room);
+            }
+            if (rooms.length() == 0) {
+                throw new JSONException("В ответе не найдено ни одного отсека.");
+            }
+            return rooms;
+        }
+
+    private String formatRoomDetails(JSONObject room) {
+            StringBuilder details = new StringBuilder();
+            appendRoomDetail(details, "ID", room, "id");
+            appendRoomDetail(details, "Тип", room, "type");
+            appendRoomDetail(details, "Уровень", room, "level");
+            appendRoomDetail(details, "Размер", room, "width", "×", "height");
+            appendRoomDetail(details, "Минимальный уровень корабля", room, "min_ship_level");
+            appendRoomDetail(details, "Потребление энергии", room, "power_use");
+            appendRoomDetail(details, "Генерация энергии", room, "power_gen");
+            appendRoomDetail(details, "Прочность", room, "hp");
+            appendRoomDetail(details, "Защита", room, "defense");
+            appendRoomDetail(details, "Вместимость", room, "capacity");
+            appendRoomDetail(details, "Перезарядка", room, "reload");
+            appendRoomDetail(details, "Дальность", room, "range");
+            appendRoomDetail(details, "Минимальная дальность", room, "min_range");
+            appendRoomDetail(details, "Урон отсеку", room, "system_damage");
+            appendRoomDetail(details, "Урон корпусу", room, "hull_damage");
+            appendRoomDetail(details, "Урон щиту", room, "shield_damage");
+            appendRoomDetail(details, "Урон экипажу", room, "character_damage");
+            appendRoomDetail(details, "Прямой урон отсеку", room, "direct_system_damage");
+            appendRoomDetail(details, "Залп", room, "volley");
+            appendRoomDetail(details, "Задержка залпа", room, "volley_delay");
+            appendRoomDetail(details, "Тип производства", room, "manufacture_type");
+            appendRoomDetail(details, "ID производимого отряда", room, "craft_design_id");
+            appendRoomDetail(details, "Вместимость производства", room, "manufacture_capacity");
+            appendRoomDetail(details, "Короткое имя", room, "short_name");
+            details.append("\nВсе поля PixyShip:\n").append(room.toString());
+            return details.toString();
+        }
+
+    private static void appendRoomDetail(
+                StringBuilder output,
+                String label,
+                JSONObject room,
+                String key
+        ) {
+            Object value = room.opt(key);
+            if (value != null && value != JSONObject.NULL && !value.toString().isEmpty()) {
+                output.append(label).append(": ").append(value).append('\n');
+            }
+        }
+
+        private final class RoomCatalogAdapter extends BaseAdapter implements android.widget.Filterable {
+            private final List<JSONObject> source = new ArrayList<>();
+            private List<JSONObject> visible = new ArrayList<>();
+            private final Filter filter = new Filter() {
+                @Override
+                protected FilterResults performFiltering(CharSequence constraint) {
+                    String query = constraint == null
+                            ? ""
+                            : constraint.toString().trim().toLowerCase(Locale.ROOT);
+                    List<JSONObject> matches = new ArrayList<>();
+                    for (JSONObject room : source) {
+                        String searchable = room.optString("name", "") + " "
+                                + room.optString("short_name", "") + " "
+                                + room.optString("type", "") + " "
+                                + room.optString("id", "");
+                        if (searchable.toLowerCase(Locale.ROOT).contains(query)) {
+                            matches.add(room);
+                        }
+                    }
+                    FilterResults results = new FilterResults();
+                    results.values = matches;
+                    results.count = matches.size();
+                    return results;
+                }
+
+                @Override
+                @SuppressWarnings("unchecked")
+                protected void publishResults(CharSequence constraint, FilterResults results) {
+                    visible = (List<JSONObject>) results.values;
+                    notifyDataSetChanged();
+                }
+            };
+
+            RoomCatalogAdapter(JSONArray rooms) {
+                for (int i = 0; i < rooms.length(); i++) {
+                    JSONObject room = rooms.optJSONObject(i);
+                    if (room != null) {
+                        source.add(room);
+                    }
+                }
+                Collections.sort(source, Comparator
+                        .comparing((JSONObject room) -> room.optString("type", ""))
+                        .thenComparing(room -> room.optString("name", "")));
+                visible = new ArrayList<>(source);
+            }
+
+            @Override
+            public int getCount() {
+                return visible.size();
+            }
+
+            @Override
+            public JSONObject getItem(int position) {
+                return visible.get(position);
+            }
+
+            @Override
+            public long getItemId(int position) {
+                return getItem(position).optLong("id", position);
+            }
+
+            @Override
+            public View getView(int position, View convertView, android.view.ViewGroup parent) {
+                TextView row = convertView instanceof TextView
+                        ? (TextView) convertView
+                        : new TextView(MainActivity.this);
+                JSONObject room = getItem(position);
+                row.setText(room.optString("name", "Отсек")
+                        + "  •  " + room.optString("type", "тип не указан")
+                        + "  •  ID " + room.optString("id", "?"));
+                row.setTextSize(15);
+                row.setPadding(dp(10), dp(12), dp(10), dp(12));
+                return row;
+            }
+
+            @Override
+            public Filter getFilter() {
+                return filter;
+            }
+        }
+
+    private static void appendRoomDetail(
+                StringBuilder output,
+                String label,
+                JSONObject room,
+                String firstKey,
+                String separator,
+                String secondKey
+        ) {
+            Object first = room.opt(firstKey);
+            Object second = room.opt(secondKey);
+            if (first != null && second != null
+                    && first != JSONObject.NULL && second != JSONObject.NULL) {
+                output.append(label).append(": ").append(first).append(separator).append(second).append('\n');
+            }
+        }
+
+    private void finishDiagnose(JSONArray history, int wins, int losses) {
         String currentRules = rulesInput.getText().toString().trim();
         for (int i = 0; i < history.length(); i++) {
             JSONObject item = history.optJSONObject(i);
@@ -487,6 +834,10 @@ public final class MainActivity extends Activity {
     }
 
     private static byte[] readBounded(InputStream stream) throws Exception {
+        return readBounded(stream, MAX_IMAGE_BYTES);
+    }
+
+    private static byte[] readBounded(InputStream stream, int maximumBytes) throws Exception {
         if (stream == null) {
             throw new IllegalArgumentException("Не удалось открыть выбранное изображение.");
         }
@@ -496,8 +847,9 @@ public final class MainActivity extends Activity {
             int count;
             while ((count = input.read(buffer)) != -1) {
                 total += count;
-                if (total > MAX_IMAGE_BYTES) {
-                    throw new IllegalArgumentException("Размер изображения превышает 8 МБ.");
+                if (total > maximumBytes) {
+                    throw new IllegalArgumentException("Размер загружаемых данных превышает "
+                            + maximumBytes / (1024 * 1024) + " МБ.");
                 }
                 output.write(buffer, 0, count);
             }

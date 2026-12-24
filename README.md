@@ -5,6 +5,7 @@ Android companion prototype for reviewing AI rules, comparing crew candidates in
 ## What works in this prototype
 
 - Checks AI commands written one per line as `condition_id -> action_id`; labels a small known subset, flags repeated conditions, and checks documented research gates.
+- Loads the current PixyShip room catalog, with name/type search, a detail view of every field the API returns, and a private on-device cache for offline browsing.
 - Saves win/loss and recommendation rating locally in Android app preferences.
 - Compares all two-person combinations from up to 12 user-entered crew candidates (`Name=rating`) using 500 repeatable trials per combination.
 - Adjusts the model's ranking using recorded outcomes and ratings for the same crew pair; the app shows how many personal battles influenced each estimate.
@@ -13,6 +14,8 @@ Android companion prototype for reviewing AI rules, comparing crew candidates in
 The simulator currently uses a generic, configurable rating model. It is not a reproduction of Pixel Starships combat mechanics, and its percentages must not be interpreted as real win probabilities. Rule diagnostics recognize only the bundled condition/action subset, flag repeated commands, and check its recorded research gates; they do not simulate the game's full AI semantics.
 
 The AI command label catalog currently contains 8 condition IDs and 10 action IDs. It is deliberately partial and documented in [`docs/ai-catalog-sources.md`](docs/ai-catalog-sources.md). An ID not in that subset is reported as unverified, not treated as invalid.
+
+The room list is fetched at runtime from the [PixyShip rooms API](https://pixyship.com/api/rooms), rather than copied into the repository. The app preserves the most recently fetched response in private app storage and can search that saved catalog offline. The detail screen shows all fields in each API record; parameters not supplied by PixyShip are not inferred.
 
 ## Build the Android app
 
