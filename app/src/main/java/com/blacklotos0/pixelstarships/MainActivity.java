@@ -397,7 +397,12 @@ public final class MainActivity extends Activity {
             appendRoomDetail(details, "ID производимого отряда", room, "craft_design_id");
             appendRoomDetail(details, "Вместимость производства", room, "manufacture_capacity");
             appendRoomDetail(details, "Короткое имя", room, "short_name");
-            details.append("\nВсе поля PixyShip:\n").append(room.toString());
+            details.append("\nВсе поля PixyShip:\n");
+            try {
+                details.append(room.toString(2));
+            } catch (JSONException error) {
+                details.append(room.toString());
+            }
             return details.toString();
         }
 
