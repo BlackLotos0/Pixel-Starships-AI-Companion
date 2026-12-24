@@ -3,61 +3,86 @@ package com.blacklotos0.pixelstarships.core;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class StrategyAnalyzer {
-    private static final Pattern RULE = Pattern.compile(
-            "^WHEN\\s+(.+?)\\s*->\\s*(.+)$",
-            Pattern.CASE_INSENSITIVE
-    );
+    private static final Pattern COMMAND = Pattern.compile("^(\\d+)\\s*->\\s*(\\d+)$");
 
-    public List<String> diagnose(String rulesText, int wins, int losses) {
-        if (wins < 0 || losses < 0) {
-            throw new IllegalArgumentException("Battle counts cannot be negative.");
+    public List<String> diagnose(String rulesText, int wins, int losses, int researchLevel) {
+        if (wins < 0 || losses < 0 || researchLevel < 0 || researchLevel > 1000) {
+            throw new IllegalArgumentException("Battle counts and research level are out of range.");
         }
         List<String> findings = new ArrayList<>();
-        Map<String, String> actionsByTrigger = new HashMap<>();
+        Map<Integer, Integer> actionsByCondition = new HashMap<>();
         String[] lines = rulesText == null ? new String[0] : rulesText.split("\\R");
-        int ruleCount = 0;
+        int commandCount = 0;
 
         for (int i = 0; i < lines.length; i++) {
             String line = lines[i].trim();
             if (line.isEmpty()) {
                 continue;
             }
-            Matcher matcher = RULE.matcher(line);
+            Matcher matcher = COMMAND.matcher(line);
             if (!matcher.matches()) {
                 findings.add("Строка " + (i + 1)
-                        + ": ожидается формат WHEN условие -> действие.");
+                        + ": укажите ID условия и действия, например 33 -> 6.");
                 continue;
             }
-            ruleCount++;
-            String trigger = matcher.group(1).trim().toLowerCase(Locale.ROOT);
-            String action = matcher.group(2).trim().toLowerCase(Locale.ROOT);
-            String previousAction = actionsByTrigger.putIfAbsent(trigger, action);
+            int conditionId;
+            int actionId;
+            try {
+                conditionId = Integer.parseInt(matcher.group(1));
+                actionId = Integer.parseInt(matcher.group(2));
+            } catch (NumberFormatException error) {
+                findings.add("Строка " + (i + 1) + ": ID слишком велик.");
+                continue;
+            }
+            commandCount++;
+
+            AiRuleCatalog.Entry condition = AiRuleCatalog.condition(conditionId);
+            AiRuleCatalog.Entry action = AiRuleCatalog.action(actionId);
+            if (condition == null) {
+                findings.add("Строка " + (i + 1) + ": ID условия " + conditionId
+                        + " отсутствует в локальном каталоге; его смысл не проверен.");
+            } else {
+                findings.add("Строка " + (i + 1) + ": " + condition.getName()
+                        + " -> " + (action == null ? "действие " + actionId : action.getName()) + ".");
+                if (condition.getRequiredResearch() > researchLevel) {
+                    findings.add("Строка " + (i + 1) + ": условие требует исследование уровня "
+                            + condition.getRequiredResearch() + ".");
+                }
+            }
+            if (action == null) {
+                findings.add("Строка " + (i + 1) + ": ID действия " + actionId
+                        + " отсутствует в локальном каталоге; его смысл не проверен.");
+            } else if (action.getRequiredResearch() > researchLevel) {
+                findings.add("Строка " + (i + 1) + ": действие требует исследование уровня "
+                        + action.getRequiredResearch() + ".");
+            }
+
+            Integer previousAction = actionsByCondition.putIfAbsent(conditionId, actionId);
             if (previousAction != null) {
-                if (!previousAction.equals(action)) {
-                    findings.add("Условие «" + matcher.group(1).trim()
-                            + "» связано с разными действиями; проверьте приоритет.");
+                if (previousAction == actionId) {
+                    findings.add("Строка " + (i + 1) + ": точная пара условия/действия уже встречалась.");
                 } else {
-                    findings.add("Повторяется правило для условия «" + matcher.group(1).trim() + "».");
+                    findings.add("Строка " + (i + 1) + ": это условие уже встречалось с другим действием; "
+                            + "проверьте порядок команд.");
                 }
             }
         }
 
-        if (ruleCount == 0) {
-            findings.add("Не найдено ни одного правила в поддерживаемом текстовом формате.");
+        if (commandCount == 0) {
+            findings.add("Не найдено команд в формате ID_условия -> ID_действия.");
         }
         if (wins + losses >= 5 && losses > wins) {
             findings.add("В сохранённой истории поражений больше, чем побед ("
                     + losses + " против " + wins + "); проверьте последние настройки.");
         }
-        if (findings.isEmpty()) {
-            findings.add("Формат правил выглядит согласованным. Семантика игровых условий этим не проверяется.");
-        }
+        findings.add("Локальный каталог неполный: "
+                + AiRuleCatalog.conditionCount() + " условий и "
+                + AiRuleCatalog.actionCount() + " действий; неизвестные ID не считаются ошибкой.");
         return findings;
     }
 }

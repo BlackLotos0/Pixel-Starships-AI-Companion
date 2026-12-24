@@ -4,13 +4,15 @@ Android companion prototype for reviewing AI rules, comparing crew candidates in
 
 ## What works in this prototype
 
-- Checks rules written one per line as `WHEN condition -> action`; flags malformed, repeated, and conflicting triggers.
+- Checks AI commands written one per line as `condition_id -> action_id`; labels a small known subset, flags repeated conditions, and checks documented research gates.
 - Saves win/loss and recommendation rating locally in Android app preferences.
 - Compares all two-person combinations from up to 12 user-entered crew candidates (`Name=rating`) using 500 repeatable trials per combination.
 - Adjusts the model's ranking using recorded outcomes and ratings for the same crew pair; the app shows how many personal battles influenced each estimate.
 - Offers screenshot upload only after an explicit confirmation. Extracted JSON is editable and saved on-device only after a separate confirmation; the original image is not saved. The Android app requires an HTTPS service URL, and the Gemini API key stays on the server.
 
-The simulator currently uses a generic, configurable rating model. It is not a reproduction of Pixel Starships combat mechanics, and its percentages must not be interpreted as real win probabilities. Rule diagnostics verify only text format and simple conflicts; they do not know the game's AI semantics. Integrating a verified ruleset and meaningful in-game stats is a prerequisite for accurate analysis.
+The simulator currently uses a generic, configurable rating model. It is not a reproduction of Pixel Starships combat mechanics, and its percentages must not be interpreted as real win probabilities. Rule diagnostics recognize only the bundled condition/action subset, flag repeated commands, and check its recorded research gates; they do not simulate the game's full AI semantics.
+
+The AI command label catalog currently contains 8 condition IDs and 10 action IDs. It is deliberately partial and documented in [`docs/ai-catalog-sources.md`](docs/ai-catalog-sources.md). An ID not in that subset is reported as unverified, not treated as invalid.
 
 ## Build the Android app
 

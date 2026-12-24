@@ -48,6 +48,7 @@ public final class MainActivity extends Activity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     private EditText rulesInput;
+    private EditText researchInput;
     private EditText crewInput;
     private EditText playedCrewInput;
     private EditText attackInput;
@@ -88,9 +89,10 @@ public final class MainActivity extends Activity {
         title.setTextSize(24);
         title.setTypeface(null, Typeface.BOLD);
         page.addView(title);
-        addText(page, "Данные сохраняются на устройстве. Диагностика проверяет только формат правил и вашу историю, а симулятор является приближённой моделью, не точной копией игры.");
+        addText(page, "Правила вводятся как ID условия -> ID действия. Локальный каталог неполный; неизвестные команды отмечаются как непроверенные. Симулятор приближённый и не является точной копией игры.");
 
-        rulesInput = addField(page, "Правила ИИ (WHEN условие -> действие, по одному на строку)", "WHEN room damaged -> repair");
+        rulesInput = addField(page, "Команды ИИ (ID условия -> ID действия, одна на строку)", "33 -> 6");
+        researchInput = addField(page, "Уровень исследования ИИ (0–1000)", "100", true);
         crewInput = addField(page, "Кандидаты экипажа (Имя=оценка 0–100)", "Medic=72\nGunner=80\nEngineer=75");
         playedCrewInput = addField(page, "Экипаж, использованный в сохранённом бою (Имя + Имя)", "Medic + Gunner");
         attackInput = addField(page, "Ваша атака (условная оценка 0–100)", "65", true);
@@ -168,7 +170,18 @@ public final class MainActivity extends Activity {
                 }
             }
         }
-        List<String> findings = new StrategyAnalyzer().diagnose(currentRules, wins, losses);
+        List<String> findings;
+        try {
+            findings = new StrategyAnalyzer().diagnose(
+                    currentRules,
+                    wins,
+                    losses,
+                    readResearch(researchInput)
+            );
+        } catch (IllegalArgumentException error) {
+            resultView.setText(error.getMessage());
+            return;
+        }
         StringBuilder text = new StringBuilder("Проверка:\n");
         for (String finding : findings) {
             text.append("• ").append(finding).append('\n');
@@ -477,6 +490,18 @@ public final class MainActivity extends Activity {
             int value = Integer.parseInt(field.getText().toString().trim());
             if (value < 0 || value > 100) {
                 throw new NumberFormatException();
+            }
+
+            private static int readResearch(EditText field) {
+                try {
+                    int value = Integer.parseInt(field.getText().toString().trim());
+                    if (value < 0 || value > 1000) {
+                        throw new NumberFormatException();
+                    }
+                    return value;
+                } catch (NumberFormatException error) {
+                    throw new IllegalArgumentException("Уровень исследования должен быть целым числом от 0 до 1000.");
+                }
             }
             return value;
         } catch (NumberFormatException error) {

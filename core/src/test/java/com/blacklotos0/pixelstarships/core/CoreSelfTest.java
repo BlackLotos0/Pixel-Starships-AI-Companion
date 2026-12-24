@@ -6,22 +6,35 @@ import java.util.List;
 
 public final class CoreSelfTest {
     public static void main(String[] args) {
-        diagnosesConflictingRulesAndLosses();
+        diagnosesKnownAiCommandsAndLosses();
+        detectsUnavailableResearchAndUnknownIds();
         ranksCrewCandidatesDeterministically();
         learnsFromPersonalCrewFeedback();
         rejectsInvalidRatings();
         System.out.println("Core self-tests passed.");
     }
 
-    private static void diagnosesConflictingRulesAndLosses() {
+    private static void diagnosesKnownAiCommandsAndLosses() {
         StrategyAnalyzer analyzer = new StrategyAnalyzer();
         List<String> findings = analyzer.diagnose(
-                "WHEN room damaged -> repair\nWHEN room damaged -> attack",
+                "33 -> 6\n33 -> 34",
                 1,
-                5
+                5,
+                100
         );
-        require(contains(findings, "разными действиями"), "expected conflicting-rule diagnostic");
+        require(contains(findings, "Friendly Room HP < 100%"),
+                "expected known Pixel Starships condition label");
+        require(contains(findings, "это условие уже встречалось"),
+                "expected repeated-condition diagnostic");
         require(contains(findings, "поражений больше"), "expected battle-history diagnostic");
+    }
+
+    private static void detectsUnavailableResearchAndUnknownIds() {
+        List<String> findings = new StrategyAnalyzer().diagnose("53 -> 88\n999 -> 6", 0, 0, 100);
+        require(contains(findings, "требует исследование уровня 213"),
+                "expected required-research diagnostic");
+        require(contains(findings, "ID условия 999 отсутствует"),
+                "expected unknown catalog entry to be reported as unverifiable");
     }
 
     private static void ranksCrewCandidatesDeterministically() {
