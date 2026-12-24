@@ -137,6 +137,11 @@ public final class MainActivity extends Activity {
         extractedFieldsInput.setSingleLine(false);
         extractedFieldsInput.setMinLines(5);
         extractedFieldsInput.setGravity(android.view.Gravity.TOP);
+        Button applyExtractedFieldsButton = addButton(
+                extractionReviewPanel,
+                "Заполнить форму анализа проверенными данными"
+        );
+        applyExtractedFieldsButton.setOnClickListener(view -> applyExtractedFields());
         saveExtractedFieldsButton = addButton(extractionReviewPanel, "Сохранить проверенные поля локально");
         saveExtractedFieldsButton.setOnClickListener(view -> saveExtractedFields());
         page.addView(extractionReviewPanel);
@@ -274,6 +279,121 @@ public final class MainActivity extends Activity {
         } catch (org.json.JSONException error) {
             resultView.setText("Исправьте JSON распознанных полей перед сохранением: " + error.getMessage());
         }
+    }
+
+    private void applyExtractedFields() {
+        hideKeyboard();
+        try {
+            JSONObject fields = new JSONObject(extractedFieldsInput.getText().toString());
+            List<String> applied = new ArrayList<>();
+            List<String> commandLines = new ArrayList<>();
+            List<String> crewLines = new ArrayList<>();
+            JSONArray commands = fields.optJSONArray("ai_commands");
+            if (fields.has("ai_commands") && !fields.isNull("ai_commands") && commands == null) {
+                throw new IllegalArgumentException("ai_commands должен быть JSON-массивом.");
+            }
+            if (commands != null && commands.length() > 0) {
+                for (int i = 0; i < commands.length(); i++) {
+                    JSONObject command = commands.optJSONObject(i);
+                    if (command == null) {
+                        throw new IllegalArgumentException("Каждая команда ИИ должна быть JSON-объектом.");
+                    }
+                    int conditionId = requiredInteger(command, "condition_id");
+                    int actionId = requiredInteger(command, "action_id");
+                    if (conditionId < 1 || actionId < 1) {
+                        throw new IllegalArgumentException("ID условий и действий должны быть положительными.");
+                    }
+                    commandLines.add(conditionId + " -> " + actionId);
+                }
+                applied.add("команды ИИ");
+            }
+
+            JSONArray crew = fields.optJSONArray("crew_candidates");
+            if (fields.has("crew_candidates") && !fields.isNull("crew_candidates") && crew == null) {
+                throw new IllegalArgumentException("crew_candidates должен быть JSON-массивом.");
+            }
+            int unratedCrew = 0;
+            if (crew != null) {
+                for (int i = 0; i < crew.length(); i++) {
+                    JSONObject member = crew.optJSONObject(i);
+                    if (member == null) {
+                        throw new IllegalArgumentException("Каждый кандидат экипажа должен быть JSON-объектом.");
+                    }
+                    String name = member.optString("name", "").trim();
+                    if (name.isEmpty()) {
+                        throw new IllegalArgumentException("У кандидата экипажа должно быть имя.");
+                    }
+                    if (!member.has("rating") || member.isNull("rating")) {
+                        unratedCrew++;
+                        continue;
+                    }
+                    int rating = requiredInteger(member, "rating");
+                    CrewCandidate candidate = new CrewCandidate(name, rating);
+                    crewLines.add(candidate.getName() + "=" + candidate.getRating());
+                }
+            }
+            if (!crewLines.isEmpty()) {
+                applied.add("экипаж");
+            }
+
+            Object rawBattleResult = fields.opt("battle_result");
+            if (rawBattleResult != null && rawBattleResult != JSONObject.NULL
+                    && !(rawBattleResult instanceof String)) {
+                throw new IllegalArgumentException("battle_result должен быть строкой.");
+            }
+            String battleResult = fields.optString("battle_result", "unknown");
+            int outcomeSelection = -1;
+            if ("win".equalsIgnoreCase(battleResult)) {
+                outcomeSelection = 0;
+                applied.add("результат боя: победа");
+            } else if ("loss".equalsIgnoreCase(battleResult)) {
+                outcomeSelection = 1;
+                applied.add("результат боя: поражение");
+            } else if (!"unknown".equalsIgnoreCase(battleResult)) {
+                throw new IllegalArgumentException("battle_result должен быть win, loss или unknown.");
+            }
+
+            if (applied.isEmpty() && unratedCrew == 0) {
+                resultView.setText("В проверенных данных нет команд, оценённого экипажа или результата боя.");
+                return;
+            }
+            if (!commandLines.isEmpty()) {
+                rulesInput.setText(String.join("\n", commandLines));
+            }
+            if (!crewLines.isEmpty()) {
+                crewInput.setText(String.join("\n", crewLines));
+            }
+            if (outcomeSelection >= 0) {
+                outcomeSpinner.setSelection(outcomeSelection);
+            }
+            String message = applied.isEmpty()
+                    ? "Нечего перенести в форму."
+                    : "Заполнено: " + String.join(", ", applied) + ".";
+            if (unratedCrew > 0) {
+                message += " Кандидатов без видимой оценки пропущено: " + unratedCrew
+                        + "; укажите их оценки вручную.";
+            }
+            message += " Данные не сохранены; проверьте форму и сохраните бой отдельно.";
+            resultView.setText(message);
+        } catch (org.json.JSONException error) {
+            resultView.setText("Исправьте JSON распознанных полей перед применением: " + error.getMessage());
+        } catch (IllegalArgumentException error) {
+            resultView.setText(error.getMessage());
+        }
+    }
+
+    private static int requiredInteger(JSONObject object, String key) {
+        Object value = object.opt(key);
+        if (!(value instanceof Number)) {
+            throw new IllegalArgumentException(key + " должен быть целым числом.");
+        }
+        double numericValue = ((Number) value).doubleValue();
+        if (numericValue != Math.rint(numericValue)
+                || numericValue < Integer.MIN_VALUE
+                || numericValue > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException(key + " должен быть целым числом.");
+        }
+        return (int) numericValue;
     }
 
     private JSONArray getVerifiedImports() throws org.json.JSONException {

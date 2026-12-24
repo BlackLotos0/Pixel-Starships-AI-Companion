@@ -53,9 +53,15 @@ def analyze_with_gemini(mime_type, image_bytes, api_key):
                 {
                     "text": (
                         "Analyze this Pixel Starships game screenshot. Extract only information "
-                        "visible in the image. Do not invent missing values. Return a JSON object "
-                        "with keys 'summary', 'extracted_fields' (object), and 'uncertainties' "
-                        "(array of strings). Use null for unreadable values."
+                            "visible in the image. Do not invent missing values. Return a JSON object "
+                            "with keys 'summary', 'extracted_fields' (object), and 'uncertainties' "
+                            "(array of strings). In extracted_fields, use 'ai_commands' as an array "
+                            "of objects with numeric condition_id and action_id only when both IDs "
+                            "are visibly present; use an empty array otherwise. Use 'crew_candidates' "
+                            "as an array of objects with visible name and integer rating from 0 to 100; "
+                            "set rating to null when no numeric rating is visibly shown. Use "
+                            "'battle_result' as 'win', 'loss', or 'unknown'. Never infer game ratings "
+                            "or IDs from character art or names."
                     )
                 },
                 {
