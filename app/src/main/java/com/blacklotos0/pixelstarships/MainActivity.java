@@ -491,21 +491,21 @@ public final class MainActivity extends Activity {
             if (value < 0 || value > 100) {
                 throw new NumberFormatException();
             }
-
-            private static int readResearch(EditText field) {
-                try {
-                    int value = Integer.parseInt(field.getText().toString().trim());
-                    if (value < 0 || value > 1000) {
-                        throw new NumberFormatException();
-                    }
-                    return value;
-                } catch (NumberFormatException error) {
-                    throw new IllegalArgumentException("Уровень исследования должен быть целым числом от 0 до 1000.");
-                }
-            }
             return value;
         } catch (NumberFormatException error) {
             throw new IllegalArgumentException("Все оценки должны быть целыми числами от 0 до 100.");
+        }
+    }
+
+    private static int readResearch(EditText field) {
+        try {
+            int value = Integer.parseInt(field.getText().toString().trim());
+            if (value < 0 || value > 1000) {
+                throw new NumberFormatException();
+            }
+            return value;
+        } catch (NumberFormatException error) {
+            throw new IllegalArgumentException("Уровень исследования должен быть целым числом от 0 до 1000.");
         }
     }
 
@@ -521,10 +521,14 @@ public final class MainActivity extends Activity {
         page.addView(caption);
         EditText field = new EditText(this);
         field.setText(value);
-        field.setSingleLine(!label.startsWith("Правила") && !label.startsWith("Кандидаты"));
+        field.setSingleLine(!label.startsWith("Команды ИИ")
+                && !label.startsWith("Кандидаты")
+                && !label.startsWith("Распознанные поля"));
         if (numeric) {
             field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        } else if (label.startsWith("Правила") || label.startsWith("Кандидаты")) {
+        } else if (label.startsWith("Команды ИИ")
+                || label.startsWith("Кандидаты")
+                || label.startsWith("Распознанные поля")) {
             field.setMinLines(2);
             field.setGravity(android.view.Gravity.TOP);
         } else if (label.startsWith("HTTPS")) {
