@@ -1,7 +1,14 @@
 import base64
+import json
+import os
+import threading
 import unittest
+from http.server import ThreadingHTTPServer
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
-from gemini_server import extract_model_json, parse_image_payload
+from gemini_server import Handler, extract_model_json, parse_image_payload
 
 
 class GeminiServerTests(unittest.TestCase):
@@ -33,6 +40,30 @@ class GeminiServerTests(unittest.TestCase):
             extract_model_json({
                 "candidates": [{"content": {"parts": [{"text": "not json"}]}}]
             })
+
+    def test_endpoint_requires_a_server_side_key(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        payload = json.dumps({
+            "mime_type": "image/png",
+            "image_base64": base64.b64encode(b"image bytes").decode("ascii"),
+        }).encode("utf-8")
+        request = Request(
+            f"http://127.0.0.1:{server.server_port}/analyze",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with patch.dict(os.environ, {"GEMINI_API_KEY": ""}):
+                with self.assertRaises(HTTPError) as error:
+                    urlopen(request, timeout=3)
+            self.assertEqual(error.exception.code, 503)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
 
 
 if __name__ == "__main__":

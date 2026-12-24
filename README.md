@@ -8,7 +8,7 @@ Android companion prototype for reviewing AI rules, comparing crew candidates in
 - Saves win/loss and recommendation rating locally in Android app preferences.
 - Compares all two-person combinations from up to 12 user-entered crew candidates (`Name=rating`) using 500 repeatable trials per combination.
 - Adjusts the model's ranking using recorded outcomes and ratings for the same crew pair; the app shows how many personal battles influenced each estimate.
-- Offers screenshot upload only after an explicit confirmation. The Android app requires an HTTPS service URL; the Gemini API key stays on the server.
+- Offers screenshot upload only after an explicit confirmation. Extracted JSON is editable and saved on-device only after a separate confirmation; the original image is not saved. The Android app requires an HTTPS service URL, and the Gemini API key stays on the server.
 
 The simulator currently uses a generic, configurable rating model. It is not a reproduction of Pixel Starships combat mechanics, and its percentages must not be interpreted as real win probabilities. Rule diagnostics verify only text format and simple conflicts; they do not know the game's AI semantics. Integrating a verified ruleset and meaningful in-game stats is a prerequisite for accurate analysis.
 

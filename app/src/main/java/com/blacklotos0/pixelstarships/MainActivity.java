@@ -43,6 +43,7 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     private static final int PICK_IMAGE = 41;
     private static final int MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+    private static final int MAX_RESPONSE_BYTES = 1024 * 1024;
     private static final String PREFERENCES = "companion";
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
@@ -55,8 +56,12 @@ public final class MainActivity extends Activity {
     private EditText enemyDefenseInput;
     private EditText endpointInput;
     private EditText ratingInput;
+    private EditText extractedFieldsInput;
     private Spinner outcomeSpinner;
     private TextView resultView;
+    private TextView extractionSummaryView;
+    private LinearLayout extractionReviewPanel;
+    private Button saveExtractedFieldsButton;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -116,6 +121,23 @@ public final class MainActivity extends Activity {
         endpointInput = addField(page, "HTTPS URL вашего сервера анализа", "");
         Button imageButton = addButton(page, "Выбрать скриншот");
         imageButton.setOnClickListener(view -> chooseScreenshot());
+
+        extractionReviewPanel = new LinearLayout(this);
+        extractionReviewPanel.setOrientation(LinearLayout.VERTICAL);
+        extractionReviewPanel.setVisibility(View.GONE);
+        extractionSummaryView = new TextView(this);
+        extractionReviewPanel.addView(extractionSummaryView);
+        extractedFieldsInput = addField(
+                extractionReviewPanel,
+                "Распознанные поля (исправьте при необходимости, затем подтвердите)",
+                ""
+        );
+        extractedFieldsInput.setSingleLine(false);
+        extractedFieldsInput.setMinLines(5);
+        extractedFieldsInput.setGravity(android.view.Gravity.TOP);
+        saveExtractedFieldsButton = addButton(extractionReviewPanel, "Сохранить проверенные поля локально");
+        saveExtractedFieldsButton.setOnClickListener(view -> saveExtractedFields());
+        page.addView(extractionReviewPanel);
 
         resultView = new TextView(this);
         resultView.setTextSize(16);
@@ -221,6 +243,32 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void saveExtractedFields() {
+        hideKeyboard();
+        try {
+            JSONObject fields = new JSONObject(extractedFieldsInput.getText().toString());
+            JSONArray imports = getVerifiedImports();
+            JSONObject verifiedImport = new JSONObject();
+            verifiedImport.put("fields", fields);
+            verifiedImport.put("timestamp", System.currentTimeMillis());
+            imports.put(verifiedImport);
+            getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+                    .edit()
+                    .putString("verified_imports", imports.toString())
+                    .apply();
+            resultView.setText("Проверенные поля сохранены локально. Исходный скриншот не сохранялся.");
+            extractionReviewPanel.setVisibility(View.GONE);
+        } catch (org.json.JSONException error) {
+            resultView.setText("Исправьте JSON распознанных полей перед сохранением: " + error.getMessage());
+        }
+    }
+
+    private JSONArray getVerifiedImports() throws org.json.JSONException {
+        String stored = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+                .getString("verified_imports", "[]");
+        return new JSONArray(stored);
+    }
+
     private void chooseScreenshot() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.setType("image/*");
@@ -283,10 +331,22 @@ public final class MainActivity extends Activity {
                     throw new IllegalStateException("Сервер анализа вернул HTTP " + status + ".");
                 }
                 JSONObject result = new JSONObject(response);
-                runOnUiThread(() -> resultView.setText(
-                        "Gemini — проверьте распознанные данные перед использованием:\n"
-                                + result.toString()
-                ));
+                JSONObject extractedFields = result.optJSONObject("extracted_fields");
+                if (extractedFields == null) {
+                    throw new IllegalStateException("Ответ Gemini не содержит объекта extracted_fields.");
+                }
+                String summary = result.optString("summary", "Проверьте распознанные значения.");
+                String uncertainties = result.optJSONArray("uncertainties") == null
+                        ? "Не указаны"
+                        : result.optJSONArray("uncertainties").toString();
+                runOnUiThread(() -> {
+                    extractionSummaryView.setText(
+                            "Сводка: " + summary + "\nНеуверенные значения: " + uncertainties
+                    );
+                    extractedFieldsInput.setText(extractedFields.toString());
+                    extractionReviewPanel.setVisibility(View.VISIBLE);
+                    resultView.setText("Проверьте и при необходимости исправьте поля перед сохранением.");
+                });
             } catch (Exception error) {
                 runOnUiThread(() -> resultView.setText("Не удалось проанализировать изображение: " + error.getMessage()));
             }
@@ -318,8 +378,13 @@ public final class MainActivity extends Activity {
         }
         try (InputStream input = stream; ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[4096];
+            int total = 0;
             int count;
             while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > MAX_RESPONSE_BYTES) {
+                    throw new IllegalArgumentException("Ответ сервера превышает 1 МБ.");
+                }
                 output.write(buffer, 0, count);
             }
             return output.toString(StandardCharsets.UTF_8.name());
