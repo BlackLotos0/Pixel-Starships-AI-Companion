@@ -1,0 +1,237 @@
+package com.blacklotos0.pixelstarships;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.view.MotionEvent;
+import android.view.View;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+final class ShipLayoutView extends View {
+    interface CellListener {
+        void onCellTapped(int column, int row);
+    }
+
+    interface RoomMoveListener {
+        void onRoomMoved(int roomIndex, int column, int row);
+    }
+
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private JSONArray rooms = new JSONArray();
+    private int columns = 10;
+    private int rows = 8;
+    private String hullMask = "";
+    private CellListener listener;
+    private RoomMoveListener moveListener;
+    private int draggedRoom = -1;
+    private int grabOffsetX;
+    private int grabOffsetY;
+    private int previewX;
+    private int previewY;
+    private float downX;
+    private float downY;
+    private boolean moved;
+
+    ShipLayoutView(Context context) {
+        super(context);
+        setMinimumHeight((int) (300 * getResources().getDisplayMetrics().density));
+        setBackgroundColor(0xff101923);
+    }
+
+    void setLayout(int columns, int rows, String hullMask, JSONArray rooms) {
+        this.columns = columns;
+        this.rows = rows;
+        this.hullMask = hullMask == null ? "" : hullMask;
+        this.rooms = rooms;
+        invalidate();
+    }
+
+    void setCellListener(CellListener listener) {
+        this.listener = listener;
+    }
+
+    void setRoomMoveListener(RoomMoveListener listener) {
+        moveListener = listener;
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        float cell = cellSize();
+        float left = (getWidth() - columns * cell) / 2f;
+        float top = (getHeight() - rows * cell) / 2f;
+
+        paint.setColor(0xff263746);
+        paint.setStyle(Paint.Style.FILL);
+        for (int y = 0; y < rows; y++) {
+            for (int x = 0; x < columns; x++) {
+                boolean insideHull = hullMask.length() != columns * rows
+                        || hullMask.charAt(y * columns + x) == '1';
+                if (insideHull) {
+                    canvas.drawRect(
+                            left + x * cell + 1,
+                            top + y * cell + 1,
+                            left + (x + 1) * cell - 1,
+                            top + (y + 1) * cell - 1,
+                            paint
+                    );
+                }
+            }
+        }
+        for (int i = 0; i < rooms.length(); i++) {
+            if (i == draggedRoom) {
+                continue;
+            }
+            JSONObject room = rooms.optJSONObject(i);
+            if (room == null) {
+                continue;
+            }
+            drawRoom(canvas, room, left, top, cell, room.optInt("x"), room.optInt("y"), 255);
+        }
+        if (draggedRoom >= 0) {
+            JSONObject room = rooms.optJSONObject(draggedRoom);
+            if (room != null) {
+                drawRoom(canvas, room, left, top, cell, previewX, previewY, moved ? 190 : 255);
+            }
+        }
+
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(1);
+        paint.setColor(0xff6e8799);
+        for (int x = 0; x <= columns; x++) {
+            float px = left + x * cell;
+            canvas.drawLine(px, top, px, top + rows * cell, paint);
+        }
+        for (int y = 0; y <= rows; y++) {
+            float py = top + y * cell;
+            canvas.drawLine(left, py, left + columns * cell, py, paint);
+        }
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0xffd5e0e8);
+        paint.setTextSize(12 * getResources().getDisplayMetrics().density);
+        canvas.drawText("Перетащите отсек, чтобы переместить его", 8, getHeight() - 8, paint);
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        float cell = cellSize();
+        float left = (getWidth() - columns * cell) / 2f;
+        float top = (getHeight() - rows * cell) / 2f;
+        int column = (int) ((event.getX() - left) / cell);
+        int row = (int) ((event.getY() - top) / cell);
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downX = event.getX();
+                downY = event.getY();
+                draggedRoom = roomAt(column, row);
+                moved = false;
+                if (draggedRoom >= 0) {
+                    if (getParent() != null) {
+                        getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    JSONObject room = rooms.optJSONObject(draggedRoom);
+                    grabOffsetX = column - room.optInt("x");
+                    grabOffsetY = row - room.optInt("y");
+                    previewX = room.optInt("x");
+                    previewY = room.optInt("y");
+                }
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (draggedRoom >= 0) {
+                    JSONObject room = rooms.optJSONObject(draggedRoom);
+                    float dragThreshold = 6 * getResources().getDisplayMetrics().density;
+                    if (room != null && (Math.abs(event.getX() - downX) > dragThreshold
+                            || Math.abs(event.getY() - downY) > dragThreshold)) {
+                        previewX = column - grabOffsetX;
+                        previewY = row - grabOffsetY;
+                        moved = moved || previewX != room.optInt("x") || previewY != room.optInt("y");
+                        invalidate();
+                    }
+                }
+                return true;
+            case MotionEvent.ACTION_UP:
+                if (draggedRoom >= 0) {
+                    int movedRoom = draggedRoom;
+                    if (moved && moveListener != null) {
+                        moveListener.onRoomMoved(movedRoom, previewX, previewY);
+                    } else if (listener != null && column >= 0 && column < columns
+                            && row >= 0 && row < rows) {
+                        listener.onCellTapped(column, row);
+                    }
+                    draggedRoom = -1;
+                    if (getParent() != null) {
+                        getParent().requestDisallowInterceptTouchEvent(false);
+                    }
+                    invalidate();
+                    return true;
+                }
+                if (listener != null && column >= 0 && column < columns
+                        && row >= 0 && row < rows) {
+                    int index = row * columns + column;
+                    if (hullMask.length() != columns * rows || hullMask.charAt(index) == '1') {
+                        listener.onCellTapped(column, row);
+                    }
+                }
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                draggedRoom = -1;
+                if (getParent() != null) {
+                    getParent().requestDisallowInterceptTouchEvent(false);
+                }
+                invalidate();
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    private int roomAt(int column, int row) {
+        for (int i = rooms.length() - 1; i >= 0; i--) {
+            JSONObject room = rooms.optJSONObject(i);
+            if (room != null && column >= room.optInt("x") && column < room.optInt("x")
+                    + Math.max(1, room.optInt("width", 1))
+                    && row >= room.optInt("y") && row < room.optInt("y")
+                    + Math.max(1, room.optInt("height", 1))) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private void drawRoom(
+            Canvas canvas,
+            JSONObject room,
+            float left,
+            float top,
+            float cell,
+            int x,
+            int y,
+            int alpha
+    ) {
+        int width = Math.max(1, room.optInt("width", 1));
+        int height = Math.max(1, room.optInt("height", 1));
+        paint.setColor(room.optInt("color", 0xff41677f));
+        paint.setAlpha(alpha);
+        RectF rectangle = new RectF(
+                left + x * cell + 2,
+                top + y * cell + 2,
+                left + (x + width) * cell - 2,
+                top + (y + height) * cell - 2
+        );
+        canvas.drawRoundRect(rectangle, 5, 5, paint);
+        paint.setColor(0xffffffff);
+        paint.setAlpha(alpha);
+        paint.setTextSize(Math.max(9, cell * 0.18f));
+        canvas.drawText(room.optString("name", "Отсек"), rectangle.left + 5, rectangle.centerY(), paint);
+        paint.setAlpha(255);
+    }
+
+    private float cellSize() {
+        float horizontal = getWidth() / (float) Math.max(1, columns);
+        float vertical = getHeight() / (float) Math.max(1, rows);
+        return Math.max(1, Math.min(horizontal, vertical));
+    }
+}

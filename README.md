@@ -5,7 +5,8 @@ Android companion prototype for reviewing AI rules, comparing crew candidates in
 ## What works in this prototype
 
 - Checks AI commands written one per line as `condition_id -> action_id`; labels a small known subset, flags repeated conditions, and checks documented research gates.
-- Loads the current PixyShip room catalog, with name/type search, a detail view of every field the API returns, and a private on-device cache for offline browsing.
+- Loads an offline room-catalog snapshot, with filters and detail views; refreshes from the PixyShip rooms API when online and caches the latest response on-device.
+- Provides a personal ship-layout editor: choose a known hull when available, place rooms from the catalog, drag rooms to rearrange them, and save named layouts in separate local profiles. Placement is checked against known hull masks, grid bounds, and other rooms.
 - Saves win/loss and recommendation rating locally in Android app preferences.
 - Compares all two-person combinations from up to 12 user-entered crew candidates (`Name=rating`) using 500 repeatable trials per combination.
 - Adjusts the model's ranking using recorded outcomes and ratings for the same crew pair; the app shows how many personal battles influenced each estimate.
@@ -13,9 +14,9 @@ Android companion prototype for reviewing AI rules, comparing crew candidates in
 
 The simulator currently uses a generic, configurable rating model. It is not a reproduction of Pixel Starships combat mechanics, and its percentages must not be interpreted as real win probabilities. Rule diagnostics recognize only the bundled condition/action subset, flag repeated commands, and check its recorded research gates; they do not simulate the game's full AI semantics.
 
-The AI command label catalog currently contains 8 condition IDs and 10 action IDs. It is deliberately partial and documented in [`docs/ai-catalog-sources.md`](docs/ai-catalog-sources.md). An ID not in that subset is reported as unverified, not treated as invalid.
+The bundled AI condition/action reference and room snapshot are offline aids, not an authoritative or guaranteed complete game database. Their sources and limitations are documented in [`docs/ai-catalog-sources.md`](docs/ai-catalog-sources.md) and [`docs/room-catalog-sources.md`](docs/room-catalog-sources.md).
 
-The room list is fetched at runtime from the [PixyShip rooms API](https://pixyship.com/api/rooms), rather than copied into the repository. The app preserves the most recently fetched response in private app storage and can search that saved catalog offline. The detail screen shows all fields in each API record; parameters not supplied by PixyShip are not inferred.
+The builder has its own interface and does not copy Pixel Prestige's code or graphics. Hull shapes and room dimensions are only enforced when the data source provides them; otherwise the editor clearly uses a free rectangular grid and a default room footprint. Layouts are planning notes stored in private app storage, not game imports or exports.
 
 ## Build the Android app
 

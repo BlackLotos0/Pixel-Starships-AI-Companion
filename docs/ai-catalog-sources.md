@@ -1,15 +1,12 @@
 # AI command catalog provenance
 
-The bundled catalog contains a small, selected subset of Pixel Starships
-condition/action IDs and labels. It is based on the public
-[`pss-battle-sim` fixtures](https://github.com/carlonox/pss-battle-sim/tree/main/tests/fixtures)
-and its documented evidence policy. That project is Apache-2.0 licensed; this
-companion does not include its simulator implementation. Game names, labels,
-and data remain the property of SavySoda and their respective owners.
+The bundled condition/action reference was imported from a user-provided
+Pixel Starships database archive. It contains catalog labels and local
+reference indexes; those indexes are **not** claimed to be identifiers used
+by the game client. The archive's descriptions and compatibility details have
+not all been independently verified against current game data.
 
-The subset is not a complete or official game catalog. Missing IDs are shown
-as “not verified” rather than rejected. The research-gate values reflect the
-fixture values and should be rechecked against current game data before being
-used as authoritative. See
-[`pss-battle-sim` source notes](https://github.com/carlonox/pss-battle-sim/blob/main/docs/sources.md)
-for that project's source hierarchy and limitations.
+The catalog is an offline reference, not an official or guaranteed complete
+game database. The app builds AI scenarios by selecting entries from this
+reference and should not present its local indexes as game IDs. Names and game
+data remain the property of SavySoda and their respective owners.

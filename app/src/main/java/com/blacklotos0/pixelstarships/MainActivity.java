@@ -12,6 +12,7 @@ import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.content.Context;
 import android.widget.ArrayAdapter;
+import android.widget.AutoCompleteTextView;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -26,7 +27,6 @@ import android.widget.TextView;
 import com.blacklotos0.pixelstarships.core.BattleSimulator;
 import com.blacklotos0.pixelstarships.core.CrewCandidate;
 import com.blacklotos0.pixelstarships.core.SimulationResult;
-import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -38,8 +38,6 @@ import javax.net.ssl.HttpsURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.text.DateFormat;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
@@ -58,11 +56,20 @@ public final class MainActivity extends Activity {
     private static final int MAX_ROOM_CATALOG_BYTES = 8 * 1024 * 1024;
     private static final String ROOM_CATALOG_URL = "https://pixyship.com/api/rooms";
     private static final String ROOM_CATALOG_CACHE = "room_catalog.json";
+    private static final String ROOM_CATALOG_ASSET = "room-catalog-snapshot.json";
+    private static final String AI_CATALOG_ASSET = "ai-command-reference.json";
+    private static final String SHIP_CATALOG_URL = "https://pixyship.com/api/ships";
+    private static final String SHIP_CATALOG_CACHE = "ship_catalog.json";
     private static final String PREFERENCES = "companion";
+    private static final String PROFILE_PREFERENCES = "user_ship_profiles";
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
-    private EditText rulesInput;
-    private EditText researchInput;
+    private AutoCompleteTextView conditionSelector;
+    private AutoCompleteTextView actionSelector;
+    private TextView rulesSummary;
+    private final Map<String, JSONObject> conditionEntries = new HashMap<>();
+    private final Map<String, JSONObject> actionEntries = new HashMap<>();
+    private JSONArray currentScript = new JSONArray();
     private EditText crewInput;
     private EditText playedCrewInput;
     private EditText attackInput;
@@ -103,10 +110,21 @@ public final class MainActivity extends Activity {
         title.setTextSize(24);
         title.setTypeface(null, Typeface.BOLD);
         page.addView(title);
-        addText(page, "Правила вводятся как ID условия -> ID действия. Локальный каталог неполный; неизвестные команды отмечаются как непроверенные. Симулятор приближённый и не является точной копией игры.");
+        addText(page, "Каталоги команд доступны офлайн. Выбирайте только пункты списка; коды C/A — индексы локального каталога, не игровые ID. Симулятор приближённый и не является точной копией игры.");
 
-        rulesInput = addField(page, "Команды ИИ (ID условия -> ID действия, одна на строку)", "33 -> 6");
-        researchInput = addField(page, "Уровень исследования ИИ (0–1000)", "100", true);
+        addHeading(page, "Конструктор ИИ");
+        conditionSelector = addAutocomplete(page, "Условие из каталога игры", conditionEntries);
+        actionSelector = addAutocomplete(page, "Действие из каталога игры", actionEntries);
+        Button appendCommand = addButton(page, "Добавить выбранную команду");
+        appendCommand.setOnClickListener(view -> appendAiCommand());
+        rulesSummary = new TextView(this);
+        rulesSummary.setPadding(0, dp(8), 0, dp(8));
+        page.addView(rulesSummary);
+        Button clearScript = addButton(page, "Очистить сценарий ИИ");
+        clearScript.setOnClickListener(view -> clearAiScript());
+        loadAiCatalog();
+        loadAiScript();
+        renderAiScript();
         crewInput = addField(page, "Кандидаты экипажа (Имя=оценка 0–100)", "Medic=72\nGunner=80\nEngineer=75");
         playedCrewInput = addField(page, "Экипаж, использованный в сохранённом бою (Имя + Имя)", "Medic + Gunner");
         attackInput = addField(page, "Ваша атака (условная оценка 0–100)", "65", true);
@@ -122,6 +140,8 @@ public final class MainActivity extends Activity {
 
         Button roomCatalogButton = addButton(page, "Открыть каталог всех отсеков");
         roomCatalogButton.setOnClickListener(view -> openRoomCatalog());
+        Button shipBuilderButton = addButton(page, "Мои корабли — макет и сохранения");
+        shipBuilderButton.setOnClickListener(view -> openShipBuilder());
 
         addHeading(page, "Обучение на ваших боях");
         outcomeSpinner = new Spinner(this);
@@ -184,6 +204,154 @@ public final class MainActivity extends Activity {
         finishDiagnose(history, wins, losses);
     }
 
+    private AutoCompleteTextView addAutocomplete(LinearLayout page, String label, Map<String, JSONObject> entries) {
+        TextView caption = new TextView(this);
+        caption.setText(label);
+        caption.setPadding(0, dp(8), 0, dp(2));
+        page.addView(caption);
+        AutoCompleteTextView field = new AutoCompleteTextView(this);
+        field.setThreshold(1);
+        field.setSingleLine(true);
+        field.setHint("Начните вводить название");
+        page.addView(field);
+        return field;
+    }
+
+    private void loadAiCatalog() {
+        try (InputStream input = getAssets().open(AI_CATALOG_ASSET)) {
+            byte[] data = readBounded(input, 2 * 1024 * 1024);
+            JSONObject root = new JSONObject(new String(data, StandardCharsets.UTF_8));
+            JSONArray commands = root.getJSONArray("commands");
+            List<String> conditions = new ArrayList<>();
+            List<String> actions = new ArrayList<>();
+            for (int i = 0; i < commands.length(); i++) {
+                JSONObject entry = commands.getJSONObject(i);
+                String kind = entry.optString("kind", "");
+                String code = entry.optString("id", "");
+                String english = entry.optString("name_en", "").trim();
+                String russian = entry.optString("name_ru", "").trim();
+                if ((! "condition".equals(kind) && ! "action".equals(kind))
+                        || code.isEmpty() || english.isEmpty()) {
+                    continue;
+                }
+                String display = code + " | " + english
+                        + (russian.isEmpty() || russian.equals(english) ? "" : " — " + russian);
+                if ("condition".equals(kind)) {
+                    conditionEntries.put(display, entry);
+                    conditions.add(display);
+                } else {
+                    actionEntries.put(display, entry);
+                    actions.add(display);
+                }
+            }
+            conditionSelector.setAdapter(new ArrayAdapter<>(
+                    this, android.R.layout.simple_dropdown_item_1line, conditions
+            ));
+            actionSelector.setAdapter(new ArrayAdapter<>(
+                    this, android.R.layout.simple_dropdown_item_1line, actions
+            ));
+        } catch (Exception error) {
+            conditionSelector.setEnabled(false);
+            actionSelector.setEnabled(false);
+            rulesSummary.setText("Не удалось загрузить встроенный каталог ИИ: " + error.getMessage());
+        }
+    }
+
+    private void loadAiScript() {
+        String profile = activeProfile();
+        String serialized = getSharedPreferences(PROFILE_PREFERENCES, MODE_PRIVATE)
+                .getString(profileKey(profile, "ai_script"), "[]");
+        try {
+            currentScript = new JSONArray(serialized);
+        } catch (JSONException error) {
+            currentScript = new JSONArray();
+            resultView.setText("Не удалось прочитать сценарий ИИ профиля «" + profile + "»: "
+                    + error.getMessage());
+        }
+    }
+
+    private void appendAiCommand() {
+        JSONObject condition = conditionEntries.get(conditionSelector.getText().toString());
+        JSONObject action = actionEntries.get(actionSelector.getText().toString());
+        if (condition == null || action == null) {
+            resultView.setText("Выберите условие и действие из предложенного каталога.");
+            return;
+        }
+        try {
+            currentScript.put(createAiCommand(condition, action));
+            persistAiScript();
+            renderAiScript();
+            conditionSelector.setText("");
+            actionSelector.setText("");
+            resultView.setText("Команда добавлена в сценарий профиля «" + activeProfile() + "».");
+        } catch (JSONException error) {
+            resultView.setText("Не удалось добавить команду: " + error.getMessage());
+        }
+    }
+
+    private void clearAiScript() {
+        currentScript = new JSONArray();
+        persistAiScript();
+        renderAiScript();
+        resultView.setText("Локальный сценарий ИИ очищен для профиля «" + activeProfile() + "».");
+    }
+
+    private void renderAiScript() {
+        if (rulesSummary == null) {
+            return;
+        }
+        StringBuilder text = new StringBuilder("Профиль: ").append(activeProfile())
+                .append("\nКоманд: ").append(currentScript.length()).append('\n');
+        for (int i = 0; i < currentScript.length(); i++) {
+            JSONObject command = currentScript.optJSONObject(i);
+            if (command == null) {
+                continue;
+            }
+            text.append(i + 1).append(". ")
+                    .append(command.optString("condition_name_ru",
+                            command.optString("condition_name")))
+                    .append(" → ")
+                    .append(command.optString("action_name_ru",
+                            command.optString("action_name")))
+                    .append(" [")
+                    .append(command.optString("condition_code"))
+                    .append(" / ")
+                    .append(command.optString("action_code"))
+                    .append("]\n");
+        }
+        rulesSummary.setText(text.toString());
+    }
+
+    private void persistAiScript() {
+        getSharedPreferences(PROFILE_PREFERENCES, MODE_PRIVATE)
+                .edit()
+                .putString(profileKey(activeProfile(), "ai_script"), currentScript.toString())
+                .apply();
+    }
+
+    private String currentScriptKey() {
+        StringBuilder key = new StringBuilder();
+        for (int i = 0; i < currentScript.length(); i++) {
+            JSONObject command = currentScript.optJSONObject(i);
+            if (command != null) {
+                key.append(command.optString("condition_code"))
+                        .append("->")
+                        .append(command.optString("action_code"))
+                        .append('\n');
+            }
+        }
+        return key.toString();
+    }
+
+    private String activeProfile() {
+        return getSharedPreferences(PROFILE_PREFERENCES, MODE_PRIVATE)
+                .getString("active_profile", "Мой профиль");
+    }
+
+    private static String profileKey(String profile, String key) {
+        return "profile:" + profile.trim().toLowerCase(Locale.ROOT) + ":" + key;
+    }
+
     private void openRoomCatalog() {
             AlertDialog dialog = new AlertDialog.Builder(this)
                     .setTitle("Каталог отсеков")
@@ -201,6 +369,32 @@ public final class MainActivity extends Activity {
             EditText search = new EditText(this);
             search.setHint("Поиск по названию или типу");
             content.addView(search);
+
+            Spinner characteristic = new Spinner(this);
+            characteristic.setAdapter(new ArrayAdapter<>(
+                    this,
+                    android.R.layout.simple_spinner_dropdown_item,
+                    new String[]{
+                            "Любая характеристика", "Название", "Тип", "Уровень", "Минимальный уровень корабля",
+                            "Размер", "Энергия", "Генерация энергии", "Прочность", "Защита", "Вместимость",
+                            "Перезарядка", "Дальность", "Урон отсеку", "Урон корпусу", "Урон щиту",
+                            "Урон экипажу", "Ограничения"
+                    }
+            ));
+            content.addView(characteristic);
+            LinearLayout characteristicFilter = new LinearLayout(this);
+            characteristicFilter.setOrientation(LinearLayout.HORIZONTAL);
+            Spinner comparison = new Spinner(this);
+            comparison.setAdapter(new ArrayAdapter<>(
+                    this,
+                    android.R.layout.simple_spinner_dropdown_item,
+                    new String[]{"содержит", "=", "≥", "≤"}
+            ));
+            characteristicFilter.addView(comparison, new LinearLayout.LayoutParams(0, dp(52), 1));
+            EditText characteristicValue = new EditText(this);
+            characteristicValue.setHint("значение");
+            characteristicFilter.addView(characteristicValue, new LinearLayout.LayoutParams(0, dp(52), 2));
+            content.addView(characteristicFilter);
 
             ListView list = new ListView(this);
             content.addView(list, new LinearLayout.LayoutParams(
@@ -220,23 +414,30 @@ public final class MainActivity extends Activity {
             );
 
             JSONArray cached = readRoomCatalogCache();
+            if (cached == null) {
+                cached = readRoomCatalogAsset();
+            }
             if (cached != null) {
-                attachRoomCatalog(cached, search, list);
+                attachRoomCatalog(cached, search, characteristic, comparison, characteristicValue, list);
                 status.setText("Сохранённый каталог: " + cached.length() + " отсеков. "
-                        + readRoomCatalogCacheTime());
+                        + (readRoomCatalogCache() == null
+                        ? "Встроенный офлайн-снимок; параметры могут быть неполными."
+                        : readRoomCatalogCacheTime()));
             } else {
-                status.setText("Локального каталога пока нет. Подключитесь к интернету и обновите список.");
+                status.setText("Каталог не найден: повторно установите приложение или подключитесь к сети.");
             }
 
-            refresh.setOnClickListener(view -> fetchRoomCatalog(status, search, list, refresh));
-            if (cached == null) {
-                fetchRoomCatalog(status, search, list, refresh);
-            }
+            refresh.setOnClickListener(view ->
+                    fetchRoomCatalog(status, search, characteristic, comparison, characteristicValue, list, refresh));
+            fetchRoomCatalog(status, search, characteristic, comparison, characteristicValue, list, refresh);
         }
 
     private void fetchRoomCatalog(
             TextView status,
             EditText search,
+            Spinner characteristic,
+            Spinner comparison,
+            EditText characteristicValue,
             ListView list,
             Button refresh
     ) {
@@ -264,17 +465,22 @@ public final class MainActivity extends Activity {
                     JSONArray rooms = parseRoomCatalog(response);
                     persistRoomCatalog(response);
                     runOnUiThread(() -> {
-                        attachRoomCatalog(rooms, search, list);
+                        attachRoomCatalog(rooms, search, characteristic, comparison, characteristicValue, list);
                         status.setText("Каталог PixyShip обновлён: " + rooms.length() + " отсеков. "
                                 + DateFormat.getDateTimeInstance().format(new Date()));
                         refresh.setEnabled(true);
                     });
                 } catch (Exception error) {
                     runOnUiThread(() -> {
+                        JSONArray available = readRoomCatalogCache();
+                        if (available == null) {
+                            available = readRoomCatalogAsset();
+                        }
+                        if (available != null) {
+                            attachRoomCatalog(available, search, characteristic, comparison, characteristicValue, list);
+                        }
                         status.setText("Не удалось обновить каталог: " + error.getMessage()
-                                + (readRoomCatalogCache() == null
-                                ? "\nПроверьте интернет и попробуйте ещё раз."
-                                : "\nПоказан последний сохранённый каталог."));
+                                + "\nПоказан локальный снимок или последняя загруженная версия.");
                         refresh.setEnabled(true);
                     });
                 } finally {
@@ -285,11 +491,18 @@ public final class MainActivity extends Activity {
             });
         }
 
-    private void attachRoomCatalog(JSONArray rooms, EditText search, ListView list) {
+    private void attachRoomCatalog(
+            JSONArray rooms,
+            EditText search,
+            Spinner characteristic,
+            Spinner comparison,
+            EditText characteristicValue,
+            ListView list
+    ) {
             RoomCatalogAdapter adapter = new RoomCatalogAdapter(rooms);
             list.setAdapter(adapter);
             if (search.getTag() == null) {
-                search.setTag(Boolean.TRUE);
+                search.setTag(new Object[]{characteristic, comparison, characteristicValue});
                 search.addTextChangedListener(new android.text.TextWatcher() {
                     @Override
                     public void beforeTextChanged(CharSequence value, int start, int count, int after) {
@@ -299,7 +512,42 @@ public final class MainActivity extends Activity {
                     public void onTextChanged(CharSequence value, int start, int before, int count) {
                         Object currentAdapter = list.getAdapter();
                         if (currentAdapter instanceof RoomCatalogAdapter) {
-                            ((RoomCatalogAdapter) currentAdapter).getFilter().filter(value);
+                            filterRoomCatalog((RoomCatalogAdapter) currentAdapter,
+                                    search, characteristic, comparison, characteristicValue);
+                        }
+                    }
+
+                    @Override
+                    public void afterTextChanged(android.text.Editable value) {
+                    }
+                });
+                android.widget.AdapterView.OnItemSelectedListener update = new android.widget.AdapterView.OnItemSelectedListener() {
+                    @Override
+                    public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                        Object currentAdapter = list.getAdapter();
+                        if (currentAdapter instanceof RoomCatalogAdapter) {
+                            filterRoomCatalog((RoomCatalogAdapter) currentAdapter,
+                                    search, characteristic, comparison, characteristicValue);
+                        }
+                    }
+
+                    @Override
+                    public void onNothingSelected(android.widget.AdapterView<?> parent) {
+                    }
+                };
+                characteristic.setOnItemSelectedListener(update);
+                comparison.setOnItemSelectedListener(update);
+                characteristicValue.addTextChangedListener(new android.text.TextWatcher() {
+                    @Override
+                    public void beforeTextChanged(CharSequence value, int start, int count, int after) {
+                    }
+
+                    @Override
+                    public void onTextChanged(CharSequence value, int start, int before, int count) {
+                        Object currentAdapter = list.getAdapter();
+                        if (currentAdapter instanceof RoomCatalogAdapter) {
+                            filterRoomCatalog((RoomCatalogAdapter) currentAdapter,
+                                    search, characteristic, comparison, characteristicValue);
                         }
                     }
 
@@ -309,7 +557,9 @@ public final class MainActivity extends Activity {
                 });
             }
             list.setOnItemClickListener((parent, view, position, id) -> {
-                JSONObject room = adapter.getItem(position);
+                Object currentAdapter = list.getAdapter();
+                JSONObject room = currentAdapter instanceof RoomCatalogAdapter
+                        ? ((RoomCatalogAdapter) currentAdapter).getItem(position) : null;
                 if (room != null) {
                     new AlertDialog.Builder(this)
                             .setTitle(room.optString("name", "Отсек"))
@@ -319,6 +569,638 @@ public final class MainActivity extends Activity {
                 }
             });
         }
+
+    private void filterRoomCatalog(
+                    RoomCatalogAdapter adapter,
+                    EditText search,
+                    Spinner characteristic,
+                    Spinner comparison,
+                    EditText value
+    ) {
+                adapter.setFilters(
+                        search.getText().toString(),
+                        characteristic.getSelectedItem() == null ? "Любая характеристика"
+                                : characteristic.getSelectedItem().toString(),
+                        comparison.getSelectedItem() == null ? "содержит"
+                                : comparison.getSelectedItem().toString(),
+                        value.getText().toString()
+                );
+                adapter.getFilter().filter(search.getText().toString());
+    }
+
+    private JSONArray readRoomCatalogAsset() {
+                try (InputStream input = getAssets().open(ROOM_CATALOG_ASSET)) {
+                    return parseRoomCatalog(readBounded(input, MAX_ROOM_CATALOG_BYTES));
+                } catch (Exception error) {
+                    return null;
+                }
+    }
+
+    private void openShipBuilder() {
+                AlertDialog dialog = new AlertDialog.Builder(this)
+                        .setTitle("Мои корабли")
+                        .setNegativeButton("Закрыть", (ignored, which) -> ignored.dismiss())
+                        .create();
+                ScrollView scroll = new ScrollView(this);
+                LinearLayout content = new LinearLayout(this);
+                content.setOrientation(LinearLayout.VERTICAL);
+                int padding = dp(12);
+                content.setPadding(padding, padding, padding, padding);
+                scroll.addView(content);
+
+                EditText profile = addField(content, "Локальный профиль пользователя", activeProfile());
+                EditText shipName = addField(content, "Название сохранения корабля", "");
+
+                addHeading(content, "Корпус");
+                Spinner hullsSpinner = new Spinner(this);
+                content.addView(hullsSpinner);
+                EditText columns = addField(content, "Ширина сетки (если корпус не выбран)", "10", true);
+                EditText rows = addField(content, "Высота сетки (если корпус не выбран)", "8", true);
+                TextView hullNote = new TextView(this);
+                content.addView(hullNote);
+
+                addHeading(content, "Выбери отсек, затем нажми на пустую клетку");
+                Spinner roomsSpinner = new Spinner(this);
+                JSONArray catalog = readRoomCatalogCache();
+                if (catalog == null) {
+                    catalog = readRoomCatalogAsset();
+                }
+                List<JSONObject> roomItems = roomList(catalog);
+                List<String> roomLabels = new ArrayList<>();
+                for (JSONObject room : roomItems) {
+                    roomLabels.add(room.optString("name", "Отсек") + " • " + room.optString("type", "тип не указан"));
+                }
+                roomsSpinner.setAdapter(new ArrayAdapter<>(
+                        this, android.R.layout.simple_spinner_dropdown_item, roomLabels
+                ));
+                content.addView(roomsSpinner);
+
+                ShipLayoutView grid = new ShipLayoutView(this);
+                content.addView(grid, new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        dp(340)
+                ));
+                TextView builderStatus = new TextView(this);
+                builderStatus.setText("Схема хранится локально отдельно для выбранного профиля.");
+                content.addView(builderStatus);
+
+                Spinner savedShips = new Spinner(this);
+                content.addView(savedShips);
+                Button loadButton = addButton(content, "Загрузить сохранённый макет");
+                Button saveButton = addButton(content, "Сохранить макет в профиль");
+                Button deleteButton = addButton(content, "Удалить выбранное сохранение");
+                dialog.setView(scroll);
+                dialog.show();
+                dialog.getWindow().setLayout(
+                        (int) (getResources().getDisplayMetrics().widthPixels * 0.96),
+                        (int) (getResources().getDisplayMetrics().heightPixels * 0.9)
+                );
+
+                JSONArray[] placements = {new JSONArray()};
+                List<JSONObject> hullItems = new ArrayList<>();
+                List<String> hullLabels = new ArrayList<>();
+                hullLabels.add("Свободная сетка (геометрия корпуса неизвестна)");
+                JSONObject customHull = new JSONObject();
+                try {
+                    customHull.put("id", "custom");
+                    customHull.put("name", "Свободная сетка");
+                    customHull.put("columns", 10);
+                    customHull.put("rows", 8);
+                    customHull.put("mask", "");
+                } catch (JSONException ignored) {
+                }
+                hullItems.add(customHull);
+                JSONArray savedHulls = readShipCatalogCache();
+                if (savedHulls != null) {
+                    for (int i = 0; i < savedHulls.length(); i++) {
+                        JSONObject hull = savedHulls.optJSONObject(i);
+                        if (hull == null) {
+                            continue;
+                        }
+                        hullItems.add(hull);
+                        hullLabels.add(hull.optString("name", "Корпус")
+                                + " • ур. " + hull.optInt("level", 1)
+                                + " • ID " + hull.optString("id"));
+                    }
+                }
+                hullsSpinner.setAdapter(new ArrayAdapter<>(
+                        this, android.R.layout.simple_spinner_dropdown_item, hullLabels
+                ));
+
+                final JSONObject[] selectedHull = {hullItems.get(0)};
+                final String[] selectedMask = {""};
+                final int[] gridSize = {10, 8};
+                Runnable updateGrid = () -> {
+                    int hullPosition = hullsSpinner.getSelectedItemPosition();
+                    selectedHull[0] = hullPosition >= 0 && hullPosition < hullItems.size()
+                            ? hullItems.get(hullPosition) : hullItems.get(0);
+                    if (selectedHull[0] != null && !"custom".equals(selectedHull[0].optString("id"))) {
+                        gridSize[0] = Math.max(1, selectedHull[0].optInt("columns", 10));
+                        gridSize[1] = Math.max(1, selectedHull[0].optInt("rows", 8));
+                        String hullMask = selectedHull[0].optString("mask", "");
+                        selectedMask[0] = isUsableHullMask(hullMask, gridSize[0], gridSize[1])
+                                ? hullMask : "";
+                        columns.setText(String.valueOf(gridSize[0]));
+                        rows.setText(String.valueOf(gridSize[1]));
+                        columns.setEnabled(false);
+                        rows.setEnabled(false);
+                        hullNote.setText("PixyShip: " + selectedHull[0].optString("name")
+                                + ", уровень " + selectedHull[0].optInt("level", 1)
+                                + (selectedMask[0].isEmpty()
+                                ? ". Достоверная маска корпуса отсутствует — используется сетка без проверки формы."
+                                : ". Отсеки вне формы корпуса будут заблокированы."));
+                    } else {
+                        columns.setEnabled(true);
+                        rows.setEnabled(true);
+                        gridSize[0] = parseBoundedDimension(columns, 10);
+                        gridSize[1] = parseBoundedDimension(rows, 8);
+                        selectedMask[0] = "";
+                        hullNote.setText("Без доступных данных корпуса используется свободная прямоугольная сетка.");
+                    }
+                    grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
+                };
+                hullsSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+                    @Override
+                    public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                        updateGrid.run();
+                    }
+
+                    @Override
+                    public void onNothingSelected(android.widget.AdapterView<?> parent) {
+                    }
+                });
+                android.text.TextWatcher customSizeWatcher = new android.text.TextWatcher() {
+                    @Override
+                    public void beforeTextChanged(CharSequence value, int start, int count, int after) {
+                    }
+
+                    @Override
+                    public void onTextChanged(CharSequence value, int start, int before, int count) {
+                        if (hullsSpinner.getSelectedItemPosition() == 0) {
+                            updateGrid.run();
+                        }
+                    }
+
+                    @Override
+                    public void afterTextChanged(android.text.Editable value) {
+                    }
+                };
+                columns.addTextChangedListener(customSizeWatcher);
+                rows.addTextChangedListener(customSizeWatcher);
+                updateGrid.run();
+
+                grid.setCellListener((column, row) -> {
+                    int existingIndex = roomAtCell(placements[0], column, row);
+                    if (existingIndex >= 0) {
+                        new AlertDialog.Builder(this)
+                                .setMessage("Убрать этот отсек из макета?")
+                                .setNegativeButton("Оставить", null)
+                                .setPositiveButton("Убрать", (alert, which) -> {
+                                    JSONArray updated = new JSONArray();
+                                    for (int i = 0; i < placements[0].length(); i++) {
+                                        if (i != existingIndex) {
+                                            updated.put(placements[0].optJSONObject(i));
+                                        }
+                                    }
+                                    placements[0] = updated;
+                                    grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
+                                })
+                                .show();
+                        return;
+                    }
+                    int selectedRoomIndex = roomsSpinner.getSelectedItemPosition();
+                    if (selectedRoomIndex < 0 || selectedRoomIndex >= roomItems.size()) {
+                        builderStatus.setText("Нет каталога отсеков для размещения.");
+                        return;
+                    }
+                    JSONObject design = roomItems.get(selectedRoomIndex);
+                    int[] dimensions = roomDimensions(design);
+                    if (column + dimensions[0] > gridSize[0] || row + dimensions[1] > gridSize[1]) {
+                        builderStatus.setText("Отсек не помещается внутри выбранного корпуса.");
+                        return;
+                    }
+                    if (!placementFitsMask(column, row, dimensions[0], dimensions[1],
+                            gridSize[0], selectedMask[0])) {
+                        builderStatus.setText("Часть отсека находится вне формы корпуса.");
+                        return;
+                    }
+                    if (placementsOverlap(placements[0], column, row, dimensions[0], dimensions[1])) {
+                        builderStatus.setText("Отсеки не должны перекрываться.");
+                        return;
+                    }
+                    JSONObject placement = new JSONObject();
+                    try {
+                        placement.put("id", design.optString("id"));
+                        placement.put("name", design.optString("name", "Отсек"));
+                        placement.put("type", design.optString("type", ""));
+                        placement.put("x", column);
+                        placement.put("y", row);
+                        placement.put("width", dimensions[0]);
+                        placement.put("height", dimensions[1]);
+                        placement.put("color", 0xff41677f | (design.optString("name").hashCode() & 0x001f1f1f));
+                        placements[0].put(placement);
+                        grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
+                        builderStatus.setText("Добавлен " + placement.optString("name")
+                                + " (" + dimensions[0] + "×" + dimensions[1] + ") в клетку "
+                                + column + "," + row + ".");
+                    } catch (JSONException error) {
+                        builderStatus.setText("Не удалось добавить отсек: " + error.getMessage());
+                    }
+                });
+        grid.setRoomMoveListener((roomIndex, column, row) -> {
+            JSONObject room = placements[0].optJSONObject(roomIndex);
+            if (room == null) {
+                builderStatus.setText("Не удалось переместить отсек: он отсутствует в макете.");
+                return;
+            }
+            int width = Math.max(1, room.optInt("width", 1));
+            int height = Math.max(1, room.optInt("height", 1));
+            if (column < 0 || row < 0 || column + width > gridSize[0] || row + height > gridSize[1]) {
+                builderStatus.setText("Отсек не помещается внутри выбранного корпуса.");
+                return;
+            }
+            if (!placementFitsMask(column, row, width, height, gridSize[0], selectedMask[0])) {
+                builderStatus.setText("Часть отсека находится вне формы корпуса.");
+                return;
+            }
+            if (placementsOverlap(placements[0], column, row, width, height, roomIndex)) {
+                builderStatus.setText("Перемещение невозможно: отсеки не должны перекрываться.");
+                return;
+            }
+            try {
+                room.put("x", column);
+                room.put("y", row);
+                grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
+                builderStatus.setText("Отсек «" + room.optString("name")
+                        + "» перемещён. Сохраните макет, чтобы закрепить изменение.");
+            } catch (JSONException error) {
+                builderStatus.setText("Не удалось переместить отсек: " + error.getMessage());
+            }
+        });
+
+                Runnable updateSavedShips = () -> {
+                    String profileName = normalizedProfile(profile.getText().toString());
+                    JSONArray ships = readSavedShips(profileName);
+                    List<String> names = new ArrayList<>();
+                    for (int i = 0; i < ships.length(); i++) {
+                        names.add(ships.optJSONObject(i).optString("name", "Корабль"));
+                    }
+                    savedShips.setAdapter(new ArrayAdapter<>(
+                            this, android.R.layout.simple_spinner_dropdown_item, names
+                    ));
+                };
+                updateSavedShips.run();
+                profile.addTextChangedListener(new android.text.TextWatcher() {
+                    @Override
+                    public void beforeTextChanged(CharSequence value, int start, int count, int after) {
+                    }
+
+                    @Override
+                    public void onTextChanged(CharSequence value, int start, int before, int count) {
+                        updateSavedShips.run();
+                    }
+
+                    @Override
+                    public void afterTextChanged(android.text.Editable value) {
+                    }
+                });
+                loadButton.setOnClickListener(view -> {
+                    String profileName = normalizedProfile(profile.getText().toString());
+                    String ship = savedShips.getSelectedItem() == null ? "" : savedShips.getSelectedItem().toString();
+                    JSONObject saved = findSavedShip(profileName, ship);
+                    if (saved == null) {
+                        builderStatus.setText("Сохранение не найдено для этого профиля.");
+                        return;
+                    }
+                    shipName.setText(saved.optString("name"));
+                    int hullId = saved.optInt("hull_id", -1);
+                    int hullIndex = findHullPosition(hullItems, hullId);
+                    hullsSpinner.setSelection(hullIndex);
+                    columns.setText(String.valueOf(saved.optInt("columns", 10)));
+                    rows.setText(String.valueOf(saved.optInt("rows", 8)));
+                    placements[0] = copyArray(saved.optJSONArray("rooms"));
+                    gridSize[0] = Math.max(1, saved.optInt("columns", 10));
+                    gridSize[1] = Math.max(1, saved.optInt("rows", 8));
+                    String savedMask = saved.optString("mask", "");
+                    selectedMask[0] = isUsableHullMask(savedMask, gridSize[0], gridSize[1])
+                            ? savedMask : "";
+                    grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
+                    builderStatus.setText("Загружен макет из профиля «" + profileName + "».");
+                });
+                saveButton.setOnClickListener(view -> {
+                    String profileName = normalizedProfile(profile.getText().toString());
+                    String name = shipName.getText().toString().trim();
+                    if (name.isEmpty()) {
+                        builderStatus.setText("Введите название корабля.");
+                        return;
+                    }
+                    JSONObject hull = selectedHull[0];
+                    int hullId = hull == null ? -1 : hull.optInt("id", -1);
+                    JSONObject saved = new JSONObject();
+                    try {
+                        saved.put("name", name);
+                        saved.put("hull_id", hullId);
+                        saved.put("hull_name", hull == null ? "Свободная сетка" : hull.optString("name"));
+                        saved.put("columns", gridSize[0]);
+                        saved.put("rows", gridSize[1]);
+                        saved.put("mask", selectedMask[0]);
+                        saved.put("rooms", placements[0]);
+                        saved.put("updated_at", System.currentTimeMillis());
+                        JSONArray ships = readSavedShips(profileName);
+                        JSONArray updated = new JSONArray();
+                        for (int i = 0; i < ships.length(); i++) {
+                            JSONObject existing = ships.optJSONObject(i);
+                            if (existing != null && !name.equals(existing.optString("name"))) {
+                                updated.put(existing);
+                            }
+                        }
+                        updated.put(saved);
+                        saveShipsForProfile(profileName, updated);
+                        getSharedPreferences(PROFILE_PREFERENCES, MODE_PRIVATE)
+                                .edit().putString("active_profile", profileName).apply();
+                        updateSavedShips.run();
+                        loadAiScript();
+                        renderAiScript();
+                        builderStatus.setText("Макет «" + name + "» сохранён только в профиле «"
+                                + profileName + "» на этом устройстве.");
+                    } catch (JSONException error) {
+                        builderStatus.setText("Не удалось сохранить корабль: " + error.getMessage());
+                    }
+                });
+                deleteButton.setOnClickListener(view -> {
+                    String profileName = normalizedProfile(profile.getText().toString());
+                    String name = savedShips.getSelectedItem() == null ? "" : savedShips.getSelectedItem().toString();
+                    JSONArray ships = readSavedShips(profileName);
+                    JSONArray updated = new JSONArray();
+                    for (int i = 0; i < ships.length(); i++) {
+                        JSONObject existing = ships.optJSONObject(i);
+                        if (existing != null && !name.equals(existing.optString("name"))) {
+                            updated.put(existing);
+                        }
+                    }
+                    saveShipsForProfile(profileName, updated);
+                    updateSavedShips.run();
+                    builderStatus.setText("Сохранение удалено из профиля «" + profileName + "».");
+                });
+                fetchShipCatalog(hullsSpinner, hullItems, hullLabels, builderStatus);
+    }
+
+    private void fetchShipCatalog(
+                    Spinner spinner,
+                    List<JSONObject> hullItems,
+                    List<String> hullLabels,
+                    TextView status
+    ) {
+                executor.execute(() -> {
+                    HttpsURLConnection connection = null;
+                    try {
+                        connection = (HttpsURLConnection) new URL(SHIP_CATALOG_URL).openConnection();
+                        connection.setRequestMethod("GET");
+                        connection.setConnectTimeout(10_000);
+                        connection.setReadTimeout(30_000);
+                        connection.setRequestProperty("Accept", "application/json");
+                        connection.setRequestProperty("Referer", "https://pixyship.com/");
+                        connection.setRequestProperty("Origin", "https://pixyship.com");
+                        int responseCode = connection.getResponseCode();
+                        if (responseCode < 200 || responseCode >= 300) {
+                            throw new IllegalStateException("PixyShip вернул HTTP " + responseCode + ".");
+                        }
+                        byte[] bytes = readBounded(connection.getInputStream(), MAX_ROOM_CATALOG_BYTES);
+                        JSONArray ships = parseCatalogMap(bytes, "ships");
+                        try (java.io.FileOutputStream output = openFileOutput(SHIP_CATALOG_CACHE, MODE_PRIVATE)) {
+                            output.write(bytes);
+                            output.getFD().sync();
+                        }
+                        runOnUiThread(() -> {
+                            for (int i = 0; i < ships.length(); i++) {
+                                JSONObject hull = ships.optJSONObject(i);
+                                if (hull != null && !hullItems.contains(hull)) {
+                                    hullItems.add(hull);
+                                    hullLabels.add(hull.optString("name", "Корпус")
+                                            + " • ур. " + hull.optInt("level", 1)
+                                            + " • ID " + hull.optString("id"));
+                                }
+                            }
+                            spinner.setAdapter(new ArrayAdapter<>(
+                                    this, android.R.layout.simple_spinner_dropdown_item, hullLabels
+                            ));
+                            status.setText("Список корпусов PixyShip обновлён. Макеты сохраняются локально по профилям.");
+                        });
+                    } catch (Exception error) {
+                        runOnUiThread(() -> status.setText("Корпуса PixyShip недоступны: "
+                                + error.getMessage()
+                                + ". Можно использовать свободную сетку либо ранее сохранённый макет."));
+                    } finally {
+                        if (connection != null) {
+                            connection.disconnect();
+                        }
+                    }
+                });
+    }
+
+    private JSONArray readShipCatalogCache() {
+                try (InputStream input = openFileInput(SHIP_CATALOG_CACHE)) {
+                    return parseCatalogMap(readBounded(input, MAX_ROOM_CATALOG_BYTES), "ships");
+                } catch (Exception ignored) {
+                    return null;
+                }
+    }
+
+    private static JSONArray parseCatalogMap(byte[] bytes, String catalogKey) throws JSONException {
+                JSONObject root = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
+                Object data = root.has("data") ? root.opt("data") : root;
+                if (!(data instanceof JSONObject)) {
+                    throw new JSONException("Каталог " + catalogKey + " имеет неверный формат.");
+                }
+                JSONObject records = (JSONObject) data;
+                JSONArray result = new JSONArray();
+                java.util.Iterator<String> keys = records.keys();
+                while (keys.hasNext()) {
+                    JSONObject item = records.optJSONObject(keys.next());
+                    if (item != null && item.has("id")) {
+                        result.put(item);
+                    }
+                }
+                if (result.length() == 0) {
+                    throw new JSONException("Каталог " + catalogKey + " пуст.");
+                }
+                return result;
+    }
+
+    private static List<JSONObject> roomList(JSONArray rooms) {
+                List<JSONObject> result = new ArrayList<>();
+                if (rooms == null) {
+                    return result;
+                }
+                for (int i = 0; i < rooms.length(); i++) {
+                    JSONObject room = rooms.optJSONObject(i);
+                    if (room != null) {
+                        result.add(room);
+                    }
+                }
+                return result;
+    }
+
+    private static int[] roomDimensions(JSONObject room) {
+                int width = room.optInt("width", 0);
+                int height = room.optInt("height", 0);
+                if (width > 0 && height > 0) {
+                    return new int[]{width, height};
+                }
+                java.util.regex.Matcher matcher = java.util.regex.Pattern
+                        .compile("Размер\\s*=\\s*(\\d+)\\s*[x×]\\s*(\\d+)", java.util.regex.Pattern.CASE_INSENSITIVE)
+                        .matcher(room.optString("values", ""));
+                if (matcher.find()) {
+                    return new int[]{Integer.parseInt(matcher.group(1)), Integer.parseInt(matcher.group(2))};
+                }
+                return new int[]{1, 1};
+    }
+
+    private static int roomAtCell(JSONArray rooms, int x, int y) {
+                for (int i = 0; i < rooms.length(); i++) {
+                    JSONObject room = rooms.optJSONObject(i);
+                    if (room != null && x >= room.optInt("x") && x < room.optInt("x") + room.optInt("width", 1)
+                            && y >= room.optInt("y") && y < room.optInt("y") + room.optInt("height", 1)) {
+                        return i;
+                    }
+                }
+                return -1;
+    }
+
+    private static boolean placementsOverlap(JSONArray rooms, int x, int y, int width, int height) {
+                return placementsOverlap(rooms, x, y, width, height, -1);
+    }
+
+    private static boolean placementsOverlap(
+                    JSONArray rooms,
+                    int x,
+                    int y,
+                    int width,
+                    int height,
+                    int excludedIndex
+    ) {
+                for (int i = 0; i < rooms.length(); i++) {
+                    if (i == excludedIndex) {
+                        continue;
+                    }
+                    JSONObject room = rooms.optJSONObject(i);
+                    if (room == null) {
+                        continue;
+                    }
+                    boolean overlaps = x < room.optInt("x") + room.optInt("width", 1)
+                            && x + width > room.optInt("x")
+                            && y < room.optInt("y") + room.optInt("height", 1)
+                            && y + height > room.optInt("y");
+                    if (overlaps) {
+                        return true;
+                    }
+                }
+                return false;
+    }
+
+    private static boolean placementFitsMask(
+                    int x,
+                    int y,
+                    int width,
+                    int height,
+                    int columns,
+                    String mask
+    ) {
+                if (!mask.isEmpty() && (columns < 1 || mask.length() % columns != 0)) {
+                    return false;
+                }
+                if (mask.isEmpty()) {
+                    return true;
+                }
+
+                int maskRows = mask.length() / columns;
+                for (int dx = 0; dx < width; dx++) {
+                    for (int dy = 0; dy < height; dy++) {
+                        int column = x + dx;
+                        int row = y + dy;
+                        if (column >= columns || row >= maskRows || mask.charAt(row * columns + column) != '1') {
+                            return false;
+                        }
+                    }
+                }
+                return true;
+    }
+
+    private static boolean isUsableHullMask(String mask, int columns, int rows) {
+        if (mask == null || mask.length() != columns * rows) {
+            return false;
+        }
+        for (int i = 0; i < mask.length(); i++) {
+            if (mask.charAt(i) != '0' && mask.charAt(i) != '1') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static int parseBoundedDimension(EditText input, int fallback) {
+                try {
+                    int value = Integer.parseInt(input.getText().toString().trim());
+                    return Math.max(1, Math.min(30, value));
+                } catch (NumberFormatException ignored) {
+                    return fallback;
+                }
+    }
+
+    private JSONArray readSavedShips(String profile) {
+                String saved = getSharedPreferences(PROFILE_PREFERENCES, MODE_PRIVATE)
+                        .getString(profileKey(profile, "ships"), "[]");
+                try {
+                    return new JSONArray(saved);
+                } catch (JSONException error) {
+                    return new JSONArray();
+                }
+    }
+
+    private void saveShipsForProfile(String profile, JSONArray ships) {
+                getSharedPreferences(PROFILE_PREFERENCES, MODE_PRIVATE)
+                        .edit()
+                        .putString(profileKey(profile, "ships"), ships.toString())
+                        .apply();
+    }
+
+    private JSONObject findSavedShip(String profile, String name) {
+                JSONArray ships = readSavedShips(profile);
+                for (int i = 0; i < ships.length(); i++) {
+                    JSONObject ship = ships.optJSONObject(i);
+                    if (ship != null && name.equals(ship.optString("name"))) {
+                        return ship;
+                    }
+                }
+                return null;
+    }
+
+    private static int findHullPosition(List<JSONObject> hulls, int id) {
+                for (int i = 0; i < hulls.size(); i++) {
+                    if (hulls.get(i).optInt("id", -1) == id) {
+                        return i;
+                    }
+                }
+                return 0;
+    }
+
+    private static JSONArray copyArray(JSONArray source) {
+                JSONArray copy = new JSONArray();
+                if (source != null) {
+                    for (int i = 0; i < source.length(); i++) {
+                        JSONObject value = source.optJSONObject(i);
+                        if (value != null) {
+                            copy.put(value);
+                        }
+                    }
+                }
+                return copy;
+    }
+
+    private static String normalizedProfile(String value) {
+                String profile = value == null ? "" : value.trim();
+                return profile.isEmpty() ? "Мой профиль" : profile.substring(0, Math.min(60, profile.length()));
+    }
 
     private JSONArray readRoomCatalogCache() {
             try (InputStream input = openFileInput(ROOM_CATALOG_CACHE)) {
@@ -351,6 +1233,26 @@ public final class MainActivity extends Activity {
     private static JSONArray parseRoomCatalog(byte[] response) throws JSONException {
             JSONObject root = new JSONObject(new String(response, StandardCharsets.UTF_8));
             Object data = root.has("data") ? root.opt("data") : root;
+            JSONArray records = root.optJSONArray("records");
+            if (records != null) {
+                JSONArray normalized = new JSONArray();
+                for (int i = 0; i < records.length(); i++) {
+                    JSONObject record = records.optJSONObject(i);
+                    if (record == null) {
+                        continue;
+                    }
+                    JSONObject room = new JSONObject(record.toString());
+                    room.put("id", room.optString("room", "record-" + i) + "#" + i);
+                    room.put("name", room.optString("room", "Отсек"));
+                    room.put("type", room.optString("section", "неизвестный тип"));
+                    room.put("catalog_source", "database_snapshot");
+                    normalized.put(room);
+                }
+                if (normalized.length() == 0) {
+                    throw new JSONException("Во встроенном снимке не найдено отсеков.");
+                }
+                return normalized;
+            }
             if (!(data instanceof JSONObject)) {
                 throw new JSONException("Ответ каталога имеет неверный формат.");
             }
@@ -363,6 +1265,7 @@ public final class MainActivity extends Activity {
                 if (room == null || !room.has("id")) {
                     continue;
                 }
+                room.put("catalog_source", "pixyship_api");
                 rooms.put(room);
             }
             if (rooms.length() == 0) {
@@ -397,6 +1300,17 @@ public final class MainActivity extends Activity {
             appendRoomDetail(details, "ID производимого отряда", room, "craft_design_id");
             appendRoomDetail(details, "Вместимость производства", room, "manufacture_capacity");
             appendRoomDetail(details, "Короткое имя", room, "short_name");
+            if (!room.optString("values", "").isEmpty()) {
+                details.append("Параметры из офлайн-снимка: ")
+                        .append(room.optString("values")).append('\n');
+                details.append("Раздел источника: ")
+                        .append(room.optString("section", "не указан")).append('\n');
+            }
+            details.append("Источник: ").append(
+                    "database_snapshot".equals(room.optString("catalog_source"))
+                            ? "снимок базы пользователя (возможны пробелы в параметрах)"
+                            : "PixyShip API"
+            ).append('\n');
             details.append("\nВсе поля PixyShip:\n");
             try {
                 details.append(room.toString(2));
@@ -421,19 +1335,22 @@ public final class MainActivity extends Activity {
         private final class RoomCatalogAdapter extends BaseAdapter implements android.widget.Filterable {
             private final List<JSONObject> source = new ArrayList<>();
             private List<JSONObject> visible = new ArrayList<>();
+            private String searchText = "";
+            private String characteristic = "Любая характеристика";
+            private String comparison = "содержит";
+            private String characteristicValue = "";
             private final Filter filter = new Filter() {
                 @Override
                 protected FilterResults performFiltering(CharSequence constraint) {
-                    String query = constraint == null
-                            ? ""
-                            : constraint.toString().trim().toLowerCase(Locale.ROOT);
+                    String query = searchText.trim().toLowerCase(Locale.ROOT);
                     List<JSONObject> matches = new ArrayList<>();
                     for (JSONObject room : source) {
                         String searchable = room.optString("name", "") + " "
                                 + room.optString("short_name", "") + " "
                                 + room.optString("type", "") + " "
-                                + room.optString("id", "");
-                        if (searchable.toLowerCase(Locale.ROOT).contains(query)) {
+                                + room.optString("id", "") + " " + room.optString("values", "");
+                        if (searchable.toLowerCase(Locale.ROOT).contains(query)
+                                && matchesCharacteristic(room)) {
                             matches.add(room);
                         }
                     }
@@ -497,7 +1414,105 @@ public final class MainActivity extends Activity {
             public Filter getFilter() {
                 return filter;
             }
+
+            void setFilters(
+                    String searchText,
+                    String characteristic,
+                    String comparison,
+                    String characteristicValue
+            ) {
+                this.searchText = searchText;
+                this.characteristic = characteristic;
+                this.comparison = comparison;
+                this.characteristicValue = characteristicValue.trim();
+            }
+
+            private boolean matchesCharacteristic(JSONObject room) {
+                if (characteristic.equals("Любая характеристика") || characteristicValue.isEmpty()) {
+                    return true;
+                }
+                String actual = roomCharacteristic(room, characteristic);
+                if (actual.isEmpty()) {
+                    return false;
+                }
+                if (comparison.equals("содержит")) {
+                    return actual.toLowerCase(Locale.ROOT)
+                            .contains(characteristicValue.toLowerCase(Locale.ROOT));
+                }
+                try {
+                    double wanted = Double.parseDouble(characteristicValue.replace(',', '.'));
+                    java.util.regex.Matcher numbers = java.util.regex.Pattern
+                            .compile("-?\\d+(?:[.,]\\d+)?")
+                            .matcher(actual);
+                    boolean foundNumber = false;
+                    while (numbers.find()) {
+                        foundNumber = true;
+                        double found = Double.parseDouble(numbers.group().replace(',', '.'));
+                        if ((comparison.equals("=") && found == wanted)
+                                || (comparison.equals("≥") && found >= wanted)
+                                || (comparison.equals("≤") && found <= wanted)) {
+                            return true;
+                        }
+                    }
+                    return !foundNumber && comparison.equals("=")
+                            && actual.equalsIgnoreCase(characteristicValue);
+                } catch (NumberFormatException ignored) {
+                    return false;
+                }
+            }
         }
+
+    private static String roomCharacteristic(JSONObject room, String characteristic) {
+        String key;
+        switch (characteristic) {
+            case "Название": key = "name"; break;
+            case "Тип": key = "type"; break;
+            case "Уровень": key = "level"; break;
+            case "Минимальный уровень корабля": key = "min_ship_level"; break;
+            case "Размер": key = "width"; break;
+            case "Энергия": key = "power_use"; break;
+            case "Генерация энергии": key = "power_gen"; break;
+            case "Прочность": key = "hp"; break;
+            case "Защита": key = "defense"; break;
+            case "Вместимость": key = "capacity"; break;
+            case "Перезарядка": key = "reload"; break;
+            case "Дальность": key = "range"; break;
+            case "Урон отсеку": key = "system_damage"; break;
+            case "Урон корпусу": key = "hull_damage"; break;
+            case "Урон щиту": key = "shield_damage"; break;
+            case "Урон экипажу": key = "character_damage"; break;
+            case "Ограничения": key = "availability"; break;
+            default: return "";
+        }
+        Object value = room.opt(key);
+        if (value != null && value != JSONObject.NULL && !value.toString().isEmpty()) {
+            if (characteristic.equals("Размер")) {
+                Object height = room.opt("height");
+                return height == null ? value.toString() : value + "×" + height;
+            }
+            return value.toString();
+        }
+        if (characteristic.equals("Тип") && room.has("section")) {
+            return room.optString("section");
+        }
+        String values = room.optString("values", "");
+        String label = characteristic + "=";
+        for (String item : values.split(";")) {
+            String trimmed = item.trim();
+            if (trimmed.startsWith(label)) {
+                return trimmed.substring(label.length()).trim();
+            }
+        }
+        if (characteristic.equals("Ограничения")) {
+            for (String item : values.split(";")) {
+                if (item.toLowerCase(Locale.ROOT).contains("доступность")
+                        || item.toLowerCase(Locale.ROOT).contains("огранич")) {
+                    return item;
+                }
+            }
+        }
+        return "";
+    }
 
     private static void appendRoomDetail(
                 StringBuilder output,
@@ -516,7 +1531,27 @@ public final class MainActivity extends Activity {
         }
 
     private void finishDiagnose(JSONArray history, int wins, int losses) {
-        String currentRules = rulesInput.getText().toString().trim();
+        String currentRules = currentScriptKey();
+        if (currentScript.length() == 0) {
+            resultView.setText("Добавьте команды из встроенного каталога условий и действий.");
+            return;
+        }
+        Map<String, String> firstActionByCondition = new HashMap<>();
+        List<String> findings = new ArrayList<>();
+        for (int i = 0; i < currentScript.length(); i++) {
+            JSONObject command = currentScript.optJSONObject(i);
+            if (command == null) {
+                continue;
+            }
+            String conditionCode = command.optString("condition_code");
+            String actionCode = command.optString("action_code");
+            String previous = firstActionByCondition.putIfAbsent(conditionCode, actionCode);
+            if (previous != null) {
+                findings.add("Условие " + command.optString("condition_name_ru",
+                        command.optString("condition_name"))
+                        + " повторяется; проверьте приоритет и порядок команд.");
+            }
+        }
         for (int i = 0; i < history.length(); i++) {
             JSONObject item = history.optJSONObject(i);
             if (item != null && currentRules.equals(item.optString("rules"))) {
@@ -527,21 +1562,21 @@ public final class MainActivity extends Activity {
                 }
             }
         }
-        List<String> findings;
-        try {
-            findings = new StrategyAnalyzer().diagnose(
-                    currentRules,
-                    wins,
-                    losses,
-                    readResearch(researchInput)
-            );
-        } catch (IllegalArgumentException error) {
-            resultView.setText(error.getMessage());
-            return;
+        if (wins + losses >= 5 && losses > wins) {
+            findings.add("По этому сценарию в вашей истории больше поражений: "
+                    + losses + " против " + wins + ".");
         }
         StringBuilder text = new StringBuilder("Проверка:\n");
+        text.append("Команд: ").append(currentScript.length())
+                .append(" из каталога (")
+                .append(conditionEntries.size()).append(" условий, ")
+                .append(actionEntries.size()).append(" действий).\n")
+                .append("Коды C/A — индексы каталога, не игровые ID. Совместимость команд не доказана.\n");
         for (String finding : findings) {
             text.append("• ").append(finding).append('\n');
+        }
+        if (findings.isEmpty()) {
+            text.append("Повторяющихся условий нет; игровые эффекты и совместимость не симулируются.\n");
         }
         text.append("\nДля этих же правил в истории: ")
                 .append(wins).append(" побед, ").append(losses).append(" поражений.");
@@ -595,7 +1630,7 @@ public final class MainActivity extends Activity {
             validatePlayedCrew(playedCrew, parseCandidates(crewInput.getText().toString()));
             JSONArray history = getHistory();
             JSONObject entry = new JSONObject();
-            entry.put("rules", rulesInput.getText().toString().trim());
+            entry.put("rules", currentScriptKey());
             entry.put("crew", playedCrew);
             entry.put("won", won);
             entry.put("rating", rating);
@@ -638,7 +1673,7 @@ public final class MainActivity extends Activity {
         try {
             JSONObject fields = new JSONObject(extractedFieldsInput.getText().toString());
             List<String> applied = new ArrayList<>();
-            List<String> commandLines = new ArrayList<>();
+            List<JSONObject> recognizedCommands = new ArrayList<>();
             List<String> crewLines = new ArrayList<>();
             JSONArray commands = fields.optJSONArray("ai_commands");
             if (fields.has("ai_commands") && !fields.isNull("ai_commands") && commands == null) {
@@ -650,12 +1685,21 @@ public final class MainActivity extends Activity {
                     if (command == null) {
                         throw new IllegalArgumentException("Каждая команда ИИ должна быть JSON-объектом.");
                     }
-                    int conditionId = requiredInteger(command, "condition_id");
-                    int actionId = requiredInteger(command, "action_id");
-                    if (conditionId < 1 || actionId < 1) {
-                        throw new IllegalArgumentException("ID условий и действий должны быть положительными.");
+                    JSONObject condition = findCatalogEntry(
+                            conditionEntries,
+                            command.optString("condition_name", "")
+                    );
+                    JSONObject action = findCatalogEntry(
+                            actionEntries,
+                            command.optString("action_name", "")
+                    );
+                    if (condition == null || action == null) {
+                        throw new IllegalArgumentException(
+                                "Команда со скриншота не совпала однозначно с каталогом условий и действий; "
+                                        + "выберите её вручную."
+                        );
                     }
-                    commandLines.add(conditionId + " -> " + actionId);
+                    recognizedCommands.add(createAiCommand(condition, action));
                 }
                 applied.add("команды ИИ");
             }
@@ -709,8 +1753,20 @@ public final class MainActivity extends Activity {
                 resultView.setText("В проверенных данных нет команд, оценённого экипажа или результата боя.");
                 return;
             }
-            if (!commandLines.isEmpty()) {
-                rulesInput.setText(String.join("\n", commandLines));
+            if (!recognizedCommands.isEmpty()) {
+                JSONArray updatedScript = new JSONArray();
+                for (int i = 0; i < currentScript.length(); i++) {
+                    JSONObject existing = currentScript.optJSONObject(i);
+                    if (existing != null) {
+                        updatedScript.put(existing);
+                    }
+                }
+                for (JSONObject recognized : recognizedCommands) {
+                    updatedScript.put(recognized);
+                }
+                currentScript = updatedScript;
+                persistAiScript();
+                renderAiScript();
             }
             if (!crewLines.isEmpty()) {
                 crewInput.setText(String.join("\n", crewLines));
@@ -746,6 +1802,40 @@ public final class MainActivity extends Activity {
             throw new IllegalArgumentException(key + " должен быть целым числом.");
         }
         return (int) numericValue;
+    }
+
+    private static JSONObject findCatalogEntry(Map<String, JSONObject> entries, String name) {
+        String normalized = name.trim().toLowerCase(Locale.ROOT);
+        if (normalized.isEmpty()) {
+            return null;
+        }
+        JSONObject match = null;
+        for (JSONObject entry : entries.values()) {
+            if (normalized.equals(entry.optString("name_en", "").trim().toLowerCase(Locale.ROOT))
+                    || normalized.equals(entry.optString("name_ru", "").trim().toLowerCase(Locale.ROOT))) {
+                if (match != null) {
+                    return null;
+                }
+                match = entry;
+            }
+        }
+        return match;
+    }
+
+    private static JSONObject createAiCommand(JSONObject condition, JSONObject action)
+            throws JSONException {
+        JSONObject command = new JSONObject();
+        command.put("condition_code", condition.optString("id"));
+        command.put("condition_name", condition.optString("name_en"));
+        command.put("condition_name_ru", condition.optString("name_ru"));
+        command.put("condition_research", condition.optString("required_research_ru", ""));
+        command.put("condition_semantics_verified", condition.optString("semantics_verified", "no"));
+        command.put("action_code", action.optString("id"));
+        command.put("action_name", action.optString("name_en"));
+        command.put("action_name_ru", action.optString("name_ru"));
+        command.put("action_research", action.optString("required_research_ru", ""));
+        command.put("action_semantics_verified", action.optString("semantics_verified", "no"));
+        return command;
     }
 
     private JSONArray getVerifiedImports() throws org.json.JSONException {
