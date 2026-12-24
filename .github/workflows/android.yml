@@ -29,3 +29,9 @@ jobs:
         run: gradle :core:selfTest :app:assembleDebug
       - name: Test Gemini service
         run: python3 -m unittest discover -s service -v
+      - name: Publish debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pixel-starships-companion-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

@@ -16,6 +16,8 @@ The simulator currently uses a generic, configurable rating model. It is not a r
 
 Open this repository in Android Studio with Android SDK 35 installed. The project uses Java 17 and Android Gradle Plugin 8.7.3. No Android SDK or Gradle installation is bundled in this repository yet.
 
+The Android CI workflow builds a debug APK and publishes it as the `pixel-starships-companion-debug` artifact on successful runs.
+
 ## Run the Gemini screenshot service locally
 
 The service uses only the Python standard library. It listens on loopback and should not be exposed directly to the internet.
