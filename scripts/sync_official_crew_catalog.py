@@ -24,6 +24,8 @@ DEFAULT_OUTPUT = ROOT / "app/src/main/assets/official-crew-catalog.json"
 SETTINGS_PATH = "SettingService/GetLatestVersion3"
 CHARACTER_PATH = "CharacterService/ListAllCharacterDesigns2"
 COLLECTION_PATH = "CollectionService/ListAllCollectionDesigns"
+SPRITE_PATH = "FileService/ListSprites2"
+FILE_PATH = "FileService/ListFiles4"
 DEVICE_TYPE = "DeviceTypeAndroid"
 LANGUAGES = ("en", "ru")
 MAX_RESPONSE_BYTES = 24 * 1024 * 1024
@@ -48,7 +50,18 @@ CHARACTER_FIELDS = {
 }
 PART_FIELDS = {
     "id": "characterpartid", "name": "characterpartname", "type": "characterparttype",
-    "standardSpriteId": "standardspriteid", "actionSpriteId": "actionspriteid", "flags": "flags",
+    "standardFileId": "standardfileid", "standardSpriteId": "standardspriteid",
+    "standardBorderFileId": "standardborderfileid", "actionFileId": "actionfileid",
+    "actionSpriteId": "actionspriteid", "actionBorderFileId": "actionborderfileid", "flags": "flags",
+}
+SPRITE_FIELDS = {
+    "id": "spriteid", "imageFileId": "imagefileid", "spriteKey": "spritekey",
+    "width": "width", "height": "height", "x": "x", "y": "y",
+}
+FILE_FIELDS = {
+    "id": "id", "awsFilename": "awsfilename", "dateUpdated": "dateupdated",
+    "fileDownloadCategory": "filedownloadcategory", "filename": "filename",
+    "isLanguageSpecific": "islanguagespecific", "size": "size",
 }
 COLLECTION_FIELDS = {
     "id": "collectiondesignid", "name": "collectionname", "description": "collectiondescription",
@@ -89,7 +102,7 @@ def parse_settings(payload: bytes) -> dict[str, str]:
     for element in root.iter():
         if element.tag.lower() == "setting":
             values = _attributes(element)
-            required = ("productionserver", "characterdesignversion", "collectiondesignversion")
+            required = ("productionserver", "characterdesignversion", "collectiondesignversion", "spriteversion", "fileversion")
             missing = [key for key in required if not values.get(key)]
             if missing:
                 raise CatalogSyncError("Settings response is missing: " + ", ".join(missing))
@@ -111,6 +124,66 @@ def parse_character_designs(payload: bytes) -> list[dict]:
         ]
         records.append(row)
     return records
+
+
+def parse_sprites(payload: bytes) -> list[dict]:
+    root = _parse_xml(payload, "sprites")
+    records = []
+    for element in root.iter():
+        if element.tag.lower() == "sprite":
+            attrs = _attributes(element)
+            records.append({field: attrs.get(source) for field, source in SPRITE_FIELDS.items()})
+    return records
+
+
+def parse_files(payload: bytes) -> list[dict]:
+    root = _parse_xml(payload, "files")
+    records = []
+    for element in root.iter():
+        if element.tag.lower() == "file":
+            attrs = _attributes(element)
+            records.append({field: attrs.get(source) for field, source in FILE_FIELDS.items()})
+    return records
+
+
+def _attach_sprite_assets(characters: list[dict], sprites: list[dict], files: list[dict]) -> tuple[list[dict], list[dict]]:
+    sprite_by_id = {row.get("id"): row for row in sprites if row.get("id")}
+    file_by_id = {row.get("id"): row for row in files if row.get("id")}
+    if len(sprite_by_id) != len([row for row in sprites if row.get("id")]):
+        raise CatalogSyncError("Sprite catalog contains duplicate IDs")
+    if len(file_by_id) != len([row for row in files if row.get("id")]):
+        raise CatalogSyncError("File catalog contains duplicate IDs")
+
+    required_ids = set()
+    for character in characters:
+        if character.get("profileSpriteId") not in (None, "", "0"):
+            required_ids.add(character["profileSpriteId"])
+        for part in character.get("parts", []):
+            for field in ("standardSpriteId", "actionSpriteId"):
+                value = part.get(field)
+                if value not in (None, "", "0"):
+                    required_ids.add(value)
+
+    missing_sprites = sorted(required_ids - set(sprite_by_id), key=lambda value: int(value))
+    if missing_sprites:
+        raise CatalogSyncError(f"Character catalog references missing sprites: {missing_sprites[:20]}")
+
+    referenced_files = set()
+    selected_sprites = []
+    for sprite_id in sorted(required_ids, key=lambda value: int(value)):
+        sprite = dict(sprite_by_id[sprite_id])
+        file_id = sprite.get("imageFileId")
+        file = file_by_id.get(file_id)
+        if not file or not file.get("awsFilename"):
+            raise CatalogSyncError(f"Sprite {sprite_id} references missing image file {file_id}")
+        referenced_files.add(file_id)
+        sprite["imageUrl"] = "https://pixelstarships.s3.amazonaws.com/" + urllib.parse.quote(file["awsFilename"].lstrip("/"), safe="/")
+        selected_sprites.append(sprite)
+
+    selected_files = []
+    for file_id in sorted(referenced_files, key=lambda value: int(value)):
+        selected_files.append(dict(file_by_id[file_id]))
+    return selected_sprites, selected_files
 
 
 def parse_collection_designs(payload: bytes) -> list[dict]:
@@ -219,6 +292,17 @@ def build_snapshot(timeout: int = 30) -> dict:
 
     characters = _merge_localized_rows(character_rows["en"], character_rows["ru"], "characters")
     collections = _merge_localized_rows(collection_rows["en"], collection_rows["ru"], "collections")
+
+    sprite_version = int(settings["spriteversion"])
+    file_version = int(settings["fileversion"])
+    sprite_url = _url(server, SPRITE_PATH, {"designVersion": str(sprite_version), "languageKey": "en"})
+    file_url = _url(server, FILE_PATH, {"designVersion": str(file_version), "languageKey": "en"})
+    sprites_all = parse_sprites(_fetch(sprite_url, timeout))
+    files_all = parse_files(_fetch(file_url, timeout))
+    _require_rows(sprites_all, "sprites/en")
+    _require_rows(files_all, "files/en")
+    sprites, files = _attach_sprite_assets(characters, sprites_all, files_all)
+
     collection_ids = {row["id"] for row in collections}
     unresolved = sorted({row.get("collectionId") for row in characters
                          if row.get("collectionId") not in (None, "", "0") and row.get("collectionId") not in collection_ids})
@@ -232,11 +316,18 @@ def build_snapshot(timeout: int = 30) -> dict:
         "source": "Official Pixel Starships API",
         "sourceUrl": urls["characters_en"],
         "settingsUrl": settings_url,
-        "sourceUrls": {"settings": settings_url, **urls},
+        "sourceUrls": {"settings": settings_url, **urls, "sprites_en": sprite_url, "files_en": file_url},
         "productionServer": server,
         "settingsVersion": settings_version,
         "characterDesignVersion": character_version,
         "collectionDesignVersion": collection_version,
+        "spriteVersion": sprite_version,
+        "fileVersion": file_version,
+        "spriteRecordCount": len(sprites_all),
+        "fileRecordCount": len(files_all),
+        "referencedSpriteCount": len(sprites),
+        "referencedFileCount": len(files),
+        "imageBaseUrl": "https://pixelstarships.s3.amazonaws.com/",
         "languageKeys": list(LANGUAGES),
         "retrievedAt": retrieved,
         "recordCount": len(characters),
@@ -245,7 +336,8 @@ def build_snapshot(timeout: int = 30) -> dict:
         "localizedCollectionCount": sum(bool(row.get("nameRu")) for row in collections),
         "notes": "Unfiltered official CharacterDesigns and CollectionDesigns responses. No assumptions about recruitability or gameplay semantics; optional API fields may be null.",
     }
-    snapshot = {"metadata": metadata, "characters": characters, "collections": collections}
+    snapshot = {"metadata": metadata, "characters": characters, "collections": collections,
+                "sprites": sprites, "files": files}
     validate_snapshot(snapshot)
     return snapshot
 
@@ -264,14 +356,42 @@ def validate_snapshot(snapshot: dict) -> None:
     metadata = snapshot.get("metadata")
     characters = snapshot.get("characters")
     collections = snapshot.get("collections")
+    sprites = snapshot.get("sprites")
+    files = snapshot.get("files")
     if not isinstance(metadata, dict) or metadata.get("game") != "PSS1":
         raise CatalogSyncError("Snapshot metadata must identify PSS1")
     if metadata.get("source") != "Official Pixel Starships API":
         raise CatalogSyncError("Snapshot source must be the official Pixel Starships API")
-    if not isinstance(characters, list) or not characters or not isinstance(collections, list) or not collections:
-        raise CatalogSyncError("Snapshot must contain characters and collections")
+    if (not isinstance(characters, list) or not characters or not isinstance(collections, list) or not collections
+            or not isinstance(sprites, list) or not sprites or not isinstance(files, list) or not files):
+        raise CatalogSyncError("Snapshot must contain characters, collections, sprites and files")
     if metadata.get("recordCount") != len(characters) or metadata.get("collectionRecordCount") != len(collections):
         raise CatalogSyncError("Snapshot metadata counts do not match the data")
+    for field in ("spriteVersion", "fileVersion", "spriteRecordCount", "fileRecordCount"):
+        if not isinstance(metadata.get(field), int) or metadata[field] <= 0:
+            raise CatalogSyncError(f"Snapshot is missing a valid {field}")
+    if metadata["spriteRecordCount"] < len(sprites) or metadata["fileRecordCount"] < len(files):
+        raise CatalogSyncError("Referenced sprite/file rows exceed the source catalogs")
+    if metadata.get("referencedSpriteCount") != len(sprites) or metadata.get("referencedFileCount") != len(files):
+        raise CatalogSyncError("Referenced sprite/file counts do not match the data")
+
+    file_by_id = {row.get("id"): row for row in files}
+    sprite_by_id = {row.get("id"): row for row in sprites}
+    if len(file_by_id) != len(files) or len(sprite_by_id) != len(sprites):
+        raise CatalogSyncError("Snapshot contains duplicate sprite or file IDs")
+    for file_id, file in file_by_id.items():
+        if not file_id or not file.get("awsFilename") or not file.get("filename"):
+            raise CatalogSyncError(f"File {file_id!r} has no AWS filename or display filename")
+        _number(file.get("size"), f"File {file_id}.size")
+    for sprite_id, sprite in sprite_by_id.items():
+        if not sprite_id or sprite.get("imageFileId") not in file_by_id:
+            raise CatalogSyncError(f"Sprite {sprite_id!r} references an unknown image file")
+        for field in ("x", "y", "width", "height"):
+            _number(sprite.get(field), f"Sprite {sprite_id}.{field}")
+        file = file_by_id[sprite["imageFileId"]]
+        expected_url = "https://pixelstarships.s3.amazonaws.com/" + urllib.parse.quote(file["awsFilename"].lstrip("/"), safe="/")
+        if sprite.get("imageUrl") != expected_url:
+            raise CatalogSyncError(f"Sprite {sprite_id} has an image URL that does not match its official file record")
 
     collection_ids = set()
     for collection in collections:
@@ -305,7 +425,7 @@ def validate_snapshot(snapshot: dict) -> None:
         if not isinstance(parts, list) or not parts:
             raise CatalogSyncError(f"Character {identifier} has no sprite parts")
         for part in parts:
-            for field in ("id", "name", "type"):
+            for field in ("id", "name", "type", "standardSpriteId"):
                 if not isinstance(part.get(field), str) or not part[field].strip():
                     raise CatalogSyncError(f"Character {identifier} has a sprite part missing {field}")
 
@@ -340,8 +460,10 @@ def main(argv: list[str] | None = None) -> int:
             current = json.loads(args.output.read_text(encoding="utf-8"))
             same = (current.get("characters") == snapshot["characters"]
                     and current.get("collections") == snapshot["collections"]
-                    and current.get("metadata", {}).get("characterDesignVersion") == snapshot["metadata"]["characterDesignVersion"]
-                    and current.get("metadata", {}).get("collectionDesignVersion") == snapshot["metadata"]["collectionDesignVersion"])
+                    and current.get("sprites") == snapshot["sprites"]
+                    and current.get("files") == snapshot["files"]
+                    and all(current.get("metadata", {}).get(field) == snapshot["metadata"][field]
+                            for field in ("characterDesignVersion", "collectionDesignVersion", "spriteVersion", "fileVersion")))
             if not same:
                 print("Official crew catalog update available.", file=sys.stderr)
                 return 1

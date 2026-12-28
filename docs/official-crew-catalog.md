@@ -8,10 +8,10 @@ The bundled `app/src/main/assets/official-crew-catalog.json` is a snapshot of th
 - Character designs: `CharacterService/ListAllCharacterDesigns2`.
 - Collection definitions: `CollectionService/ListAllCollectionDesigns`.
 - Both `languageKey=en` and `languageKey=ru` are fetched and joined by the official numeric design ID.
-- Snapshot versions: `CharacterDesignVersion=1377`, `CollectionDesignVersion=573`, `ServerSettingVersion=3307856`.
+- Snapshot versions: `CharacterDesignVersion=1377`, `CollectionDesignVersion=573`, `SpriteVersion=6446`, `FileVersion=2979`, `ServerSettingVersion=3307856`.
 - Snapshot coverage: 557 character designs and 34 collection designs.
 
-The JSON keeps the original API field values as strings or nulls, including base and final stats, rarity, race, gender, ability type and arguments, collection IDs, profile sprite IDs, and the three character-part records. English and Russian names/descriptions are stored separately. Collection IDs other than `0` resolve to a collection definition in the snapshot.
+The JSON keeps the original API field values as strings or nulls, including base and final stats, rarity, race, gender, ability type and arguments, collection IDs, profile sprite IDs, and the three character-part records. English and Russian names/descriptions are stored separately. Collection IDs other than `0` resolve to a collection definition in the snapshot. The snapshot also resolves the 3,645 sprite IDs referenced by the character designs to 2,061 official image files, with crop coordinates and AWS filenames.
 
 ## Interpretation boundaries
 
@@ -19,7 +19,7 @@ This is the complete unfiltered `CharacterDesigns` response from the API version
 
 The API's base/final stats and ability parameters are source data. They do not by themselves define how a crew member's stats scale at every level, how two crew members combine in a room, or how collection effects interact in battle. Those calculations require separately verified game mechanics. No win-rate or battle outcome is inferred from these fields alone.
 
-Sprite and part IDs are included, but they are identifiers, not image URLs. The app must resolve images through a verified official asset path rather than constructing URLs from IDs.
+Sprite IDs are joined to the official `FileService/ListSprites2` and `FileService/ListFiles4` catalogs. The snapshot stores each referenced sprite's image-file ID, crop rectangle (`x`, `y`, `width`, `height`), AWS filename, and verified HTTPS image URL. The official CharacterInfo page uses the same `pixelstarships.s3.amazonaws.com` image host and exposes the sprite crop attributes. The app should use the stored URL and crop metadata, cache image sheets on demand, and never guess a filename from a character ID.
 
 ## Updating the snapshot
 
@@ -35,7 +35,8 @@ The sync script:
 1. Reads current production server and design versions from the official settings endpoint.
 2. Downloads English and Russian character/collection data over HTTPS.
 3. Joins localized rows by numeric IDs and verifies collection references.
-4. Writes the asset atomically, so a failed download cannot leave a partial catalog.
+4. Resolves referenced sprite IDs to file metadata and image-sheet URLs.
+5. Writes the asset atomically, so a failed download cannot leave a partial catalog.
 
 `--check` fetches the current official catalog and compares it with the local snapshot without writing:
 

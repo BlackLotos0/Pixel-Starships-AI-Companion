@@ -36,7 +36,7 @@ def validate(path: Path = CATALOG) -> tuple[int, int]:
     require(meta.get("productionServer") in {"api.pixelstarships.com", "api2.pixelstarships.com"},
             "Unexpected production API host")
     require(meta.get("languageKeys") == ["en", "ru"], "Snapshot must contain English and Russian localization")
-    for field in ("characterDesignVersion", "collectionDesignVersion", "settingsVersion"):
+    for field in ("characterDesignVersion", "collectionDesignVersion", "settingsVersion", "spriteVersion", "fileVersion"):
         require(isinstance(meta.get(field), int) and meta[field] > 0, f"Missing valid {field}")
     try:
         datetime.fromisoformat(meta["retrievedAt"].replace("Z", "+00:00"))
@@ -51,12 +51,22 @@ def validate(path: Path = CATALOG) -> tuple[int, int]:
     require(meta.get("localizedCollectionCount") == sum(bool(x.get("nameRu")) for x in collections),
             "Localized collection count metadata mismatch")
     urls = meta.get("sourceUrls", {})
-    require(set(urls) == {"settings", "characters_en", "characters_ru", "collections_en", "collections_ru"},
+    require(set(urls) == {"settings", "characters_en", "characters_ru", "collections_en", "collections_ru", "sprites_en", "files_en"},
             "Source URL set is incomplete")
     require(meta.get("sourceUrl") == urls.get("characters_en"),
             "sourceUrl must point to the English official character-design endpoint")
     require(meta.get("settingsUrl") == urls.get("settings"),
             "settingsUrl must match the official settings endpoint")
+    require(meta.get("imageBaseUrl") == "https://pixelstarships.s3.amazonaws.com/",
+            "Image base URL must match the official profile page's S3 asset host")
+    sprites = obj.get("sprites")
+    files = obj.get("files")
+    require(isinstance(sprites, list) and sprites, "Sprite metadata is missing")
+    require(isinstance(files, list) and files, "Image file metadata is missing")
+    require(meta.get("referencedSpriteCount") == len(sprites), "Referenced sprite count mismatch")
+    require(meta.get("referencedFileCount") == len(files), "Referenced file count mismatch")
+    require(meta.get("spriteRecordCount", 0) >= len(sprites), "Referenced sprites exceed source sprite catalog")
+    require(meta.get("fileRecordCount", 0) >= len(files), "Referenced files exceed source file catalog")
     for name, url in urls.items():
         require(url.startswith("https://api.pixelstarships.com/"), f"{name} is not from the official API host")
 
@@ -71,6 +81,25 @@ def validate(path: Path = CATALOG) -> tuple[int, int]:
                     f"Collection {cid} missing {field}")
         for field in ("minCombo", "maxCombo", "baseChance", "stepChance", "cooldownTime"):
             numeric(collection.get(field), f"Collection {cid}.{field}")
+
+    file_by_id = {row.get("id"): row for row in files}
+    sprite_by_id = {row.get("id"): row for row in sprites}
+    require(len(file_by_id) == len(files) and len(sprite_by_id) == len(sprites), "Duplicate sprite/file IDs")
+    for file_id, file in file_by_id.items():
+        require(isinstance(file_id, str) and file_id.isdigit(), f"Invalid file ID: {file_id!r}")
+        require(isinstance(file.get("awsFilename"), str) and file["awsFilename"].strip(),
+                f"File {file_id} missing awsFilename")
+        require(isinstance(file.get("filename"), str) and file["filename"].strip(),
+                f"File {file_id} missing filename")
+        numeric(file.get("size"), f"File {file_id}.size")
+    for sprite_id, sprite in sprite_by_id.items():
+        require(isinstance(sprite_id, str) and sprite_id.isdigit(), f"Invalid sprite ID: {sprite_id!r}")
+        require(sprite.get("imageFileId") in file_by_id, f"Sprite {sprite_id} references missing image file")
+        for field in ("x", "y", "width", "height"):
+            numeric(sprite.get(field), f"Sprite {sprite_id}.{field}")
+        file = file_by_id[sprite["imageFileId"]]
+        expected_url = meta["imageBaseUrl"] + __import__("urllib.parse", fromlist=["quote"]).quote(file["awsFilename"].lstrip("/"), safe="/")
+        require(sprite.get("imageUrl") == expected_url, f"Sprite {sprite_id} image URL does not match its file record")
 
     character_ids = set()
     numeric_fields = ("hp", "pilot", "attack", "repair", "weapon", "science", "engine", "research",
@@ -94,9 +123,16 @@ def validate(path: Path = CATALOG) -> tuple[int, int]:
         parts = character.get("parts")
         require(isinstance(parts, list) and parts, f"Character {cid} has no sprite parts")
         for part in parts:
-            for field in ("id", "name", "type"):
+            for field in ("id", "name", "type", "standardSpriteId"):
                 require(isinstance(part.get(field), str) and part[field].strip(),
                         f"Character {cid} sprite part missing {field}")
+            for field in ("standardSpriteId", "actionSpriteId"):
+                sprite_id = part.get(field)
+                require(sprite_id in (None, "", "0") or sprite_id in sprite_by_id,
+                        f"Character {cid} references missing {field} {sprite_id}")
+        profile_id = character.get("profileSpriteId")
+        require(profile_id in (None, "", "0") or profile_id in sprite_by_id,
+                f"Character {cid} references missing profile sprite {profile_id}")
     return len(characters), len(collections)
 
 
@@ -107,7 +143,7 @@ def main() -> int:
         print(f"Official crew catalog validation failed: {error}", file=sys.stderr)
         return 1
     print(f"Official crew catalog valid: {characters} character designs, {collections} collections; "
-          "English/Russian names and descriptions, stats, IDs and collection links verified.")
+          "bilingual stats, collection links, sprite coordinates and official image files verified.")
     return 0
 
 

@@ -12,6 +12,8 @@ from scripts.sync_official_crew_catalog import (
     build_snapshot,
     parse_character_designs,
     parse_collection_designs,
+    parse_files,
+    parse_sprites,
     validate_snapshot,
 )
 
@@ -30,6 +32,13 @@ class OfficialCrewCatalogTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["id"], "1")
         self.assertEqual(rows[0]["parts"][0]["type"], "Head")
+
+    def test_parse_sprite_and_file_metadata(self):
+        sprites = parse_sprites(b'<Root><Sprites><Sprite SpriteId="1" ImageFileId="201" SpriteKey="crew.head" Width="32" Height="48" X="0" Y="0" /></Sprites></Root>')
+        files = parse_files(b'<Root><Files><File Id="201" AwsFilename="201.png" Filename="201.png" Size="1024" FileDownloadCategory="Image" IsLanguageSpecific="false" /></Files></Root>')
+        self.assertEqual(sprites[0]["imageFileId"], "201")
+        self.assertEqual(sprites[0]["width"], "32")
+        self.assertEqual(files[0]["awsFilename"], "201.png")
 
     def test_parse_nested_collection_designs(self):
         xml = b'''<CollectionService><ListAllCollectionDesigns><CollectionDesigns>
@@ -55,14 +64,14 @@ class OfficialCrewCatalogTests(unittest.TestCase):
 
     def test_build_snapshot_from_mocked_official_api_responses(self):
         settings = b'''<Root><Setting ProductionServer="api.pixelstarships.com" ServerSettingVersion="10"
-          CharacterDesignVersion="7" CollectionDesignVersion="3" /></Root>'''
+          CharacterDesignVersion="7" CollectionDesignVersion="3" SpriteVersion="5" FileVersion="6" /></Root>'''
         character_en = b'''<Root><CharacterDesigns><CharacterDesign CharacterDesignId="1" CharacterDesignName="Laura"
           CharacterDesignDescription="Captain" Rarity="Special" GenderType="Female" RaceType="Human"
           CollectionDesignId="1" MinShipLevel="1" Hp="2" Pilot="0" Attack="1" Repair="1" Weapon="1"
           Science="1" Engine="1" Research="1" FinalHp="6" FinalPilot="18" FinalAttack="1.9"
           FinalRepair="1.7" FinalWeapon="4" FinalScience="7" FinalEngine="3" FinalResearch="4"
           MaxCharacterLevel="40" SpecialAbilityType="None" ProfileSpriteId="2852">
-          <CharacterParts><CharacterPart CharacterPartId="11" CharacterPartName="Head" CharacterPartType="Head" /></CharacterParts>
+          <CharacterParts><CharacterPart CharacterPartId="11" CharacterPartName="Head" CharacterPartType="Head" StandardFileId="0" StandardSpriteId="1" ActionSpriteId="0" /></CharacterParts>
         </CharacterDesign></CharacterDesigns></Root>'''
         character_ru = character_en.replace(b'Laura', 'Лаура'.encode()).replace(b'Captain', 'Капитан'.encode())
         collection_en = b'''<Root><CollectionDesigns><CollectionDesign CollectionDesignId="1" CollectionName="SavySoda"
@@ -77,10 +86,20 @@ class OfficialCrewCatalogTests(unittest.TestCase):
             TriggerArgument="0" TriggerArgumentComparison="0" />
         </CollectionDesign></CollectionDesigns></Root>'''
         collection_ru = collection_en.replace(b'SavySoda', 'Газировка'.encode()).replace(b'Set', 'Набор'.encode())
+        sprites = b'''<Root><Sprites>
+          <Sprite SpriteId="1" ImageFileId="201" SpriteKey="head" Width="32" Height="48" X="0" Y="0" />
+          <Sprite SpriteId="2852" ImageFileId="202" SpriteKey="profile" Width="32" Height="48" X="8" Y="8" />
+        </Sprites></Root>'''
+        files = b'''<Root><Files>
+          <File Id="201" AwsFilename="201.png" Filename="201.png" Size="1024" FileDownloadCategory="Image" IsLanguageSpecific="false" />
+          <File Id="202" AwsFilename="202.png" Filename="202.png" Size="2048" FileDownloadCategory="Image" IsLanguageSpecific="false" />
+        </Files></Root>'''
         def fake_fetch(url, timeout):
             if "SettingService" in url: return settings
             if "CharacterService" in url: return character_ru if "languageKey=ru" in url else character_en
             if "CollectionService" in url: return collection_ru if "languageKey=ru" in url else collection_en
+            if "FileService/ListSprites2" in url: return sprites
+            if "FileService/ListFiles4" in url: return files
             raise AssertionError(url)
         with patch("scripts.sync_official_crew_catalog._fetch", side_effect=fake_fetch):
             snapshot = build_snapshot(timeout=1)
@@ -98,13 +117,19 @@ class OfficialCrewCatalogTests(unittest.TestCase):
         character = {
             "id": "1", "nameEn": "Laura", "nameRu": "Лаура", "descriptionEn": "Captain",
             "descriptionRu": "Капитан", "rarity": "Special", "ability": "None", "gender": "Female",
-            "race": "Unknown", "collectionId": "9", "parts": [{"id": "1", "name": "Head", "type": "Head"}],
+            "race": "Unknown", "collectionId": "9", "profileSpriteId": "0",
+            "parts": [{"id": "1", "name": "Head", "type": "Head", "standardSpriteId": "0"}],
             **{field: "1" for field in ("hp", "pilot", "attack", "repair", "weapon", "science", "engine", "research",
                 "finalHp", "finalPilot", "finalAttack", "finalRepair", "finalWeapon", "finalScience", "finalEngine", "finalResearch", "maxLevel")}
         }
+        sprite = {"id": "1", "imageFileId": "1", "x": "0", "y": "0", "width": "1", "height": "1",
+                  "imageUrl": "https://pixelstarships.s3.amazonaws.com/1.png"}
+        file = {"id": "1", "awsFilename": "1.png", "filename": "1.png", "size": "1"}
         snapshot = {"metadata": {"game": "PSS1", "source": "Official Pixel Starships API", "recordCount": 1,
-                                 "collectionRecordCount": 1}, "characters": [character],
-                    "collections": [{"id": "1"}]}
+                                 "collectionRecordCount": 1, "spriteVersion": 1, "fileVersion": 1,
+                                 "spriteRecordCount": 1, "fileRecordCount": 1,
+                                 "referencedSpriteCount": 1, "referencedFileCount": 1}, "characters": [character],
+                    "collections": [{"id": "1"}], "sprites": [sprite], "files": [file]}
         with self.assertRaises(CatalogSyncError):
             validate_snapshot(snapshot)
 
