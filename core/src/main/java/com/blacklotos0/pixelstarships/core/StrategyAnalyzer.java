@@ -2,87 +2,131 @@ package com.blacklotos0.pixelstarships.core;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.Set;
 
+/** Analyses local catalogue references without claiming to emulate the game's runtime. */
 public final class StrategyAnalyzer {
-    private static final Pattern COMMAND = Pattern.compile("^(\\d+)\\s*->\\s*(\\d+)$");
-
-    public List<String> diagnose(String rulesText, int wins, int losses, int researchLevel) {
-        if (wins < 0 || losses < 0 || researchLevel < 0 || researchLevel > 1000) {
-            throw new IllegalArgumentException("Battle counts and research level are out of range.");
+    public List<String> diagnose(AiRuleCatalog catalog, List<Rule> rules, int wins, int losses) {
+        if (catalog == null) {
+            throw new IllegalArgumentException("A catalogue is required.");
         }
+        if (wins < 0 || losses < 0) {
+            throw new IllegalArgumentException("Battle counts must not be negative.");
+        }
+
         List<String> findings = new ArrayList<>();
-        Map<Integer, Integer> actionsByCondition = new HashMap<>();
-        String[] lines = rulesText == null ? new String[0] : rulesText.split("\\R");
-        int commandCount = 0;
+        List<Rule> safeRules = rules == null ? new ArrayList<>() : rules;
+        Map<String, String> firstActionByCondition = new HashMap<>();
+        Set<String> exactPairs = new HashSet<>();
+        boolean hasUnverifiedSemantics = false;
 
-        for (int i = 0; i < lines.length; i++) {
-            String line = lines[i].trim();
-            if (line.isEmpty()) {
-                continue;
-            }
-            Matcher matcher = COMMAND.matcher(line);
-            if (!matcher.matches()) {
-                findings.add("Строка " + (i + 1)
-                        + ": укажите ID условия и действия, например 33 -> 6.");
-                continue;
-            }
-            int conditionId;
-            int actionId;
-            try {
-                conditionId = Integer.parseInt(matcher.group(1));
-                actionId = Integer.parseInt(matcher.group(2));
-            } catch (NumberFormatException error) {
-                findings.add("Строка " + (i + 1) + ": ID слишком велик.");
-                continue;
-            }
-            commandCount++;
+        if (safeRules.isEmpty()) {
+            findings.add("Сценарий пуст: нет команд для анализа.");
+        }
+        if (safeRules.size() > 50) {
+            findings.add("В сценарии " + safeRules.size() + " строк; это превышает известный лимит 50 команд.");
+        }
 
-            AiRuleCatalog.Entry condition = AiRuleCatalog.condition(conditionId);
-            AiRuleCatalog.Entry action = AiRuleCatalog.action(actionId);
+        for (int i = 0; i < safeRules.size(); i++) {
+            Rule rule = safeRules.get(i);
+            int line = i + 1;
+            if (rule == null) {
+                findings.add("Строка " + line + ": пустая или повреждённая команда.");
+                continue;
+            }
+
+            AiRuleCatalog.Entry condition = catalog.condition(rule.getConditionCode());
+            AiRuleCatalog.Entry action = catalog.action(rule.getActionCode());
             if (condition == null) {
-                findings.add("Строка " + (i + 1) + ": ID условия " + conditionId
-                        + " отсутствует в локальном каталоге; его смысл не проверен.");
-            } else {
-                findings.add("Строка " + (i + 1) + ": " + condition.getName()
-                        + " -> " + (action == null ? "действие " + actionId : action.getName()) + ".");
-                if (condition.getRequiredResearch() > researchLevel) {
-                    findings.add("Строка " + (i + 1) + ": условие требует исследование уровня "
-                            + condition.getRequiredResearch() + ".");
-                }
+                findings.add("Строка " + line + ": условие " + printable(rule.getConditionCode())
+                        + " отсутствует в локальном каталоге; смысл не проверен.");
             }
             if (action == null) {
-                findings.add("Строка " + (i + 1) + ": ID действия " + actionId
-                        + " отсутствует в локальном каталоге; его смысл не проверен.");
-            } else if (action.getRequiredResearch() > researchLevel) {
-                findings.add("Строка " + (i + 1) + ": действие требует исследование уровня "
-                        + action.getRequiredResearch() + ".");
+                findings.add("Строка " + line + ": действие " + printable(rule.getActionCode())
+                        + " отсутствует в локальном каталоге; смысл не проверен.");
+            }
+            if (condition != null) {
+                addResearchNotice(findings, line, "условие", condition.getRequiredResearch());
+                hasUnverifiedSemantics |= !condition.isSemanticsVerified();
+            }
+            if (action != null) {
+                addResearchNotice(findings, line, "действие", action.getRequiredResearch());
+                hasUnverifiedSemantics |= !action.isSemanticsVerified();
+            }
+            if (condition == null || action == null) {
+                continue;
             }
 
-            Integer previousAction = actionsByCondition.putIfAbsent(conditionId, actionId);
-            if (previousAction != null) {
-                if (previousAction == actionId) {
-                    findings.add("Строка " + (i + 1) + ": точная пара условия/действия уже встречалась.");
-                } else {
-                    findings.add("Строка " + (i + 1) + ": это условие уже встречалось с другим действием; "
-                            + "проверьте порядок команд.");
-                }
+            findings.add("Строка " + line + ": " + condition.getDisplayName()
+                    + " → " + action.getDisplayName() + ".");
+            checkSavedName(findings, line, "условия", rule.getConditionName(), condition.getNameEn());
+            checkSavedName(findings, line, "действия", rule.getActionName(), action.getNameEn());
+
+            String pair = condition.getId() + "->" + action.getId();
+            if (!exactPairs.add(pair)) {
+                findings.add("Строка " + line + ": точная пара условия и действия уже встречалась; "
+                        + "это повтор, но не доказанная ошибка.");
+            }
+
+            String previousAction = firstActionByCondition.putIfAbsent(condition.getId(), action.getId());
+            if (previousAction != null && !previousAction.equals(action.getId())) {
+                findings.add("Строка " + line + ": это условие уже использовалось с другим действием. "
+                        + "Порядок строк сохранён; приоритет и поведение движка игры не подтверждены.");
             }
         }
 
-        if (commandCount == 0) {
-            findings.add("Не найдено команд в формате ID_условия -> ID_действия.");
+        findings.add("Локальный каталог: " + catalog.conditionCount() + " условий и "
+                + catalog.actionCount() + " действий. Коды C/A — индексы справочника, не игровые ID.");
+        if (hasUnverifiedSemantics) {
+            findings.add("Семантика части или всех записей каталога не подтверждена в текущей версии игры; "
+                    + "совместимость и фактическое выполнение команд не симулируются.");
         }
         if (wins + losses >= 5 && losses > wins) {
             findings.add("В сохранённой истории поражений больше, чем побед ("
-                    + losses + " против " + wins + "); проверьте последние настройки.");
+                    + losses + " против " + wins + "); это статистическое наблюдение, не доказательство причины.");
         }
-        findings.add("Локальный каталог неполный: "
-                + AiRuleCatalog.conditionCount() + " условий и "
-                + AiRuleCatalog.actionCount() + " действий; неизвестные ID не считаются ошибкой.");
         return findings;
+    }
+
+    private static void addResearchNotice(List<String> findings, int line, String kind, String research) {
+        if (research != null && !research.trim().isEmpty() && !"-".equals(research.trim())) {
+            findings.add("Строка " + line + ": для " + kind + " в каталоге указано исследование «"
+                    + research.trim() + "». Наличие исследования у игрока не проверено.");
+        }
+    }
+
+    private static void checkSavedName(List<String> findings, int line, String kind,
+                                       String savedName, String catalogueName) {
+        if (savedName != null && !savedName.trim().isEmpty()
+                && !savedName.trim().equalsIgnoreCase(catalogueName)) {
+            findings.add("Строка " + line + ": сохранённое название " + kind
+                    + " отличается от текущего каталога; для поиска использован код записи.");
+        }
+    }
+
+    private static String printable(String value) {
+        return value == null || value.trim().isEmpty() ? "(пустой код)" : value.trim();
+    }
+
+    public static final class Rule {
+        private final String conditionCode;
+        private final String actionCode;
+        private final String conditionName;
+        private final String actionName;
+
+        public Rule(String conditionCode, String actionCode, String conditionName, String actionName) {
+            this.conditionCode = conditionCode == null ? "" : conditionCode.trim();
+            this.actionCode = actionCode == null ? "" : actionCode.trim();
+            this.conditionName = conditionName == null ? "" : conditionName.trim();
+            this.actionName = actionName == null ? "" : actionName.trim();
+        }
+
+        public String getConditionCode() { return conditionCode; }
+        public String getActionCode() { return actionCode; }
+        public String getConditionName() { return conditionName; }
+        public String getActionName() { return actionName; }
     }
 }

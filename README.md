@@ -4,7 +4,7 @@ Android companion prototype for reviewing AI rules, comparing crew candidates in
 
 ## What works in this prototype
 
-- Checks AI commands written one per line as `condition_id -> action_id`; labels a small known subset, flags repeated conditions, and checks documented research gates.
+- Builds AI scripts from the bundled local reference catalogue (610 condition entries and 96 action entries) and runs shared core diagnostics for unknown codes, stale saved labels, exact duplicate pairs, repeated conditions, catalogue research metadata, and saved battle history. C/A codes are local catalogue indexes, not game IDs; research availability and runtime compatibility are not inferred.
 - Loads an offline room-catalog snapshot, with filters and detail views; refreshes from the PixyShip rooms API when online and caches the latest response on-device.
 - Provides a personal ship-layout editor: choose a known hull when available, place rooms from the catalog, drag rooms to rearrange them, and save named layouts in separate local profiles. Placement is checked against known hull masks, grid bounds, and other rooms.
 - Saves win/loss and recommendation rating locally in Android app preferences.
@@ -12,7 +12,7 @@ Android companion prototype for reviewing AI rules, comparing crew candidates in
 - Adjusts the model's ranking using recorded outcomes and ratings for the same crew pair; the app shows how many personal battles influenced each estimate.
 - Offers screenshot upload only after an explicit confirmation. Extracted JSON is editable; after review, users can explicitly apply recognized AI commands, rated crew, and battle result to the form, or save the JSON locally. The original image is not saved. The Android app requires an HTTPS service URL, and the Gemini API key stays on the server.
 
-The simulator currently uses a generic, configurable rating model. It is not a reproduction of Pixel Starships combat mechanics, and its percentages must not be interpreted as real win probabilities. Rule diagnostics recognize only the bundled condition/action subset, flag repeated commands, and check its recorded research gates; they do not simulate the game's full AI semantics.
+The simulator currently uses a generic, configurable rating model. It is not a reproduction of Pixel Starships combat mechanics, and its percentages must not be interpreted as real win probabilities. Rule diagnostics use the bundled local catalogue and distinguish exact duplicate pairs from repeated conditions with different actions. Research names are shown as catalogue metadata only; the app does not verify a player's research state, establish runtime compatibility, infer command priority, or simulate the game's full AI semantics.
 
 The bundled AI condition/action reference and room snapshot are offline aids, not an authoritative or guaranteed complete game database. Their sources and limitations are documented in [`docs/ai-catalog-sources.md`](docs/ai-catalog-sources.md) and [`docs/room-catalog-sources.md`](docs/room-catalog-sources.md).
 

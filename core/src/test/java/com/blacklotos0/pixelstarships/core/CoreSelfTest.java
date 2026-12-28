@@ -6,35 +6,105 @@ import java.util.List;
 
 public final class CoreSelfTest {
     public static void main(String[] args) {
-        diagnosesKnownAiCommandsAndLosses();
-        detectsUnavailableResearchAndUnknownIds();
+        analyzesCatalogIndexesWithoutTreatingThemAsGameIds();
+        detectsUnknownCodesAndResearchWithoutInventingNumericLevels();
+        distinguishesExactDuplicatesFromRepeatedConditions();
+        detectsCatalogAndSavedNameProblems();
+        reportsScriptLimitAndBattleHistory();
+        rejectsInvalidBattleCounts();
         ranksCrewCandidatesDeterministically();
         learnsFromPersonalCrewFeedback();
         rejectsInvalidRatings();
         System.out.println("Core self-tests passed.");
     }
 
-    private static void diagnosesKnownAiCommandsAndLosses() {
-        StrategyAnalyzer analyzer = new StrategyAnalyzer();
-        List<String> findings = analyzer.diagnose(
-                "33 -> 6\n33 -> 34",
-                1,
-                5,
-                100
+    private static AiRuleCatalog sampleCatalog() {
+        return new AiRuleCatalog(
+                Arrays.asList(
+                        entry("C001", "None", "Нет", "-", true),
+                        entry("C033", "Friendly Room HP < 100%", "Прочность дружественного отсека < 100%",
+                                "Python 2.0", false)
+                ),
+                Arrays.asList(
+                        entry("A001", "Set No Target", "Не устанавливать цель", "-", false),
+                        entry("A006", "Target Enemy Shield Room", "Цель: отсек щита противника", "Python 3.x", false)
+                )
         );
-        require(contains(findings, "Friendly Room HP < 100%"),
-                "expected known Pixel Starships condition label");
-        require(contains(findings, "это условие уже встречалось"),
-                "expected repeated-condition diagnostic");
-        require(contains(findings, "поражений больше"), "expected battle-history diagnostic");
     }
 
-    private static void detectsUnavailableResearchAndUnknownIds() {
-        List<String> findings = new StrategyAnalyzer().diagnose("53 -> 88\n999 -> 6", 0, 0, 100);
-        require(contains(findings, "требует исследование уровня 213"),
-                "expected required-research diagnostic");
-        require(contains(findings, "ID условия 999 отсутствует"),
-                "expected unknown catalog entry to be reported as unverifiable");
+    private static AiRuleCatalog.Entry entry(String id, String en, String ru, String research, boolean verified) {
+        return new AiRuleCatalog.Entry(id, en, ru, research, "", verified,
+                "test fixture", "", "");
+    }
+
+    private static void analyzesCatalogIndexesWithoutTreatingThemAsGameIds() {
+        AiRuleCatalog catalog = sampleCatalog();
+        List<String> findings = new StrategyAnalyzer().diagnose(catalog,
+                Collections.singletonList(new StrategyAnalyzer.Rule("C033", "A006",
+                        "Friendly Room HP < 100%", "Target Enemy Shield Room")), 0, 0);
+        require(catalog.conditionCount() == 2 && catalog.actionCount() == 2,
+                "catalog counts must reflect supplied entries");
+        require(contains(findings, "C/A — индексы справочника, не игровые ID"),
+                "catalog codes must be identified as local indexes");
+        require(contains(findings, "Прочность дружественного отсека"),
+                "catalog Russian label must be used");
+        require(contains(findings, "Семантика"), "unverified semantics must be disclosed");
+    }
+
+    private static void detectsUnknownCodesAndResearchWithoutInventingNumericLevels() {
+        List<String> findings = new StrategyAnalyzer().diagnose(sampleCatalog(),
+                Collections.singletonList(new StrategyAnalyzer.Rule("C999", "A006", "", "")), 0, 0);
+        require(contains(findings, "условие C999 отсутствует"), "unknown condition code must be reported");
+        require(contains(findings, "Python 3.x"), "research label must be retained as text");
+        require(contains(findings, "Наличие исследования у игрока не проверено"),
+                "analyzer must not invent a numeric research-level comparison");
+        require(!contains(findings, "уровня 213"), "old hard-coded research-level assumptions must be absent");
+    }
+
+    private static void distinguishesExactDuplicatesFromRepeatedConditions() {
+        List<String> findings = new StrategyAnalyzer().diagnose(sampleCatalog(), Arrays.asList(
+                new StrategyAnalyzer.Rule("C033", "A001", "", ""),
+                new StrategyAnalyzer.Rule("C033", "A001", "", ""),
+                new StrategyAnalyzer.Rule("C033", "A006", "", "")
+        ), 0, 0);
+        require(contains(findings, "точная пара условия и действия уже встречалась"),
+                "exact duplicate pair must be distinguished");
+        require(contains(findings, "Порядок строк сохранён"),
+                "same condition with another action must preserve order and avoid a false hard error");
+    }
+
+    private static void detectsCatalogAndSavedNameProblems() {
+        List<String> findings = new StrategyAnalyzer().diagnose(sampleCatalog(),
+                Collections.singletonList(new StrategyAnalyzer.Rule("C033", "A001", "Old label", "Set No Target")), 0, 0);
+        require(contains(findings, "сохранённое название условия отличается"),
+                "stale saved labels must be detected using the stable local code");
+        try {
+            new AiRuleCatalog(Arrays.asList(entry("C001", "One", "One", "-", true),
+                    entry("C001", "Duplicate", "Duplicate", "-", true)),
+                    Collections.singletonList(entry("A001", "Action", "Action", "-", true)));
+            throw new AssertionError("duplicate catalogue codes must be rejected");
+        } catch (IllegalArgumentException expected) {
+            require(expected.getMessage().contains("Duplicate"), "unexpected duplicate-code error");
+        }
+    }
+
+
+    private static void reportsScriptLimitAndBattleHistory() {
+        List<String> findings = new StrategyAnalyzer().diagnose(sampleCatalog(),
+                Collections.nCopies(51, (StrategyAnalyzer.Rule) null), 1, 5);
+        require(contains(findings, "превышает известный лимит 50 команд"),
+                "scripts over the known 50-row limit must be flagged");
+        require(contains(findings, "поражений больше"),
+                "battle history must be summarized without claiming causation");
+    }
+
+    private static void rejectsInvalidBattleCounts() {
+        try {
+            new StrategyAnalyzer().diagnose(sampleCatalog(), Collections.emptyList(), -1, 0);
+            throw new AssertionError("negative battle counts must be rejected");
+        } catch (IllegalArgumentException expected) {
+            require(expected.getMessage().contains("negative"), "unexpected battle-count validation message");
+        }
     }
 
     private static void ranksCrewCandidatesDeterministically() {
@@ -68,14 +138,8 @@ public final class CoreSelfTest {
         List<CrewCandidate> crew = Arrays.asList(new CrewCandidate("A", 60), new CrewCandidate("B", 60));
         double modelOnly = simulator.compareCrew(crew, 60, 60, 60, 60).get(0).getEstimatedWinRate();
         CrewFeedback feedback = new CrewFeedback(20, 0, 1);
-        SimulationResult learned = simulator.compareCrew(
-                crew,
-                60,
-                60,
-                60,
-                60,
-                Collections.singletonMap(BattleSimulator.crewKey("B", "A"), feedback)
-        ).get(0);
+        SimulationResult learned = simulator.compareCrew(crew, 60, 60, 60, 60,
+                Collections.singletonMap(BattleSimulator.crewKey("B", "A"), feedback)).get(0);
         require(learned.getEstimatedWinRate() < modelOnly, "losses and low ratings must lower the crew estimate");
         require(learned.getPersonalBattles() == 20, "the result must expose the amount of personal evidence");
     }
@@ -85,8 +149,6 @@ public final class CoreSelfTest {
     }
 
     private static void require(boolean condition, String message) {
-        if (!condition) {
-            throw new AssertionError(message);
-        }
+        if (!condition) throw new AssertionError(message);
     }
 }

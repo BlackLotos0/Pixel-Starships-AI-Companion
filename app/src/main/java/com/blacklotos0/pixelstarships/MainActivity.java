@@ -24,9 +24,11 @@ import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 
+import com.blacklotos0.pixelstarships.core.AiRuleCatalog;
 import com.blacklotos0.pixelstarships.core.BattleSimulator;
 import com.blacklotos0.pixelstarships.core.CrewCandidate;
 import com.blacklotos0.pixelstarships.core.SimulationResult;
+import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -1536,22 +1538,7 @@ public final class MainActivity extends Activity {
             resultView.setText("Добавьте команды из встроенного каталога условий и действий.");
             return;
         }
-        Map<String, String> firstActionByCondition = new HashMap<>();
-        List<String> findings = new ArrayList<>();
-        for (int i = 0; i < currentScript.length(); i++) {
-            JSONObject command = currentScript.optJSONObject(i);
-            if (command == null) {
-                continue;
-            }
-            String conditionCode = command.optString("condition_code");
-            String actionCode = command.optString("action_code");
-            String previous = firstActionByCondition.putIfAbsent(conditionCode, actionCode);
-            if (previous != null) {
-                findings.add("Условие " + command.optString("condition_name_ru",
-                        command.optString("condition_name"))
-                        + " повторяется; проверьте приоритет и порядок команд.");
-            }
-        }
+
         for (int i = 0; i < history.length(); i++) {
             JSONObject item = history.optJSONObject(i);
             if (item != null && currentRules.equals(item.optString("rules"))) {
@@ -1562,25 +1549,61 @@ public final class MainActivity extends Activity {
                 }
             }
         }
-        if (wins + losses >= 5 && losses > wins) {
-            findings.add("По этому сценарию в вашей истории больше поражений: "
-                    + losses + " против " + wins + ".");
+
+        try {
+            List<AiRuleCatalog.Entry> conditions = new ArrayList<>();
+            List<AiRuleCatalog.Entry> actions = new ArrayList<>();
+            for (JSONObject entry : conditionEntries.values()) {
+                conditions.add(toAnalyzerEntry(entry));
+            }
+            for (JSONObject entry : actionEntries.values()) {
+                actions.add(toAnalyzerEntry(entry));
+            }
+            AiRuleCatalog catalog = new AiRuleCatalog(conditions, actions);
+
+            List<StrategyAnalyzer.Rule> rules = new ArrayList<>();
+            for (int i = 0; i < currentScript.length(); i++) {
+                JSONObject command = currentScript.optJSONObject(i);
+                if (command == null) {
+                    rules.add(null);
+                    continue;
+                }
+                rules.add(new StrategyAnalyzer.Rule(
+                        command.optString("condition_code", ""),
+                        command.optString("action_code", ""),
+                        command.optString("condition_name", ""),
+                        command.optString("action_name", "")
+                ));
+            }
+
+            List<String> findings = new StrategyAnalyzer().diagnose(catalog, rules, wins, losses);
+            StringBuilder text = new StringBuilder("Проверка:\n")
+                    .append("Каталог загружен: ").append(catalog.conditionCount()).append(" условий, ")
+                    .append(catalog.actionCount()).append(" действий.\n")
+                    .append("Коды C/A — внутренние индексы справочника, не игровые ID.\n");
+            for (String finding : findings) {
+                text.append("• ").append(finding).append('\n');
+            }
+            text.append("\nДля этих же правил в истории: ")
+                    .append(wins).append(" побед, ").append(losses).append(" поражений.");
+            resultView.setText(text.toString());
+        } catch (IllegalArgumentException error) {
+            resultView.setText("Не удалось проверить каталог или сценарий ИИ: " + error.getMessage());
         }
-        StringBuilder text = new StringBuilder("Проверка:\n");
-        text.append("Команд: ").append(currentScript.length())
-                .append(" из каталога (")
-                .append(conditionEntries.size()).append(" условий, ")
-                .append(actionEntries.size()).append(" действий).\n")
-                .append("Коды C/A — индексы каталога, не игровые ID. Совместимость команд не доказана.\n");
-        for (String finding : findings) {
-            text.append("• ").append(finding).append('\n');
-        }
-        if (findings.isEmpty()) {
-            text.append("Повторяющихся условий нет; игровые эффекты и совместимость не симулируются.\n");
-        }
-        text.append("\nДля этих же правил в истории: ")
-                .append(wins).append(" побед, ").append(losses).append(" поражений.");
-        resultView.setText(text);
+    }
+
+    private static AiRuleCatalog.Entry toAnalyzerEntry(JSONObject entry) {
+        return new AiRuleCatalog.Entry(
+                entry.optString("id", ""),
+                entry.optString("name_en", ""),
+                entry.optString("name_ru", ""),
+                entry.optString("required_research_ru", ""),
+                entry.optString("description_ru", ""),
+                entry.optBoolean("semantics_verified", false),
+                entry.optString("source", ""),
+                entry.optString("description_source_class", ""),
+                entry.optString("description_source_url", "")
+        );
     }
 
     private void simulate() {
