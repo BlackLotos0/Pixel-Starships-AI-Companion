@@ -4,7 +4,7 @@ Android companion prototype for reviewing AI rules, comparing crew candidates in
 
 ## What works in this prototype
 
-- Builds AI scripts from the bundled local reference catalogue (610 condition entries and 96 action entries) and runs shared core diagnostics for unknown codes, stale saved labels, exact duplicate pairs, repeated conditions, catalogue research metadata, and saved battle history. C/A codes are local catalogue indexes, not game IDs; research availability and runtime compatibility are not inferred.
+- Builds AI scripts from the bundled local reference catalogue (610 condition entries and 96 action entries) and runs shared core diagnostics for unknown codes, stale saved labels, exact duplicate pairs, repeated conditions, catalogue research metadata, and saved battle history. C/A codes are local catalogue indexes, not game IDs; research availability and runtime compatibility are not inferred. CI validates all 706 codes, source metadata, row-order continuity, and collision-free user-facing labels.
 - Loads an offline room-catalog snapshot, with filters and detail views; refreshes from the PixyShip rooms API when online and caches the latest response on-device.
 - Provides a personal ship-layout editor: choose a known hull when available, place rooms from the catalog, drag rooms to rearrange them, and save named layouts in separate local profiles. Placement is checked against known hull masks, grid bounds, and other rooms.
 - Saves win/loss and recommendation rating locally in Android app preferences.
