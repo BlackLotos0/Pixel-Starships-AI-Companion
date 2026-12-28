@@ -71,6 +71,7 @@ public final class MainActivity extends Activity {
     private TextView rulesSummary;
     private final Map<String, JSONObject> conditionEntries = new HashMap<>();
     private final Map<String, JSONObject> actionEntries = new HashMap<>();
+    private AiRuleCatalog aiRuleCatalog;
     private JSONArray currentScript = new JSONArray();
     private EditText crewInput;
     private EditText playedCrewInput;
@@ -226,23 +227,71 @@ public final class MainActivity extends Activity {
             JSONArray commands = root.getJSONArray("commands");
             List<String> conditions = new ArrayList<>();
             List<String> actions = new ArrayList<>();
+            conditionEntries.clear();
+            actionEntries.clear();
+            aiRuleCatalog = null;
+            Map<String, Integer> conditionLabelCounts = new HashMap<>();
+            Map<String, Integer> actionLabelCounts = new HashMap<>();
+            Map<String, Integer> conditionDescriptionCounts = new HashMap<>();
+            Map<String, Integer> actionDescriptionCounts = new HashMap<>();
             for (int i = 0; i < commands.length(); i++) {
                 JSONObject entry = commands.getJSONObject(i);
                 String kind = entry.optString("kind", "");
                 String code = entry.optString("id", "");
                 String english = entry.optString("name_en", "").trim();
-                String russian = entry.optString("name_ru", "").trim();
-                if ((! "condition".equals(kind) && ! "action".equals(kind))
+                if ((!"condition".equals(kind) && !"action".equals(kind))
                         || code.isEmpty() || english.isEmpty()) {
                     continue;
                 }
-                String display = code + " | " + english
-                        + (russian.isEmpty() || russian.equals(english) ? "" : " — " + russian);
+                String baseDisplay = catalogBaseDisplay(entry);
+                Map<String, Integer> counts = "condition".equals(kind)
+                        ? conditionLabelCounts : actionLabelCounts;
+                counts.put(baseDisplay, counts.getOrDefault(baseDisplay, 0) + 1);
+                String descriptionKey = baseDisplay + "::" + entry.optString("description_ru", "").trim();
+                Map<String, Integer> descriptionCounts = "condition".equals(kind)
+                        ? conditionDescriptionCounts : actionDescriptionCounts;
+                descriptionCounts.put(descriptionKey, descriptionCounts.getOrDefault(descriptionKey, 0) + 1);
+            }
+
+            Map<String, Integer> conditionOccurrences = new HashMap<>();
+            Map<String, Integer> actionOccurrences = new HashMap<>();
+            for (int i = 0; i < commands.length(); i++) {
+                JSONObject entry = commands.getJSONObject(i);
+                String kind = entry.optString("kind", "");
+                String code = entry.optString("id", "");
+                String english = entry.optString("name_en", "").trim();
+                if ((!"condition".equals(kind) && !"action".equals(kind))
+                        || code.isEmpty() || english.isEmpty()) {
+                    continue;
+                }
+                Map<String, Integer> counts = "condition".equals(kind)
+                        ? conditionLabelCounts : actionLabelCounts;
+                Map<String, Integer> occurrences = "condition".equals(kind)
+                        ? conditionOccurrences : actionOccurrences;
+                Map<String, Integer> descriptionCounts = "condition".equals(kind)
+                        ? conditionDescriptionCounts : actionDescriptionCounts;
+                Map<String, JSONObject> existing = "condition".equals(kind)
+                        ? conditionEntries : actionEntries;
+                String baseDisplay = catalogBaseDisplay(entry);
+                String display = baseDisplay;
+                if (counts.getOrDefault(baseDisplay, 0) > 1) {
+                    String description = entry.optString("description_ru", "").trim();
+                    String descriptionKey = baseDisplay + "::" + description;
+                    if (!description.isEmpty() && descriptionCounts.getOrDefault(descriptionKey, 0) == 1) {
+                        display += " — " + description;
+                    } else {
+                        int occurrence = occurrences.getOrDefault(baseDisplay, 0) + 1;
+                        occurrences.put(baseDisplay, occurrence);
+                        display += " (вариант " + occurrence + ")";
+                    }
+                }
+                if (existing.containsKey(display)) {
+                    throw new JSONException("Повторяющееся отображаемое имя каталога: " + display);
+                }
+                existing.put(display, entry);
                 if ("condition".equals(kind)) {
-                    conditionEntries.put(display, entry);
                     conditions.add(display);
                 } else {
-                    actionEntries.put(display, entry);
                     actions.add(display);
                 }
             }
@@ -252,11 +301,33 @@ public final class MainActivity extends Activity {
             actionSelector.setAdapter(new ArrayAdapter<>(
                     this, android.R.layout.simple_dropdown_item_1line, actions
             ));
+            List<AiRuleCatalog.Entry> conditionModels = new ArrayList<>();
+            List<AiRuleCatalog.Entry> actionModels = new ArrayList<>();
+            for (JSONObject entry : conditionEntries.values()) {
+                conditionModels.add(toAnalyzerEntry(entry));
+            }
+            for (JSONObject entry : actionEntries.values()) {
+                actionModels.add(toAnalyzerEntry(entry));
+            }
+            AiRuleCatalog loadedCatalog = new AiRuleCatalog(conditionModels, actionModels);
+            JSONObject declaredCounts = root.optJSONObject("counts");
+            if (declaredCounts != null
+                    && (loadedCatalog.conditionCount() != declaredCounts.optInt("conditions", -1)
+                    || loadedCatalog.actionCount() != declaredCounts.optInt("actions", -1))) {
+                throw new JSONException("Число загруженных команд не совпадает с метаданными каталога.");
+            }
+            aiRuleCatalog = loadedCatalog;
         } catch (Exception error) {
             conditionSelector.setEnabled(false);
             actionSelector.setEnabled(false);
             rulesSummary.setText("Не удалось загрузить встроенный каталог ИИ: " + error.getMessage());
         }
+    }
+
+    private static String catalogBaseDisplay(JSONObject entry) {
+        String english = entry.optString("name_en", "").trim();
+        String russian = entry.optString("name_ru", "").trim();
+        return english + (russian.isEmpty() || russian.equals(english) ? "" : " — " + russian);
     }
 
     private void loadAiScript() {
@@ -315,11 +386,7 @@ public final class MainActivity extends Activity {
                     .append(" → ")
                     .append(command.optString("action_name_ru",
                             command.optString("action_name")))
-                    .append(" [")
-                    .append(command.optString("condition_code"))
-                    .append(" / ")
-                    .append(command.optString("action_code"))
-                    .append("]\n");
+                    .append('\n');
         }
         rulesSummary.setText(text.toString());
     }
@@ -1551,16 +1618,10 @@ public final class MainActivity extends Activity {
         }
 
         try {
-            List<AiRuleCatalog.Entry> conditions = new ArrayList<>();
-            List<AiRuleCatalog.Entry> actions = new ArrayList<>();
-            for (JSONObject entry : conditionEntries.values()) {
-                conditions.add(toAnalyzerEntry(entry));
+            if (aiRuleCatalog == null) {
+                throw new IllegalArgumentException("Каталог ИИ не прошёл проверку при загрузке.");
             }
-            for (JSONObject entry : actionEntries.values()) {
-                actions.add(toAnalyzerEntry(entry));
-            }
-            AiRuleCatalog catalog = new AiRuleCatalog(conditions, actions);
-
+            AiRuleCatalog catalog = aiRuleCatalog;
             List<StrategyAnalyzer.Rule> rules = new ArrayList<>();
             for (int i = 0; i < currentScript.length(); i++) {
                 JSONObject command = currentScript.optJSONObject(i);
