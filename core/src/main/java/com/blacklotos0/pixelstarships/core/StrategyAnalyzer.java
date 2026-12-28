@@ -49,11 +49,11 @@ public final class StrategyAnalyzer {
                         + " отсутствует в локальном каталоге; смысл не проверен.");
             }
             if (condition != null) {
-                addResearchNotice(findings, line, "условие", condition.getRequiredResearch());
+                addResearchNotice(findings, line, "условия", condition.getRequiredResearch());
                 hasUnverifiedSemantics |= !condition.isSemanticsVerified();
             }
             if (action != null) {
-                addResearchNotice(findings, line, "действие", action.getRequiredResearch());
+                addResearchNotice(findings, line, "действия", action.getRequiredResearch());
                 hasUnverifiedSemantics |= !action.isSemanticsVerified();
             }
             if (condition == null || action == null) {
@@ -81,7 +81,7 @@ public final class StrategyAnalyzer {
         findings.add("Локальный каталог: " + catalog.conditionCount() + " условий и "
                 + catalog.actionCount() + " действий. Коды C/A — индексы справочника, не игровые ID.");
         if (hasUnverifiedSemantics) {
-            findings.add("Семантика части или всех записей каталога не подтверждена в текущей версии игры; "
+            findings.add("Семантика одной или нескольких использованных записей каталога не подтверждена в текущей версии игры; "
                     + "совместимость и фактическое выполнение команд не симулируются.");
         }
         if (wins + losses >= 5 && losses > wins) {
