@@ -25,6 +25,10 @@ jobs:
           python-version: "3.12"
       - name: Validate AI catalogue
         run: python3 scripts/validate_ai_catalog.py
+      - name: Validate official crew catalogue
+        run: python3 scripts/validate_official_crew_catalog.py
+      - name: Test catalogue sync scripts
+        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
       - name: Install Android SDK
         run: sdkmanager "platforms;android-35" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v6

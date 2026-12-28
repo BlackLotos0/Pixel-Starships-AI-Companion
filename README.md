@@ -47,3 +47,9 @@ java -cp /tmp/pixelstarships-core-test \
 cd service
 python3 -m unittest -v
 ```
+
+## Official crew reference snapshot
+
+The app package now includes an official Pixel Starships API snapshot with **557 character designs and 34 collection designs**, including English and Russian names/descriptions, base/final stats, ability parameters, collection metadata, and character-part sprite IDs. The current snapshot uses CharacterDesignVersion 1377 and CollectionDesignVersion 573. It is an unfiltered API catalogue; it does not claim that every design is currently recruitable.
+
+Refresh the snapshot when online with `python3 scripts/sync_official_crew_catalog.py`, then validate it with `python3 scripts/validate_official_crew_catalog.py`. The generated asset is bundled so it can be read offline. The sync script uses only Python's standard library; no API key is required.
