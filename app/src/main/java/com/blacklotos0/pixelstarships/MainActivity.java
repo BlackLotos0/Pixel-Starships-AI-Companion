@@ -234,7 +234,7 @@ public final class MainActivity extends Activity {
                         || code.isEmpty() || english.isEmpty()) {
                     continue;
                 }
-                String display = code + " | " + english
+                String display = english
                         + (russian.isEmpty() || russian.equals(english) ? "" : " — " + russian);
                 if ("condition".equals(kind)) {
                     conditionEntries.put(display, entry);
@@ -313,11 +313,7 @@ public final class MainActivity extends Activity {
                     .append(" → ")
                     .append(command.optString("action_name_ru",
                             command.optString("action_name")))
-                    .append(" [")
-                    .append(command.optString("condition_code"))
-                    .append(" / ")
-                    .append(command.optString("action_code"))
-                    .append("]\n");
+                    .append('\n');
         }
         rulesSummary.setText(text.toString());
     }
@@ -1547,9 +1543,25 @@ public final class MainActivity extends Activity {
             String actionCode = command.optString("action_code");
             String previous = firstActionByCondition.putIfAbsent(conditionCode, actionCode);
             if (previous != null) {
-                findings.add("Условие " + command.optString("condition_name_ru",
-                        command.optString("condition_name"))
-                        + " повторяется; проверьте приоритет и порядок команд.");
+                String conditionName = command.optString("condition_name_ru",
+                        command.optString("condition_name"));
+                if (previous.equals(actionCode)) {
+                    findings.add("Команда " + (i + 1) + ": точная пара для условия «"
+                            + conditionName + "» уже встречалась выше.");
+                } else {
+                    findings.add("Команда " + (i + 1) + ": условие «" + conditionName
+                            + "» уже связано с другим действием; проверьте порядок строк.");
+                }
+            }
+            if (!"true".equalsIgnoreCase(command.optString("condition_semantics_verified", "false"))
+                    && !"yes".equalsIgnoreCase(command.optString("condition_semantics_verified", "false"))) {
+                findings.add("Команда " + (i + 1) + ": описание условия взято из каталога, "
+                        + "но его поведение в игре отдельно не подтверждено.");
+            }
+            if (!"true".equalsIgnoreCase(command.optString("action_semantics_verified", "false"))
+                    && !"yes".equalsIgnoreCase(command.optString("action_semantics_verified", "false"))) {
+                findings.add("Команда " + (i + 1) + ": действие есть в каталоге, "
+                        + "но его поведение в игре отдельно не подтверждено.");
             }
         }
         for (int i = 0; i < history.length(); i++) {
@@ -1571,7 +1583,8 @@ public final class MainActivity extends Activity {
                 .append(" из каталога (")
                 .append(conditionEntries.size()).append(" условий, ")
                 .append(actionEntries.size()).append(" действий).\n")
-                .append("Коды C/A — индексы каталога, не игровые ID. Совместимость команд не доказана.\n");
+                .append("Технические коды скрыты. Наличие записи в каталоге не подтверждает поведение "
+                + "или совместимость команды в бою.\n");
         for (String finding : findings) {
             text.append("• ").append(finding).append('\n');
         }
