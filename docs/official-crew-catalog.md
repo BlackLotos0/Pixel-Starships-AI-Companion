@@ -50,7 +50,7 @@ The offline validator checks IDs, bilingual fields, stats, sprite-part records, 
 
 The Android app loads the bundled snapshot through CrewCatalogRepository, validates the design/collection/sprite/file references, and prefers a valid app-private cached snapshot when one exists. CrewCatalogController provides search by ID/name/description, rarity and collection filters, sorting by an official final stat, character details, and comparison of two selected crew members. The displayed pair total is explicitly labelled as arithmetic over API values; it is not converted into room speed, battle damage, or win probability.
 
-The former manual-rating Monte Carlo UI has been removed. Its old core classes are deprecated and are not connected to the current crew screen.
+The former manual-rating Monte Carlo UI and its synthetic crew-rating core classes have been removed. The current crew screen uses official catalog records only.
 
 ## Automatic in-app updates
 

@@ -54,7 +54,7 @@ The app package now includes an official Pixel Starships API snapshot with **557
 
 Refresh the snapshot when online with `python3 scripts/sync_official_crew_catalog.py`, then validate it with `python3 scripts/validate_official_crew_catalog.py`. The generated asset is bundled so it can be read offline. The sync script uses only Python's standard library; no API key is required.
 
-The Android crew screen reads the official catalog offline, supports search and rarity/collection filters, ranks by the selected final stat, and compares two selected designs using transparent raw-stat totals. Official head/body/leg sprite sheets are downloaded only when a character is opened and cached for later offline viewing. The former manual-rating battle estimate is no longer exposed in the UI.
+The Android crew screen reads the official catalog offline, supports search and rarity/collection filters, ranks by the selected final stat, and compares two selected designs using transparent raw-stat totals. Official head/body/leg sprite sheets are downloaded only when a character is opened and cached for later offline viewing. The former manual-rating Monte Carlo battle estimate and its synthetic crew-rating classes have been removed from the app/core.
 
 The static AI analyzer also checks exact duplicate pairs, repeated conditions with multiple actions, stale saved labels, declared research prerequisites, and possible adjacency around catalogued Skip Next actions. It preserves row order and does not claim to simulate game execution or infer cycles without verified control-flow semantics.
 

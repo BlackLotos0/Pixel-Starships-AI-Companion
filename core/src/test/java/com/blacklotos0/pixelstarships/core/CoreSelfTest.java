@@ -14,9 +14,6 @@ public final class CoreSelfTest {
         reportsScriptLimitAndBattleHistory();
         rejectsInvalidBattleCounts();
         detectsPotentialSkipNextInteractionWithoutClaimingExecution();
-        ranksCrewCandidatesDeterministically();
-        learnsFromPersonalCrewFeedback();
-        rejectsInvalidRatings();
         ranksOfficialCrewByVerifiedStats();
         comparesOfficialCrewStatTotalsWithoutSimulatingGameEffects();
         rejectsBrokenOfficialCrewReferences();
@@ -134,44 +131,6 @@ public final class CoreSelfTest {
         require(contains(findings, "Циклы и переходы между строками не подтверждаются"),
                 "the analyzer must state when cycle/control-flow semantics are unavailable");
     }
-
-    private static void ranksCrewCandidatesDeterministically() {
-        BattleSimulator simulator = new BattleSimulator();
-        List<SimulationResult> first = simulator.compareCrew(
-                Arrays.asList(new CrewCandidate("A", 30), new CrewCandidate("B", 80), new CrewCandidate("C", 60)),
-                70, 60, 55, 45
-        );
-        List<SimulationResult> second = simulator.compareCrew(
-                Arrays.asList(new CrewCandidate("A", 30), new CrewCandidate("B", 80), new CrewCandidate("C", 60)),
-                70, 60, 55, 45
-        );
-        require(first.size() == 3, "expected every two-person crew pair");
-        require(first.get(0).getEstimatedWinRate() >= first.get(1).getEstimatedWinRate(),
-                "results must be ordered by estimated win rate");
-        require(first.get(0).getEstimatedWinRate() == second.get(0).getEstimatedWinRate(),
-                "simulations must be repeatable for the same inputs");
-    }
-
-    private static void rejectsInvalidRatings() {
-        try {
-            new CrewCandidate("Invalid", 101);
-            throw new AssertionError("expected invalid crew rating to be rejected");
-        } catch (IllegalArgumentException expected) {
-            require(expected.getMessage().contains("between 0 and 100"), "unexpected validation message");
-        }
-    }
-
-    private static void learnsFromPersonalCrewFeedback() {
-        BattleSimulator simulator = new BattleSimulator();
-        List<CrewCandidate> crew = Arrays.asList(new CrewCandidate("A", 60), new CrewCandidate("B", 60));
-        double modelOnly = simulator.compareCrew(crew, 60, 60, 60, 60).get(0).getEstimatedWinRate();
-        CrewFeedback feedback = new CrewFeedback(20, 0, 1);
-        SimulationResult learned = simulator.compareCrew(crew, 60, 60, 60, 60,
-                Collections.singletonMap(BattleSimulator.crewKey("B", "A"), feedback)).get(0);
-        require(learned.getEstimatedWinRate() < modelOnly, "losses and low ratings must lower the crew estimate");
-        require(learned.getPersonalBattles() == 20, "the result must expose the amount of personal evidence");
-    }
-
 
     private static Map<String, Double> crewStats(double pilot) {
         java.util.Map<String, Double> stats = new java.util.LinkedHashMap<>();
