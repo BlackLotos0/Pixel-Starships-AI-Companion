@@ -54,7 +54,8 @@ public final class BattleHistoryMigrationTest {
         JSONObject legacy = new JSONObject()
                 .put("model_win_probability", 0.61)
                 .put("your_attack", 70)
-                .put("your_defense", 60);
+                .put("your_defense", 60)
+                .put("legacy_note", "preserve-this");
         JSONObject record = new JSONObject()
                 .put("schema", 1)
                 .put("record_version", 1)
@@ -73,6 +74,7 @@ public final class BattleHistoryMigrationTest {
         assertEquals(42, migrated.getJSONObject("ctx").getInt("enemy_defense"));
         assertEquals(0.61, migrated.getJSONObject("ctx").getDouble("base_probability"), 0.000001);
         assertFalse(migrated.has("model_context"));
+        assertEquals("preserve-this", migrated.getJSONObject("ctx").getString("legacy_note"));
     }
 
     @Test
