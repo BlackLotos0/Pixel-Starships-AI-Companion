@@ -537,6 +537,12 @@ void openShipBuilder() {
                 });
                 final boolean[] overwriteConfirmed = {false};
                 saveButton.setOnClickListener(view -> {
+                    int activeHullLevel = selectedHull[0] == null ? 0 : selectedHull[0].optInt("level", 0);
+                    String roomLimitViolation = RoomLimitPolicy.firstViolation(placements[0], activeHullLevel);
+                    if (roomLimitViolation != null) {
+                        builderStatus.setText("Сохранение заблокировано: " + roomLimitViolation);
+                        return;
+                    }
                     String profileName = normalizedProfile(profile.getText().toString());
                     String name = shipName.getText().toString().trim();
                     if (name.isEmpty()) {

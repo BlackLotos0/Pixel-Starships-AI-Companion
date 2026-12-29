@@ -43,6 +43,17 @@ final class RoomLimitPolicy {
         return null;
     }
 
+    static String firstViolation(JSONArray placements, int hullLevel) {
+        if (placements == null) return null;
+        for (int i = 0; i < placements.length(); i++) {
+            JSONObject item = placements.optJSONObject(i);
+            if (item == null) continue;
+            String message = violation(placements, hullLevel, item.optString("name", ""));
+            if (message != null) return message;
+        }
+        return null;
+    }
+
     static String summary(JSONArray placements, int hullLevel) {
         if (hullLevel != 12 && hullLevel != 14)
             return "Лимиты отсеков для Hull " + (hullLevel > 0 ? "Lv" + hullLevel : "неизвестного уровня")
@@ -97,6 +108,7 @@ final class RoomLimitPolicy {
         String value = name.trim().toLowerCase(Locale.ROOT).replace('_', ' ').replace('-', ' ');
         value = value.replaceAll("\\s+", " ");
         if ("armour".equals(value)) return "armor";
+        if ("nuclear".equals(value) || "hwacha".equals(value)) return "superweapon";
         if ("missile pod launcher".equals(value)) return "missile pod";
         return value;
     }
