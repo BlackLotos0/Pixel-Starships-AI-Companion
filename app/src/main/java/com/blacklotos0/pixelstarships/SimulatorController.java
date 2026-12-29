@@ -188,6 +188,22 @@ final class SimulatorController {
             String value = line.trim();
             if (value.isEmpty()) continue;
             String lower = value.toLowerCase(Locale.ROOT);
+            boolean attackLabel = containsAny(lower, "ваша атака", "your attack", "атака вашего корабля");
+            boolean defenseLabel = containsAny(lower, "ваша защита", "your defense", "защита вашего корабля");
+            boolean enemyAttackLabel = containsAny(lower, "атака соперника", "enemy attack", "атака противника");
+            boolean enemyDefenseLabel = containsAny(lower, "защита соперника", "enemy defense", "защита противника");
+            if (attackLabel || defenseLabel || enemyAttackLabel || enemyDefenseLabel) {
+                java.util.regex.Matcher number = java.util.regex.Pattern.compile("(\\d{1,3})").matcher(value);
+                if (!number.find()) continue;
+                int parsed;
+                try { parsed = Integer.parseInt(number.group(1)); } catch (NumberFormatException ignored) { continue; }
+                if (!validRating(parsed)) continue;
+                if (attackLabel) attack = parsed;
+                else if (defenseLabel) defense = parsed;
+                else if (enemyAttackLabel) enemyAttack = parsed;
+                else enemyDefense = parsed;
+                continue;
+            }
             java.util.regex.Matcher crewMatch = crewPattern.matcher(value);
             if (crewMatch.matches()) {
                 try {
@@ -195,17 +211,7 @@ final class SimulatorController {
                     crewLines.add(candidate.getName() + "=" + candidate.getRating());
                     crewCount++;
                 } catch (IllegalArgumentException ignored) { /* OCR noise is not imported. */ }
-                continue;
             }
-            java.util.regex.Matcher number = java.util.regex.Pattern.compile("(\\d{1,3})").matcher(value);
-            if (!number.find()) continue;
-            int parsed;
-            try { parsed = Integer.parseInt(number.group(1)); } catch (NumberFormatException ignored) { continue; }
-            if (!validRating(parsed)) continue;
-            if (containsAny(lower, "ваша атака", "your attack", "атака вашего корабля")) attack = parsed;
-            else if (containsAny(lower, "ваша защита", "your defense", "защита вашего корабля")) defense = parsed;
-            else if (containsAny(lower, "атака соперника", "enemy attack", "атака противника")) enemyAttack = parsed;
-            else if (containsAny(lower, "защита соперника", "enemy defense", "защита противника")) enemyDefense = parsed;
         }
         if (!crewLines.isEmpty()) crewInput.setText(android.text.TextUtils.join("\n", crewLines));
         int contextCount = 0;
