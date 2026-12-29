@@ -78,12 +78,11 @@ The task's allowed source/test paths were respected, including the later maintai
 **Impact:** Historical metadata not currently understood by this app version could be lost during an otherwise successful migration.
 **Action:** Addressed: conversion now starts from a deep JSON copy of the complete legacy context and overwrites only normalized schema/contract fields. The legacy conversion test asserts that an unrecognized `legacy_note` survives.
 
-### F-09 — Android CI does not execute the new app JVM migration tests
+### F-09 — Android CI did not execute the new app JVM migration tests
 **Severity:** High (verification gap)  
-**Evidence:** The current `.github/workflows/android.yml` runs `:core:selfTest :app:assembleDebug`; it has no `:app:testDebugUnitTest` step. The seven tests in `BattleHistoryMigrationTest` therefore compile only if Gradle's assemble task happens to include test compilation (it does not establish execution), and their assertions are not run by this workflow.  
-**Impact:** The task's migration behavior remains unverified by CI even if the Android build succeeds. A green Android CI result alone cannot be reported as proof that the seven regression tests pass.  
-**Action:** Addressed after explicit maintainer approval on 2026-12-29. Added `.github/workflows/android.yml` to the active claim's allowed paths and changed the Android CI Gradle invocation to run `:core:selfTest :app:testDebugUnitTest :app:assembleDebug`. Execution remains pending until the new CI run completes successfully.
-
+**Evidence:** The initial Android workflow update was committed only to the coordination/base branch. The PR head branch still contained the older command `:core:selfTest :app:assembleDebug`; inspection of the workflow on both branches confirmed that PR-triggered runs were therefore not executing `:app:testDebugUnitTest`.  
+**Impact:** The seven migration tests were not being run for PR #24 even though the base-branch workflow had been updated. A green run from the old PR-head workflow could not establish migration-test coverage.  
+**Action:** Addressed at configuration level after explicit maintainer approval. The allowed-path claim includes `.github/workflows/android.yml`; both `feature/chat-coordination-layer` and `feature/account2-core-migration-pr` now invoke `:core:selfTest :app:testDebugUnitTest :app:assembleDebug`. The PR-head workflow fix is commit `0f5363356e2839b3da9f310ebc39a93110c75317`. Execution remains pending a fresh run whose step name/logs confirm `:app:testDebugUnitTest` actually ran successfully.
 ## Verification
 
 - Final scope review against Issue #15 found and corrected an initial test-path deviation: schema policy assertions now live in the explicitly allowed `BattleContextContractTest.java`; `CoreSelfTest.java` has no task diff.
@@ -93,7 +92,7 @@ The task's allowed source/test paths were respected, including the later maintai
 - A local `git clone` was attempted earlier but failed because this execution environment could not resolve `github.com`; source and test execution therefore rely on GitHub Actions.
 - GitHub Actions Coordination Guard run [#52587631427](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52587631427) **passed** before the scope extension. The refreshed Coordination Guard run is pending/needs confirmation.
 - Android CI on earlier source commit `226201578c35aa839906d6f4f696334012fbd558` passed `:core:selfTest :app:assembleDebug`, APK metadata/signature verification, and debug artifact publication. That earlier run did not include the newly added app migration tests.
-- The Android CI workflow now explicitly invokes `:app:testDebugUnitTest` between Core self-tests and APK assembly. A test-only documentation comment was committed to the PR head, and the fresh pull-request run is now present as [Android CI #52590038276](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52590038276), targeting head `0b4cda0a759acdfe64914e8fb2fa9f8399eaf7bf`; at the latest check it remained **queued** with its `build` job queued. **The seven new JVM migration tests have not yet been confirmed as passing; no app-test success is claimed.**
+- The workflow on the PR head was separately checked and found still using the old Gradle command; this discrepancy was fixed in PR-head commit `0f5363356e2839b3da9f310ebc39a93110c75317`. The base and PR-head workflows now both include `:app:testDebugUnitTest`. Android CI run [#52590652613](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52590652613) was created before that PR-head fix and its observed step name was still `Test core and build debug APK`; it is not valid evidence for app migration test execution. A fresh run for commit `0f5363356e2839b3da9f310ebc39a93110c75317` has not yet appeared in the run list. **The seven new JVM migration tests have not yet been confirmed as passing; no app-test success is claimed.**
 - No merge has been performed. PR #24 remains a draft targeting `feature/chat-coordination-layer`.
 
 ## Remaining work
@@ -103,8 +102,11 @@ The task's allowed source/test paths were respected, including the later maintai
 3. Review the final diff and fresh PR CI on [PR #24](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/pull/24). Do not merge.
 
 
+
+
 ### Latest CI status — 2026-12-29
 
-- Android CI [run #52590038276](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52590038276) is associated with the current PR head `0b4cda0a759acdfe64914e8fb2fa9f8399eaf7bf`; latest observed status: `queued`, conclusion not yet available.
-- Coordination Guard [push run #52589976718](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52589976718) and [pull-request run #52589984829](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52589984829) both remain `queued`, with no conclusions yet.
-- PR #24 remains open and draft. The migration claim remains `active`; it must not be marked completed until the relevant CI checks finish and their required steps are verified.
+- PR #24 head is now `0f5363356e2839b3da9f310ebc39a93110c75317`; its Android workflow was fixed to execute `:app:testDebugUnitTest`.
+- Android CI [run #52590652613](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52590652613) started before the PR-head workflow fix. Its step list still showed `Test core and build debug APK`, so it does not verify the seven app migration tests.
+- The next fresh PR run must show the step `Test core and app JVM migration tests, then build debug APK` and complete successfully. The Core self-test, app JVM tests, APK verification/build, and remaining workflow checks must be inspected separately.
+- Coordination Guard runs are still pending confirmation. The migration claim remains `active`; PR #24 remains open and draft. No merge has been performed.
