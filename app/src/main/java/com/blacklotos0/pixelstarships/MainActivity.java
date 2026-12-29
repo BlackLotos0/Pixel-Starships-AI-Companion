@@ -58,11 +58,19 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_IMPORT_SCREENSHOT = 7103;
     private EditText screenshotTextInput;
     private PreferencesBackupManager backupManager;
+    private final java.util.Map<String, Integer> fieldIdOccurrences = new java.util.HashMap<>();
+    private final java.util.Set<Integer> allocatedFieldIds = new java.util.HashSet<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(createScreen());
+    }
+
+    @Override
+    protected void onRestoreInstanceState(Bundle savedInstanceState) {
+        super.onRestoreInstanceState(savedInstanceState);
+        if (simulatorController != null) simulatorController.restoreRosterSelectionFromInput();
     }
 
     @Override
@@ -72,6 +80,12 @@ public final class MainActivity extends Activity {
     }
 
     private View createScreen() {
+        fieldIdOccurrences.clear();
+        allocatedFieldIds.clear();
+        allocatedFieldIds.add(0x00f00001);
+        allocatedFieldIds.add(0x00f00002);
+        allocatedFieldIds.add(0x00f00003);
+        allocatedFieldIds.add(0x00f00004);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int padding = dp(12);
@@ -93,24 +107,28 @@ public final class MainActivity extends Activity {
 
         ScrollView aiScroll = new ScrollView(this);
         LinearLayout aiPage = new LinearLayout(this);
+        aiPage.setId(0x00f00001);
         aiPage.setOrientation(LinearLayout.VERTICAL);
         aiPage.setPadding(0, dp(8), 0, dp(8));
         aiScroll.addView(aiPage);
 
         ScrollView crewScroll = new ScrollView(this);
         LinearLayout crewPage = new LinearLayout(this);
+        crewPage.setId(0x00f00002);
         crewPage.setOrientation(LinearLayout.VERTICAL);
         crewPage.setPadding(0, dp(8), 0, dp(8));
         crewScroll.addView(crewPage);
 
         ScrollView shipScroll = new ScrollView(this);
         LinearLayout shipPage = new LinearLayout(this);
+        shipPage.setId(0x00f00003);
         shipPage.setOrientation(LinearLayout.VERTICAL);
         shipPage.setPadding(0, dp(8), 0, dp(8));
         shipScroll.addView(shipPage);
 
         ScrollView catalogScroll = new ScrollView(this);
         LinearLayout catalogPage = new LinearLayout(this);
+        catalogPage.setId(0x00f00004);
         catalogPage.setOrientation(LinearLayout.VERTICAL);
         catalogPage.setPadding(0, dp(8), 0, dp(8));
         catalogScroll.addView(catalogPage);
@@ -472,6 +490,8 @@ public final class MainActivity extends Activity {
         caption.setPadding(0, dp(12), 0, dp(3));
         page.addView(caption);
         EditText field = new EditText(this);
+        field.setId(stableFieldId(page, label));
+        field.setSaveEnabled(true);
         field.setText(value);
         field.setSingleLine(!label.startsWith("Команды ИИ")
                 && !label.startsWith("Кандидаты"));
@@ -484,6 +504,22 @@ public final class MainActivity extends Activity {
         }
         page.addView(field);
         return field;
+    }
+
+    private int stableFieldId(LinearLayout page, String label) {
+        String scope = page.getId() + ":" + label;
+        int occurrence = fieldIdOccurrences.getOrDefault(scope, 0);
+        fieldIdOccurrences.put(scope, occurrence + 1);
+        String key = scope + ":" + occurrence;
+        int hash = 0x811c9dc5;
+        for (int i = 0; i < key.length(); i++) {
+            hash ^= key.charAt(i);
+            hash *= 0x01000193;
+        }
+        int id = hash & 0x00ffffff;
+        if (id == 0) id = 1;
+        while (!allocatedFieldIds.add(id)) id = id == 0x00ffffff ? 1 : id + 1;
+        return id;
     }
 
     Button addButton(LinearLayout page, String title) {

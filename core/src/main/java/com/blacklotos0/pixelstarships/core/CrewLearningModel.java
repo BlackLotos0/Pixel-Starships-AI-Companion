@@ -21,27 +21,32 @@ public final class CrewLearningModel {
 
     public static final class Record {
         public final String rulesKey, profile, crew;
-        public final boolean won, hasContext;
+        public final boolean won, hasContext, hasValidPrediction;
         public final long timestampMillis;
         public final double predicted;
         public final double baseProbability;
         public Record(String rulesKey, String profile, String crew, boolean won, long timestampMillis,
                       boolean hasContext, double predicted) {
-            this(rulesKey, profile, crew, won, timestampMillis, hasContext, predicted, predicted);
+            this(rulesKey, profile, crew, won, timestampMillis, hasContext, hasContext, predicted, predicted);
         }
         public Record(String rulesKey, String profile, String crew, boolean won, long timestampMillis,
                       boolean hasContext, double predicted, double baseProbability) {
+            this(rulesKey, profile, crew, won, timestampMillis, hasContext, hasContext, predicted, baseProbability);
+        }
+        public Record(String rulesKey, String profile, String crew, boolean won, long timestampMillis,
+                      boolean hasContext, boolean hasValidPrediction, double predicted, double baseProbability) {
             this.rulesKey = clean(rulesKey); this.profile = clean(profile); this.crew = clean(crew);
             this.won = won; this.timestampMillis = Math.max(0L, timestampMillis); this.hasContext = hasContext;
-            this.predicted = hasContext ? clampProbability(predicted) : 0.5;
+            this.hasValidPrediction = hasContext && hasValidPrediction;
+            this.predicted = this.hasValidPrediction ? clampProbability(predicted) : 0.5;
             this.baseProbability = hasContext ? clampProbability(baseProbability) : 0.5;
         }
     }
 
     private static final class Sample {
-        final String first, second; final boolean won, contextual; final double x, predicted, weight;
-        Sample(String first, String second, boolean won, boolean contextual, double x, double predicted, double weight) {
-            this.first=first; this.second=second; this.won=won; this.contextual=contextual; this.x=x; this.predicted=predicted; this.weight=weight;
+        final String first, second; final boolean won, contextual, calibrationEligible; final double x, predicted, weight;
+        Sample(String first, String second, boolean won, boolean contextual, boolean calibrationEligible, double x, double predicted, double weight) {
+            this.first=first; this.second=second; this.won=won; this.contextual=contextual; this.calibrationEligible=calibrationEligible; this.x=x; this.predicted=predicted; this.weight=weight;
         }
     }
 
@@ -60,9 +65,10 @@ public final class CrewLearningModel {
                     || !BattleHistoryProfileMatcher.belongsToProfile(record.profile, activeProfile)) continue;
             String[] pair = splitPair(record.crew); if (pair == null) continue;
             boolean hasCtx = record.hasContext;
-            if (hasCtx) contextual++;
+            boolean calibrationEligible = hasCtx && record.hasValidPrediction;
+            if (calibrationEligible) contextual++;
             double x = hasCtx ? logit(record.baseProbability) : 0.0;
-            samples.add(new Sample(pair[0], pair[1], record.won, hasCtx, x, record.predicted, decayWeight(record.timestampMillis, nowMillis)));
+            samples.add(new Sample(pair[0], pair[1], record.won, hasCtx, calibrationEligible, x, record.predicted, decayWeight(record.timestampMillis, nowMillis)));
         }
         if (samples.isEmpty()) return new CrewLearningModel(0.0, 1.0, Collections.<String,Double>emptyMap(), 0, 0, Double.NaN);
         boolean trainCalibration = contextual >= CALIBRATION_MIN_CONTEXT_BATTLES;
@@ -77,7 +83,7 @@ public final class CrewLearningModel {
                 double s1=effects.get(sample.first), s2=effects.get(sample.second);
                 double z=(trainCalibration?a:0.0)+(trainCalibration?b:1.0)*sample.x+s1+s2;
                 double error=(sigmoid(z)-(sample.won?1.0:0.0))*sample.weight;
-                if (trainCalibration && sample.contextual) { gradA += error; gradB += error*sample.x; }
+                if (trainCalibration && sample.calibrationEligible) { gradA += error; gradB += error*sample.x; }
                 gradS.put(sample.first, gradS.getOrDefault(sample.first, 0.0)+error);
                 gradS.put(sample.second, gradS.getOrDefault(sample.second, 0.0)+error);
             }
@@ -89,7 +95,7 @@ public final class CrewLearningModel {
             }
         }
         int correct=0; double brier=0.0; int calibrated=0;
-        if (contextual >= CALIBRATION_MIN_CONTEXT_BATTLES) for (Sample sample : samples) if (sample.contextual) {
+        if (contextual >= CALIBRATION_MIN_CONTEXT_BATTLES) for (Sample sample : samples) if (sample.calibrationEligible) {
             double prediction=clampProbability(sigmoid(a+b*sample.x+effects.get(sample.first)+effects.get(sample.second)));
             boolean predictedWin=sample.predicted >= 0.5;
             if (predictedWin == sample.won) correct++;

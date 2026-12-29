@@ -53,6 +53,7 @@ final class BattleHistoryController {
     private Spinner historyRecordSpinner;
     private final List<Integer> visibleHistoryIndices = new ArrayList<>();
     private TextView scenarioStatsView;
+    private TextView calibrationQualityView;
     private Supplier<Map<String, String>> scenarioDescriptorSupplier;
     private Map<String, BattleContext> latestModelContexts = new HashMap<>();
     private String latestModelContextsRulesKey;
@@ -144,6 +145,9 @@ final class BattleHistoryController {
         page.addView(contextHint);
         host.addButton(page, "Сохранить результат боя").setOnClickListener(view -> saveBattle());
         refreshContextInputs();
+        calibrationQualityView = new TextView(activity);
+        page.addView(calibrationQualityView);
+        refreshCalibrationQuality();
         host.addButton(page, "Сбросить обучение").setOnClickListener(view -> confirmLearningReset());
         host.addHeading(page, "История боёв");
         historyProfileSpinner = new Spinner(activity);
@@ -312,7 +316,21 @@ void addScenarioComparison(LinearLayout page, Supplier<Map<String, String>> desc
         }
     }
 
+private void refreshCalibrationQuality() {
+        if (calibrationQualityView == null) return;
+        com.blacklotos0.pixelstarships.core.CrewLearningModel model = getLearningModelSafe();
+        int count = model.getContextualBattles();
+        if (!model.hasCalibrationQuality()) {
+            calibrationQualityView.setText("Качество прогноза\nНужно 20 валидных сохранённых прогнозов, сейчас " + count + ".");
+            return;
+        }
+        calibrationQualityView.setText(String.format(java.util.Locale.ROOT,
+                "Качество прогноза\nТочность: %.1f%%\nBrier score: %.3f\nВалидных прогнозов: %d",
+                model.getCalibrationAccuracy() * 100.0, model.getBrierScore(), count));
+    }
+
 private void refreshHistoryViews() {
+        refreshCalibrationQuality();
         if (historyProfileSpinner == null || historyRecordSpinner == null) return;
         try {
             String selected = historyProfileSpinner.getSelectedItem() == null ? "Все профили" : historyProfileSpinner.getSelectedItem().toString();
@@ -419,6 +437,13 @@ JSONArray getHistory() throws org.json.JSONException {
                     migrated.put(raw);
                     continue;
                 }
+                // Version-one history is immutable by contract. Read it as legacy data without
+                // upgrading its outer or nested schema and without inventing a model context.
+                if (outerSchema < BattleContext.SCHEMA_VERSION
+                        || recordVersion < BattleContext.SCHEMA_VERSION) {
+                    migrated.put(raw);
+                    continue;
+                }
 
                 boolean hasContext = item.has("ctx");
                 boolean hasLegacyContext = item.has("model_context");
@@ -493,6 +518,8 @@ JSONArray getHistory() throws org.json.JSONException {
                     || !BattleContext.isMigratableSchemaVersion(recordVersion)) {
                 return "Неподдерживаемая версия записи";
             }
+            // Legacy v1 records remain valid history, but are deliberately context-free.
+            if (schema < BattleContext.SCHEMA_VERSION || recordVersion < BattleContext.SCHEMA_VERSION) return null;
             if (item.has("ctx") && item.has("model_context")) return "Конфликт ctx и model_context";
             if (item.has("ctx")) {
                 JSONObject context = item.optJSONObject("ctx");
@@ -644,15 +671,21 @@ com.blacklotos0.pixelstarships.core.CrewLearningModel getLearningModel() throws 
         JSONObject item = history.optJSONObject(i); if (!isUsableHistoryRecord(item)) continue;
         long timestamp = item.optLong("timestamp", 0L);
         if (reset > 0L && (timestamp == 0L || timestamp <= reset)) continue;
-        JSONObject context = item.optJSONObject("ctx");
-        if (context == null) context = item.optJSONObject("model_context");
+        int outerSchema = item.optInt("schema", 1);
+        int recordVersion = item.optInt("record_version", 1);
+        boolean currentRecord = outerSchema >= BattleContext.SCHEMA_VERSION
+                && recordVersion >= BattleContext.SCHEMA_VERSION;
+        JSONObject context = currentRecord ? item.optJSONObject("ctx") : null;
+        if (context == null && currentRecord) context = item.optJSONObject("model_context");
         boolean hasContext = context != null;
-        double predicted = hasContext ? item.optDouble("predicted",
-                context.optDouble("base_probability", context.optDouble("model_win_probability", 0.5))) : 0.5;
-        double baseProbability = hasContext ? context.optDouble("base_probability", predicted) : 0.5;
+        Double savedPrediction = hasContext ? HistoryMigration.readProbability(item, "predicted") : null;
+        boolean hasValidPrediction = savedPrediction != null;
+        double predicted = hasValidPrediction ? savedPrediction : 0.5;
+        double baseProbability = hasContext ? context.optDouble("base_probability",
+                context.optDouble("model_win_probability", 0.5)) : 0.5;
         records.add(new com.blacklotos0.pixelstarships.core.CrewLearningModel.Record(
                 item.optString("rules", ""), item.optString("profile", ""), item.optString("crew", ""),
-                item.optBoolean("won"), timestamp, hasContext, predicted, baseProbability));
+                item.optBoolean("won"), timestamp, hasContext, hasValidPrediction, predicted, baseProbability));
     }
     return com.blacklotos0.pixelstarships.core.CrewLearningModel.train(records, rules, profile, System.currentTimeMillis());
 }
