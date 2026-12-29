@@ -78,6 +78,12 @@ The task's allowed source/test paths were respected. An initial out-of-scope add
 **Impact:** Historical metadata not currently understood by this app version could be lost during an otherwise successful migration.
 **Action:** Addressed: conversion now starts from a deep JSON copy of the complete legacy context and overwrites only normalized schema/contract fields. The legacy conversion test asserts that an unrecognized `legacy_note` survives.
 
+### F-09 — Android CI does not execute the new app JVM migration tests
+**Severity:** High (verification gap)  
+**Evidence:** The current `.github/workflows/android.yml` runs `:core:selfTest :app:assembleDebug`; it has no `:app:testDebugUnitTest` step. The seven tests in `BattleHistoryMigrationTest` therefore compile only if Gradle's assemble task happens to include test compilation (it does not establish execution), and their assertions are not run by this workflow.  
+**Impact:** The task's migration behavior remains unverified by CI even if the Android build succeeds. A green Android CI result alone cannot be reported as proof that the seven regression tests pass.  
+**Action:** Open. Requesting maintainer approval to add `.github/workflows/android.yml` to the allowed paths and add an explicit `:app:testDebugUnitTest` CI step. Until that approval and a successful run, the seven migration tests remain unverified.
+
 ## Verification
 
 - Final scope review against Issue #15 found and corrected an initial test-path deviation: schema policy assertions now live in the explicitly allowed `BattleContextContractTest.java`; `CoreSelfTest.java` has no task diff.
@@ -92,6 +98,6 @@ The task's allowed source/test paths were respected. An initial out-of-scope add
 
 ## Remaining work
 
-1. Confirm the latest Android CI runs the seven app JVM migration tests and the Core self-test; fix any failures and rerun.
+1. Obtain approval to update `.github/workflows/android.yml` so Android CI explicitly runs `:app:testDebugUnitTest`; then confirm the seven app JVM migration tests and Core self-test, fixing any failures and rerunning.
 2. Confirm the coordination guard on the refreshed shared-board claim.
 3. Review the final diff and fresh PR CI on [PR #24](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/pull/24). Do not merge.
