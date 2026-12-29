@@ -76,12 +76,10 @@ class CoordinationGuardTests(unittest.TestCase):
     def test_absolute_and_traversal_paths_are_rejected(self):
         for invalid in ("/etc/passwd", "../secret.txt", "src/../../secret", "C:\\temp\\x"):
             with self.subTest(path=invalid):
-                with tempfile.TemporaryDirectory() as temp:
-                    board = Path(temp)
-                    self.write_claim("task-alpha", paths=[invalid])
-                    result = guard.validate_board(board)
-                    self.assertFalse(result["ok"])
-                    self.assertTrue(any("invalid path" in item for item in result["errors"]))
+                self.write_claim("task-alpha", paths=[invalid])
+                result = guard.validate_board(self.board)
+                self.assertFalse(result["ok"])
+                self.assertTrue(any("invalid path" in item for item in result["errors"]))
 
     def test_duplicate_paths_after_normalization_are_rejected(self):
         self.write_claim("task-alpha", paths=["src/Example.py", "SRC/example.py"])
