@@ -320,6 +320,26 @@ final class SimulatorController {
     private static boolean validRating(int value) { return value >= 0 && value <= 100; }
 
 
+    private static boolean hasInstalledRoom(JSONObject shipSnapshot, String roomName) {
+        if (shipSnapshot == null || roomName == null || roomName.trim().isEmpty()) return false;
+        JSONArray rooms = shipSnapshot.optJSONArray("rooms");
+        if (rooms == null) return false;
+        for (int i = 0; i < rooms.length(); i++) {
+            JSONObject room = rooms.optJSONObject(i);
+            if (room != null && roomName.trim().equalsIgnoreCase(room.optString("name", "").trim())) return true;
+        }
+        return false;
+    }
+
+    private static boolean verified(String value) {
+        String normalized = value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
+        return "yes".equals(normalized) || "true".equals(normalized) || "verified".equals(normalized);
+    }
+
+    private static boolean researchNotRequired(String value) {
+        return value == null || value.trim().isEmpty() || "-".equals(value.trim());
+    }
+
 private void simulate() {
         host.hideKeyboard();
         try {
