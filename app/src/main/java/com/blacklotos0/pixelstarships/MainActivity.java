@@ -34,6 +34,7 @@ import android.widget.TextView;
 
 import com.blacklotos0.pixelstarships.core.AiRuleCatalog;
 import com.blacklotos0.pixelstarships.core.BattleHistoryStats;
+import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -1530,6 +1531,17 @@ public final class MainActivity extends Activity {
                     .append("Каталог загружен: ").append(report.getConditionCount()).append(" условий, ")
                     .append(report.getActionCount()).append(" действий.\n")
                     .append("Коды C/A — внутренние индексы справочника, не игровые ID.\n");
+            int errors = 0;
+            int warnings = 0;
+            int information = 0;
+            for (StrategyAnalyzer.Diagnostic diagnostic : report.getDiagnostics()) {
+                if (diagnostic.getSeverity() == StrategyAnalyzer.Severity.ERROR) errors++;
+                else if (diagnostic.getSeverity() == StrategyAnalyzer.Severity.WARNING) warnings++;
+                else information++;
+            }
+            text.append("Ошибки: ").append(errors)
+                    .append(", предупреждения: ").append(warnings)
+                    .append(", справочные сообщения: ").append(information).append(".\n");
             for (String finding : report.getFindings()) {
                 text.append("• ").append(finding).append('\n');
             }
