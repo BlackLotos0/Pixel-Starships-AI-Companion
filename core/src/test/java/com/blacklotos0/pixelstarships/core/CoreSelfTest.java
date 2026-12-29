@@ -109,6 +109,10 @@ public final class CoreSelfTest {
         AiScriptAudit.Result verified = AiScriptAudit.analyze(Arrays.asList(
                 new AiScriptAudit.Row("C033", "A006", "Shield", true, true, true)));
         require(verified.executableRows == 1, "verified row with research and room context may execute");
+        AiScriptAudit.Result missingRoom = AiScriptAudit.analyze(Arrays.asList(
+                new AiScriptAudit.Row("C033", "A006", "Shield", true, true, true, false)));
+        require(missingRoom.executableRows == 0, "AI row must not execute for a room absent from the active ship");
+        require(contains(missingRoom.findings, "отсутствует в активном макете"), "missing room must be reported");
         AiScriptAudit.Result overLimit = AiScriptAudit.analyze(Collections.nCopies(51,
                 new AiScriptAudit.Row("C033", "A006", "Shield", true, true, true)));
         require(contains(overLimit.findings, "51/50"), "AI row limit must be enforced");

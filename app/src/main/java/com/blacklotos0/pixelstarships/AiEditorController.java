@@ -291,7 +291,6 @@ final class AiEditorController {
         int position = templateSelector == null ? -1 : templateSelector.getSelectedItemPosition();
         if (position < 0 || position >= templates.size()) return;
         AiTemplate template = templates.get(position);
-        selectedRoomContext = template.room;
         new AlertDialog.Builder(activity).setTitle("Применить шаблон?")
                 .setMessage("Источник: пользовательская расшифровка игрового скриншота. Шаблон относится только к "
                         + template.room + " Lv" + template.level + ". Совместимость на других отсеках и уровнях не подтверждена. "
@@ -299,6 +298,7 @@ final class AiEditorController {
                         + "Строки будут добавлены в конец текущего сценария.")
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Добавить строки", (dialog, which) -> {
+                    selectedRoomContext = template.room;
                     JSONArray additions = new JSONArray();
                     for (String[] row : template.rows) {
                         JSONObject condition = findCatalogEntry(conditionEntries, row[0]);

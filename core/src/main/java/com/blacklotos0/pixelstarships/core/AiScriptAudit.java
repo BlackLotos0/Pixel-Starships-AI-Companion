@@ -11,12 +11,16 @@ public final class AiScriptAudit {
 
     public static final class Row {
         public final String conditionCode, actionCode, roomName;
-        public final boolean conditionVerified, actionVerified, researchAvailable;
+        public final boolean conditionVerified, actionVerified, researchAvailable, roomInstalled;
         public Row(String conditionCode, String actionCode, String roomName,
                    boolean conditionVerified, boolean actionVerified, boolean researchAvailable) {
-            this.conditionCode = clean(conditionCode); this.actionCode = clean(actionCode);
-            this.roomName = clean(roomName); this.conditionVerified = conditionVerified;
-            this.actionVerified = actionVerified; this.researchAvailable = researchAvailable;
+            this(conditionCode, actionCode, roomName, conditionVerified, actionVerified, researchAvailable, true);
+        }
+        public Row(String conditionCode, String actionCode, String roomName,
+                   boolean conditionVerified, boolean actionVerified, boolean researchAvailable, boolean roomInstalled) {
+            this.roomName = clean(roomName); this.conditionCode = clean(conditionCode); this.actionCode = clean(actionCode);
+            this.conditionVerified = conditionVerified; this.actionVerified = actionVerified;
+            this.researchAvailable = researchAvailable; this.roomInstalled = roomInstalled;
         }
     }
 
@@ -50,6 +54,10 @@ public final class AiScriptAudit {
             }
             if (row.roomName.isEmpty()) {
                 findings.add(prefix + "не задан контекст отсека.");
+                continue;
+            }
+            if (!row.roomInstalled) {
+                findings.add(prefix + "отсек «" + row.roomName + "» отсутствует в активном макете.");
                 continue;
             }
             executable++;

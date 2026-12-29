@@ -343,7 +343,8 @@ private void simulate() {
                 aiRows.add(new AiScriptAudit.Row(row.optString("condition_code"), row.optString("action_code"),
                         roomName, verified(row.optString("condition_semantics_verified")),
                         verified(row.optString("action_semantics_verified")),
-                        researchNotRequired(conditionResearch) && researchNotRequired(actionResearch)));
+                        researchNotRequired(conditionResearch) && researchNotRequired(actionResearch),
+                        hasInstalledRoom(shipSnapshot, roomName)));
             }
             AiScriptAudit.Result aiAudit = AiScriptAudit.analyze(aiRows);
             List<SimulationResult> results = new BattleSimulator().compareCrew(
