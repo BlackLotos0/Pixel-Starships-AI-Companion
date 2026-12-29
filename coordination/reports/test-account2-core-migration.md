@@ -10,11 +10,11 @@
 
 - `core/src/main/java/com/blacklotos0/pixelstarships/core/BattleContext.java`
 - `app/src/main/java/com/blacklotos0/pixelstarships/BattleHistoryController.java`
-- `core/src/test/java/com/blacklotos0/pixelstarships/core/CoreSelfTest.java`
+- `core/src/test/java/com/blacklotos0/pixelstarships/core/BattleContextContractTest.java`
 - `app/src/test/java/com/blacklotos0/pixelstarships/BattleHistoryMigrationTest.java`
 - `app/build.gradle`
 
-The task's allowed source/test paths were respected. No UI navigation, Research Engine, network synchronization, or catalog files were changed.
+The task's allowed source/test paths were respected. An initial out-of-scope addition to `CoreSelfTest` was identified during the final scope check, removed, and replaced with the explicitly permitted `BattleContextContractTest.java`. No UI navigation, Research Engine, network synchronization, or catalog files were changed.
 
 ## Changes made
 
@@ -24,7 +24,7 @@ The task's allowed source/test paths were respected. No UI navigation, Research 
 4. Legacy `model_context` conversion no longer fills missing attack/defense/probability fields with fabricated zero or 0.5 defaults. Incomplete or malformed legacy contexts are retained unchanged.
 5. Records containing both `ctx` and `model_context` are preserved unchanged for explicit conflict resolution instead of silently preferring one.
 6. Unsupported or malformed records are shown with a diagnostic label in the history list and are excluded from crew feedback, learning, and scenario statistics.
-7. `CoreSelfTest` includes checks for current, legacy, future, and invalid `BattleContext` schema classifications.
+7. `BattleContextContractTest` includes focused checks for current, legacy, future, and invalid `BattleContext` schema classifications.
 8. Extracted `BattleHistoryController.HistoryMigration` as a pure JSON component; `getHistory()` delegates persistence to it, preserving the existing SharedPreferences file/key.
 9. Added JUnit 4.13.2 and `org.json:json:20240303` test dependencies and seven JVM tests covering v1 context conversion, legacy `model_context` conversion, idempotency, partial/corrupt input, future outer/nested versions, conflicting fields, invalid version types, and non-object rows.
 
@@ -79,6 +79,8 @@ The task's allowed source/test paths were respected. No UI navigation, Research 
 **Action:** Addressed: conversion now starts from a deep JSON copy of the complete legacy context and overwrites only normalized schema/contract fields. The legacy conversion test asserts that an unrecognized `legacy_note` survives.
 
 ## Verification
+
+- Final scope review against Issue #15 found and corrected an initial test-path deviation: schema policy assertions now live in the explicitly allowed `BattleContextContractTest.java`; `CoreSelfTest.java` has no task diff.
 
 - Source and coordination instructions were inspected through the GitHub repository API; all live claims on the shared board were reviewed before the scope extension.
 - Maintainer explicitly approved adding the app test dependency on 2026-12-29. The shared claim was refreshed to include `app/build.gradle` and returned to `active`.
