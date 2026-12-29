@@ -81,7 +81,8 @@ final class BattleSnapshotMapper {
                         item.optString("damage_type",""),initialReload,hullDamage>=0?hullDamage:null,
                         shieldDamage>=0?shieldDamage:null,bypassShield,apDamage>=0?apDamage:null);
             } else if (isWeaponName(name)) limitations.add(name+": exact reload timer отсутствует; оружейный цикл пропущен.");
-            if (weapon!=null && damage<0 && hullDamage<0) limitations.add(name+": system/hull damage не задан.");
+            if (weapon!=null && damage<0 && hullDamage<0 && shieldDamage<0 && apDamage<0)
+                limitations.add(name+": damage profile is empty.");
             if (weapon!=null && (weapon.travelTicks==null || weapon.hitChance==null)) limitations.add(name+": projectile travel ticks / hit chance не заданы; попадание не рассчитывается.");
             if (weapon!=null && weapon.initialReloadTicks==null) limitations.add(name+": initial reload state не задан; первое firing event заблокировано.");
             if (hp==null) limitations.add(name+": HP не задано; уничтожение этого отсека не рассчитывается.");
