@@ -1,52 +1,28 @@
 package com.blacklotos0.pixelstarships;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.content.Context;
-import android.widget.ArrayAdapter;
-import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
-import android.widget.Filter;
-import android.widget.Filterable;
 import android.widget.LinearLayout;
-import android.widget.ListView;
 import android.widget.ScrollView;
-import android.widget.Spinner;
 import android.widget.TextView;
 
 import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
-import com.blacklotos0.pixelstarships.core.BattleSimulator;
-import com.blacklotos0.pixelstarships.core.CrewCandidate;
-import com.blacklotos0.pixelstarships.core.SimulationResult;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
-import java.net.URL;
-import javax.net.ssl.HttpsURLConnection;
-import java.nio.charset.StandardCharsets;
-import java.text.DateFormat;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.Date;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import org.json.JSONException;
 
 public final class MainActivity extends Activity {
-    private static final String PROFILE_PREFERENCES = "user_ship_profiles";
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private AppPreferencesStore preferences;
 
@@ -149,19 +125,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-                                                                                                                                                                                    private static int readResearch(EditText field) {
-        try {
-            int value = Integer.parseInt(field.getText().toString().trim());
-            if (value < 0 || value > 1000) {
-                throw new NumberFormatException();
-            }
-            return value;
-        } catch (NumberFormatException error) {
-            throw new IllegalArgumentException("Уровень исследования должен быть целым числом от 0 до 1000.");
-        }
-    }
-
-    EditText addField(LinearLayout page, String label, String value) {
+                                                                                                                                                                                    EditText addField(LinearLayout page, String label, String value) {
         return addField(page, label, value, false);
     }
 

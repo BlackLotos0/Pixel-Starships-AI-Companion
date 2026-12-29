@@ -1,35 +1,38 @@
 # Pixel Starships AI Companion
 
-Android companion prototype for reviewing AI rules, comparing crew candidates in a local approximate simulator, keeping battle outcomes on-device.
+Android companion for reviewing AI rules, comparing crew candidates with a local approximate simulator, browsing room data, planning ship layouts and recording battle outcomes.
 
-## What works in this prototype
+## Architecture
 
-- Checks AI commands written one per line as `condition_id -> action_id`; labels a small known subset, flags repeated conditions, and checks documented research gates.
-- Loads an offline room-catalog snapshot, with filters and detail views; refreshes from the PixyShip rooms API when online and caches the latest response on-device.
-- Provides a personal ship-layout editor: choose a known hull when available, place rooms from the catalog, drag rooms to rearrange them, and save named layouts in separate local profiles. Placement is checked against known hull masks, grid bounds, and other rooms.
-- Saves win/loss and recommendation rating locally in Android app preferences.
-- Compares all two-person combinations from up to 12 user-entered crew candidates (`Name=rating`) using 500 repeatable trials per combination.
-- Adjusts the model's ranking using recorded outcomes and ratings for the same crew pair; the app shows how many personal battles influenced each estimate.
+- `core/AiRuleCatalog` is a platform-independent catalog keyed by the `C...` condition and `A...` action codes. It receives entries from the app; it does not parse Android assets or contain hard-coded command IDs.
+- `app/AiEditorController` reads `ai-command-reference.json` from Android assets, creates the core catalog and owns the AI script editor.
+- `core/StrategyAnalyzer` performs rule diagnostics: repeated condition/action pairs, different actions attached to the same condition, and win/loss statistics for the exact saved scenario. `MainActivity.diagnose()` only gathers inputs, invokes the analyzer and displays its result.
+- `app/RoomCatalogController` owns room catalog browsing, filtering, detail rendering, PixyShip refresh and its local cache.
+- `app/ShipBuilderController` owns the ship-layout editor, hull placement checks and profile-scoped saved layouts.
+- `app/PixyShipCatalogRepository` owns PixyShip ship-catalog HTTP loading, JSON decoding and its private-file cache.
+- `app/SimulatorController` owns the crew-comparison form and delegates calculations to the core simulator.
+- `app/BattleHistoryController` owns battle recording and crew-feedback aggregation.
+- `app/AppPreferencesStore` is the single SharedPreferences access layer. Existing preference file names, keys and serialized JSON values are retained.
 
-The simulator currently uses a generic, configurable rating model. It is not a reproduction of Pixel Starships combat mechanics, and its percentages must not be interpreted as real win probabilities. Rule diagnostics recognize only the bundled condition/action subset, flag repeated commands, and check its recorded research gates; they do not simulate the game's full AI semantics.
+The JSON asset is parsed in the Android app module; `core` has no Android dependency. The `required_research_ru` value is retained verbatim in catalog entries. No ordering between research labels is assumed by the application.
 
-The bundled AI condition/action reference and room snapshot are offline aids, not an authoritative or guaranteed complete game database. Their sources and limitations are documented in [`docs/ai-catalog-sources.md`](docs/ai-catalog-sources.md) and [`docs/room-catalog-sources.md`](docs/room-catalog-sources.md).
+## Features and limitations
 
-The builder has its own interface and does not copy Pixel Prestige's code or graphics. Hull shapes and room dimensions are only enforced when the data source provides them; otherwise the editor clearly uses a free rectangular grid and a default room footprint. Layouts are planning notes stored in private app storage, not game imports or exports.
+- The bundled AI reference contains 610 conditions and 96 actions. Codes are local catalog identifiers, not in-game numeric IDs.
+- The analyzer reports repeated command pairs and conflicting actions for repeated conditions, and counts wins/losses for the exact scenario stored in battle history. It does not claim to reproduce all Pixel Starships AI semantics.
+- The room catalog uses an offline snapshot and can refresh from the PixyShip rooms API when online.
+- The ship builder uses available hull masks and room dimensions when the source provides them; otherwise it uses a free rectangular grid. Layouts are local planning notes, not game imports or exports.
+- The crew simulator is a generic, repeatable rating model. Its percentages are comparison scores, not real battle win probabilities or a reproduction of game combat. Recorded outcomes and ratings adjust later comparisons for the same crew pair.
+- Battle history, scripts and named ship layouts remain on-device.
 
-## Build the Android app
+Catalog source notes and limitations are documented in [`docs/ai-catalog-sources.md`](docs/ai-catalog-sources.md) and [`docs/room-catalog-sources.md`](docs/room-catalog-sources.md).
 
-Open this repository in Android Studio with Android SDK 35 installed. The project uses Java 17 and Android Gradle Plugin 8.7.3. No Android SDK or Gradle installation is bundled in this repository yet.
+## Build and test
 
-The Android CI workflow builds a debug APK and publishes it as the `pixel-starships-companion-debug` artifact on successful runs.
-
-## Run local checks
+Run the same tasks used by Android CI:
 
 ```sh
-mkdir -p /tmp/pixelstarships-core-test
-javac -d /tmp/pixelstarships-core-test \
-  $(find core/src/main/java core/src/test/java -name '*.java')
-java -cp /tmp/pixelstarships-core-test \
-  com.blacklotos0.pixelstarships.core.CoreSelfTest
-
+gradle :core:selfTest :app:assembleDebug
 ```
+
+The Android CI workflow runs these tasks and publishes the debug APK as the `pixel-starships-companion-debug` artifact on success. The project uses Java 17, Android SDK 35 and Android Gradle Plugin 8.7.3.
