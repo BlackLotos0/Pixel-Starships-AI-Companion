@@ -491,6 +491,7 @@ void openShipBuilder() {
                     saveDraft.run();
                     builderStatus.setText("Загружен макет из профиля «" + profileName + "».");
                 });
+                final boolean[] overwriteConfirmed = {false};
                 saveButton.setOnClickListener(view -> {
                     String profileName = normalizedProfile(profile.getText().toString());
                     String name = shipName.getText().toString().trim();
@@ -498,6 +499,23 @@ void openShipBuilder() {
                         builderStatus.setText("Введите название корабля.");
                         return;
                     }
+                    JSONArray existingShips = readSavedShips(profileName);
+                    boolean alreadyExists = false;
+                    for (int i = 0; i < existingShips.length(); i++) {
+                        JSONObject existing = existingShips.optJSONObject(i);
+                        if (existing != null && name.equals(existing.optString("name"))) { alreadyExists = true; break; }
+                    }
+                    if (alreadyExists && !overwriteConfirmed[0]) {
+                        new AlertDialog.Builder(activity).setTitle("Перезаписать макет?")
+                                .setMessage("Сохранение «" + name + "» уже существует. Заменить его текущей схемой?")
+                                .setNegativeButton("Отмена", null)
+                                .setPositiveButton("Перезаписать", (dialogInterface, which) -> {
+                                    overwriteConfirmed[0] = true;
+                                    saveButton.performClick();
+                                }).show();
+                        return;
+                    }
+                    overwriteConfirmed[0] = false;
                     JSONObject hull = selectedHull[0];
                     int hullId = hull == null ? -1 : hull.optInt("id", -1);
                     JSONObject saved = new JSONObject();
@@ -532,17 +550,21 @@ void openShipBuilder() {
                 deleteButton.setOnClickListener(view -> {
                     String profileName = normalizedProfile(profile.getText().toString());
                     String name = savedShips.getSelectedItem() == null ? "" : savedShips.getSelectedItem().toString();
-                    JSONArray ships = readSavedShips(profileName);
-                    JSONArray updated = new JSONArray();
-                    for (int i = 0; i < ships.length(); i++) {
-                        JSONObject existing = ships.optJSONObject(i);
-                        if (existing != null && !name.equals(existing.optString("name"))) {
-                            updated.put(existing);
-                        }
-                    }
-                    saveShipsForProfile(profileName, updated);
-                    updateSavedShips.run();
-                    builderStatus.setText("Сохранение удалено из профиля «" + profileName + "».");
+                    if (name.isEmpty()) { builderStatus.setText("Выберите сохранённый макет."); return; }
+                    new AlertDialog.Builder(activity).setTitle("Удалить макет?")
+                            .setMessage("Макет «" + name + "» будет удалён из профиля «" + profileName + "».")
+                            .setNegativeButton("Отмена", null)
+                            .setPositiveButton("Удалить", (dialogInterface, which) -> {
+                                JSONArray ships = readSavedShips(profileName);
+                                JSONArray updated = new JSONArray();
+                                for (int i = 0; i < ships.length(); i++) {
+                                    JSONObject existing = ships.optJSONObject(i);
+                                    if (existing != null && !name.equals(existing.optString("name"))) updated.put(existing);
+                                }
+                                saveShipsForProfile(profileName, updated);
+                                updateSavedShips.run();
+                                builderStatus.setText("Сохранение удалено из профиля «" + profileName + "».");
+                            }).show();
                 });
                 pixyShipRepository.fetchShipCatalog(hullsSpinner, hullItems, hullLabels, builderStatus);
     }
