@@ -150,7 +150,7 @@ public final class CoreSelfTest {
         java.util.Set<String> completed = new java.util.HashSet<>(Arrays.asList("Python 2.0", "Quantum Programming"));
         require(AiScriptAudit.researchAvailable("Python 2.0", completed),
                 "research listed in the active profile must be available");
-        require(AiScriptAudit.researchAvailable("python 2.0", completed),
+        require(AiScriptAudit.researchAvailable("  python 2.0  ", completed),
                 "research matching must ignore case and surrounding whitespace");
         require(!AiScriptAudit.researchAvailable("Python 3.x", completed),
                 "required research absent from the active profile must remain unavailable");
