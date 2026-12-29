@@ -1,0 +1,16 @@
+{
+  "id": "gpt-6-offline-catalog",
+  "title": "Account 1 — Offline catalog and ship-layout data integrity",
+  "goal": "Implement and verify Issue #21 within its allowed paths; record every discovered defect, evidence, impact, and unresolved question in a gpt-6 audit/report for team review.",
+  "paths": [
+    "coordination/active/gpt-6-offline-catalog.json",
+    "coordination/reports/test-account1-offline-catalog.md",
+    "app/src/main/java/com/blacklotos0/pixelstarships/RoomCatalogController.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/PixyShipCatalogRepository.java",
+    "app/src/main/assets/room-catalog-snapshot.json",
+    "app/src/main/assets/room-energy-snapshot.json",
+    "docs/room-catalog-sources.md"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
