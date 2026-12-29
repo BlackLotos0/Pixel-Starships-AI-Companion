@@ -1,6 +1,13 @@
 package com.blacklotos0.pixelstarships;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.net.Uri;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.IOException;
+import org.json.JSONException;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.view.View;
@@ -33,6 +40,9 @@ public final class MainActivity extends Activity {
     private SimulatorController simulatorController;
     private BattleHistoryController historyController;
     private TextView resultView;
+    private static final int REQUEST_EXPORT_BACKUP = 7101;
+    private static final int REQUEST_IMPORT_BACKUP = 7102;
+    private PreferencesBackupManager backupManager;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -61,7 +71,24 @@ public final class MainActivity extends Activity {
         page.addView(title);
         addText(page, "Каталоги команд доступны офлайн. Выбирайте только пункты списка; коды C/A — индексы локального каталога, не игровые ID. Симулятор приближённый и не является точной копией игры.");
 
+        Button exportBackup = addButton(page, "Экспорт резервной копии");
+        exportBackup.setOnClickListener(view -> {
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("application/json");
+            intent.putExtra(Intent.EXTRA_TITLE, "pixel-starships-companion-backup.json");
+            startActivityForResult(intent, REQUEST_EXPORT_BACKUP);
+        });
+        Button importBackup = addButton(page, "Импорт резервной копии");
+        importBackup.setOnClickListener(view -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("application/json");
+            startActivityForResult(intent, REQUEST_IMPORT_BACKUP);
+        });
+
         preferences = new AppPreferencesStore(this);
+        backupManager = new PreferencesBackupManager(this);
         aiEditor = new AiEditorController(this, preferences, message -> {
             if (resultView != null) resultView.setText(message);
         });
@@ -97,6 +124,39 @@ public final class MainActivity extends Activity {
         resultView.setPadding(0, dp(18), 0, dp(20));
         page.addView(resultView);
         return scrollView;
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        if (requestCode == REQUEST_EXPORT_BACKUP) {
+            try (OutputStream output = getContentResolver().openOutputStream(uri, "wt")) {
+                if (output == null) throw new IOException("Не удалось открыть файл для записи.");
+                backupManager.writeBackup(output);
+                if (resultView != null) resultView.setText("Резервная копия создана. Сохраните файл в безопасном месте.");
+            } catch (IOException | JSONException error) {
+                if (resultView != null) resultView.setText("Ошибка экспорта: " + error.getMessage());
+            }
+        } else if (requestCode == REQUEST_IMPORT_BACKUP) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Восстановить резервную копию?")
+                    .setMessage("Текущие данные приложения будут заменены данными из выбранного файла. Перед продолжением убедитесь, что у вас есть актуальная копия.")
+                    .setNegativeButton("Отмена", null)
+                    .setPositiveButton("Восстановить", (dialog, which) -> {
+                        try (InputStream input = getContentResolver().openInputStream(uri)) {
+                            if (input == null) throw new IOException("Не удалось открыть файл.");
+                            backupManager.restoreBackup(input);
+                            new AlertDialog.Builder(this)
+                                    .setMessage("Данные восстановлены. Перезапустите приложение, чтобы все экраны перечитали настройки.")
+                                    .setPositiveButton("Понятно", null).show();
+                        } catch (IOException | JSONException error) {
+                            new AlertDialog.Builder(this).setTitle("Ошибка импорта")
+                                    .setMessage(error.getMessage()).setPositiveButton("OK", null).show();
+                        }
+                    }).show();
+        }
     }
 
     private void diagnose() {
