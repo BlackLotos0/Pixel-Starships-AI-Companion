@@ -1699,10 +1699,14 @@ public final class MainActivity extends Activity {
                 for (int i = 0; i < commands.length(); i++) {
                     JSONObject command = commands.optJSONObject(i);
                     if (command == null) throw new IllegalArgumentException("Каждая команда ИИ должна быть JSON-объектом.");
-                    JSONObject condition = findCatalogEntry(conditionEntries, command.optString("condition_name", ""));
-                    JSONObject action = findCatalogEntry(actionEntries, command.optString("action_name", ""));
+                    String conditionCode = command.optString("condition_code", "").trim();
+                    String actionCode = command.optString("action_code", "").trim();
+                    JSONObject condition = AiCatalogRepository.resolveEntry(
+                            conditionEntries, conditionCode, command.optString("condition_name", ""));
+                    JSONObject action = AiCatalogRepository.resolveEntry(
+                            actionEntries, actionCode, command.optString("action_name", ""));
                     if (condition == null || action == null) {
-                        throw new IllegalArgumentException("Команда со скриншота не совпала однозначно с каталогом условий и действий; выберите её вручную.");
+                        throw new IllegalArgumentException("Команда со скриншота не совпала с кодами или однозначными названиями каталога; выберите её вручную.");
                     }
                     recognizedCommands.add(createAiCommand(condition, action));
                 }

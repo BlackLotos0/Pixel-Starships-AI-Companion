@@ -51,6 +51,18 @@ public class AiCatalogRepositoryTest {
         }
     }
 
+    @Test public void findsExactCatalogueCodeEvenWhenNamesAreDuplicated() throws Exception {
+        String duplicate = VALID.replace(
+                "\"id\":\"C002\",\"kind\":\"condition\",\"name_en\":\"Enemy Shields\",\"name_ru\":\"Щиты врага\"",
+                "\"id\":\"C002\",\"kind\":\"condition\",\"name_en\":\"None\",\"name_ru\":\"Нет\"");
+        AiCatalogRepository.CatalogSnapshot snapshot = load(duplicate);
+        assertEquals("C002", AiCatalogRepository.findUniqueByCode(
+                snapshot.getConditions(), "c002").getString("id"));
+        assertNull(AiCatalogRepository.resolveEntry(snapshot.getConditions(), "C999", "None"));
+        assertEquals("C001", AiCatalogRepository.resolveEntry(
+                snapshot.getConditions(), "", "None").getString("id"));
+    }
+
     @Test public void normalizesCaseWhitespaceAndRussianYoWithoutFuzzyMatching() throws Exception {
         AiCatalogRepository.CatalogSnapshot snapshot = load(VALID);
         JSONObject match = AiCatalogRepository.findUniqueByName(snapshot.getConditions(), "  NONE  ");

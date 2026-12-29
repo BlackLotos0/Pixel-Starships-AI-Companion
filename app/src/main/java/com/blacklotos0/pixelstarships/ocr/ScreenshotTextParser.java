@@ -36,6 +36,8 @@ public final class ScreenshotTextParser {
                 NameMatch condition = conditionMatches.get(0);
                 NameMatch action = actionMatches.get(0);
                 JSONObject command = new JSONObject();
+                command.put("condition_code", condition.id);
+                command.put("action_code", action.id);
                 command.put("condition_name", condition.name);
                 command.put("action_name", action.name);
                 commands.put(command);

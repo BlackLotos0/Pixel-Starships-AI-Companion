@@ -28,6 +28,8 @@ public class ScreenshotTextParserTest {
         ScreenshotTextParser.ParseResult result = parser.parse("None | Increase Power By 1", conditions, actions, null);
         assertEquals(1, result.getCommandCount());
         JSONObject command = result.getFields().getJSONArray("ai_commands").getJSONObject(0);
+        assertEquals("C001", command.getString("condition_code"));
+        assertEquals("A001", command.getString("action_code"));
         assertEquals("None", command.getString("condition_name"));
         assertEquals("Increase Power By 1", command.getString("action_name"));
     }

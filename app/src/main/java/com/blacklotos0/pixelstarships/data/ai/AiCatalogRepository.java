@@ -149,6 +149,24 @@ public final class AiCatalogRepository {
         return match;
     }
 
+    public static JSONObject resolveEntry(Map<String, JSONObject> entries, String code, String name) {
+        if (code != null && !code.trim().isEmpty()) return findUniqueByCode(entries, code);
+        return findUniqueByName(entries, name);
+    }
+
+    public static JSONObject findUniqueByCode(Map<String, JSONObject> entries, String code) {
+        if (entries == null || code == null || code.trim().isEmpty()) return null;
+        String normalized = code.trim().toUpperCase(Locale.ROOT);
+        JSONObject match = null;
+        for (JSONObject entry : entries.values()) {
+            if (normalized.equals(entry.optString("id", "").trim().toUpperCase(Locale.ROOT))) {
+                if (match != null) return null;
+                match = entry;
+            }
+        }
+        return match;
+    }
+
     private static String normalizeName(String value) {
         return value == null ? "" : value.trim().toLowerCase(Locale.ROOT)
                 .replace('ё', 'е').replaceAll("\\s+", " ");
