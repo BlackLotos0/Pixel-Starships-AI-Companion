@@ -78,6 +78,32 @@ void openShipBuilder() {
                         activity, android.R.layout.simple_spinner_dropdown_item, roomLabels
                 ));
                 content.addView(roomsSpinner);
+                EditText roomSearch = new EditText(activity);
+                roomSearch.setSingleLine(true);
+                roomSearch.setHint("Поиск отсеков по названию или типу");
+                content.addView(roomSearch);
+                List<JSONObject> filteredRoomItems = new ArrayList<>(roomItems);
+                roomSearch.addTextChangedListener(new android.text.TextWatcher() {
+                    @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
+                    @Override public void onTextChanged(CharSequence value, int start, int before, int count) {
+                        String query = value.toString().trim().toLowerCase(java.util.Locale.ROOT);
+                        filteredRoomItems.clear();
+                        List<String> filteredLabels = new ArrayList<>();
+                        for (JSONObject room : roomItems) {
+                            String name = room.optString("name", "Отсек");
+                            String type = room.optString("type", "тип не указан");
+                            String id = room.optString("id", "");
+                            String searchable = (name + " " + type + " " + id).toLowerCase(java.util.Locale.ROOT);
+                            if (query.isEmpty() || searchable.contains(query)) {
+                                filteredRoomItems.add(room);
+                                filteredLabels.add(name + " • " + type);
+                            }
+                        }
+                        roomsSpinner.setAdapter(new ArrayAdapter<>(activity,
+                                android.R.layout.simple_spinner_dropdown_item, filteredLabels));
+                    }
+                    @Override public void afterTextChanged(android.text.Editable value) { }
+                });
 
                 ShipLayoutView grid = new ShipLayoutView(activity);
                 content.addView(grid, new LinearLayout.LayoutParams(
@@ -295,11 +321,11 @@ void openShipBuilder() {
                         return;
                     }
                     int selectedRoomIndex = roomsSpinner.getSelectedItemPosition();
-                    if (selectedRoomIndex < 0 || selectedRoomIndex >= roomItems.size()) {
+                    if (selectedRoomIndex < 0 || selectedRoomIndex >= filteredRoomItems.size()) {
                         builderStatus.setText("Нет каталога отсеков для размещения.");
                         return;
                     }
-                    JSONObject design = roomItems.get(selectedRoomIndex);
+                    JSONObject design = filteredRoomItems.get(selectedRoomIndex);
                     int[] dimensions = roomDimensions(design);
                     if (dimensions[0] <= 0 || dimensions[1] <= 0) {
                         builderStatus.setText("Размер этого отсека неизвестен в проверенном каталоге. Размещение заблокировано.");
