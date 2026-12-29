@@ -147,6 +147,8 @@ void addScenarioComparison(LinearLayout page, Supplier<Map<String, String>> desc
             StringBuilder text = new StringBuilder();
             for (Map.Entry<String, String> scenario : descriptors.entrySet()) {
                 int[] stats = totals.get(scenario.getKey());
+                if (scenario.getValue().endsWith("(версия неизвестна)")
+                        && (stats == null || stats[1] == 0)) continue;
                 if (text.length() > 0) text.append('\n');
                 text.append(scenario.getValue()).append(" — ").append(stats[0])
                         .append(" побед из ").append(stats[1]).append(" боёв");
