@@ -93,7 +93,7 @@ The task's allowed source/test paths were respected, including the later maintai
 - A local `git clone` was attempted earlier but failed because this execution environment could not resolve `github.com`; source and test execution therefore rely on GitHub Actions.
 - GitHub Actions Coordination Guard run [#52587631427](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52587631427) **passed** before the scope extension. The refreshed Coordination Guard run is pending/needs confirmation.
 - Android CI on earlier source commit `226201578c35aa839906d6f4f696334012fbd558` passed `:core:selfTest :app:assembleDebug`, APK metadata/signature verification, and debug artifact publication. That earlier run did not include the newly added app migration tests.
-- The Android CI workflow now explicitly invokes `:app:testDebugUnitTest` between Core self-tests and APK assembly. A fresh run after this workflow change is required; **the seven new JVM migration tests have not yet been confirmed as passing; no app-test success is claimed.**
+- The Android CI workflow now explicitly invokes `:app:testDebugUnitTest` between Core self-tests and APK assembly. A test-only documentation comment was committed to the PR head to trigger a fresh pull-request run; the run has not appeared yet. **The seven new JVM migration tests have not yet been confirmed as passing; no app-test success is claimed.**
 - No merge has been performed. PR #24 remains a draft targeting `feature/chat-coordination-layer`.
 
 ## Remaining work
