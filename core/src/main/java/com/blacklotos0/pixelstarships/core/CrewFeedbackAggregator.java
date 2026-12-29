@@ -31,7 +31,6 @@ public final class CrewFeedbackAggregator {
             this.timestampMillis = Math.max(0L, timestampMillis);
         }
     }
-    }
 
     public static Map<String, CrewFeedback> aggregate(List<BattleRecord> records,
                                                        String activeRulesKey,
