@@ -593,7 +593,8 @@ JSONArray getHistory() throws org.json.JSONException {
                     || probability == null) return null;
             if (legacy.has("ratings") && legacy.optJSONObject("ratings") == null) return null;
 
-            JSONObject context = new JSONObject();
+            // Start from the full legacy object so unknown historical metadata is retained.
+            JSONObject context = new JSONObject(legacy.toString());
             context.put("schema", BattleContext.SCHEMA_VERSION);
             context.put("attack", attack);
             context.put("defense", defense);
