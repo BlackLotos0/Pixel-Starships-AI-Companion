@@ -47,6 +47,7 @@ public final class CoreSelfTest {
         activeCloakMakesIncomingProjectileMiss();
         destroyedTargetDoesNotCancelInFlightHullDamage();
         appliesCommunityArmorFormulaOnlyWhenEnabled();
+        distinguishesCloakRoomPresenceFromActiveCloak();
         System.out.println("Core self-tests passed.");
     }
 
@@ -746,6 +747,27 @@ public final class CoreSelfTest {
                 "armor formula must not be silently assumed when opt-in is disabled");
         require(noOptIn.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED),
                 "system damage against armored target must not use an unselected formula");
+    }
+
+    private static void distinguishesCloakRoomPresenceFromActiveCloak() {
+        BattleShipModel.Room reactor = new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1,
+                -1, 1, 10, null, "", null);
+        BattleShipModel.Room room = new BattleShipModel.Room("weapon", "Bolter", "Weapon", 5, 1, 0, 1, 1,
+                1, 1, null, null, 3, "", null, Arrays.asList(
+                new BattleShipModel.AiRow(0, 5, "C261", "A036"),
+                new BattleShipModel.AiRow(1, 5, "C262", "A037"),
+                new BattleShipModel.AiRow(2, 5, "C545", "A036"),
+                new BattleShipModel.AiRow(3, 5, "C546", "A037")));
+        BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(reactor, room),
+                new BattleShipModel.BattleFlags(null, false, false, false, false, null, null, false, true, false));
+        BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(
+                new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1,
+                        -1, 1, 10, null, "", null)));
+        ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 4, 50);
+        long executed = result.events.stream().filter(e -> e.type == ShipBattleEngine.EventType.AI_ROW_EXECUTED).count();
+        long skipped = result.events.stream().filter(e -> e.type == ShipBattleEngine.EventType.AI_ROW_SKIPPED).count();
+        require(executed == 2 && skipped == 2,
+                "cloak presence conditions must be independent from active cloak state");
     }
 
 }

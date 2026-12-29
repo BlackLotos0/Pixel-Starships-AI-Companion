@@ -180,8 +180,8 @@ public final class ShipBattleEngine {
             case "C001": return true;
             case "C065": return ship.specialPowerAvailable==null?null:!ship.specialPowerAvailable;
             case "C066": return ship.specialPowerAvailable;
-            case "C261": return flags.ownCloakActive;
-            case "C262": return flags.ownCloakActive==null?null:!flags.ownCloakActive;
+            case "C261": return flags.ownHasCloak;
+            case "C262": return flags.ownHasCloak==null?null:!flags.ownHasCloak;
             case "C326": return flags.ownShieldActive==null?null:!flags.ownShieldActive;
             case "C327": return flags.ownShieldActive;
             case "C328": return flags.ownShieldPercent==null?null:flags.ownShieldPercent<=25;
@@ -192,8 +192,8 @@ public final class ShipBattleEngine {
             case "C333": return flags.ownShieldPercent==null?null:flags.ownShieldPercent>75;
             case "C334": return flags.ownShieldPercent==null?null:flags.ownShieldPercent<100;
             case "C335": return flags.ownShieldPercent==null?null:flags.ownShieldPercent>=100;
-            case "C545": return flags.enemyCloakActive;
-            case "C546": return flags.enemyCloakActive==null?null:!flags.enemyCloakActive;
+            case "C545": return flags.enemyHasCloak;
+            case "C546": return flags.enemyHasCloak==null?null:!flags.enemyHasCloak;
             case "C601": return flags.enemyShieldActive==null?null:!flags.enemyShieldActive;
             case "C602": return flags.enemyShieldActive;
             case "C603": return flags.enemyShieldPercent==null?null:flags.enemyShieldPercent<=25;
@@ -289,7 +289,7 @@ public final class ShipBattleEngine {
             case "reactor": return name.contains("reactor") || name.contains("coal factory");
             case "reviver": return name.contains("revivification") || name.contains("reviver");
             case "shield": return name.contains("shield");
-            case "cloak": return name.contains("cloak generator");
+            case "cloak": return name.contains("cloak");
             case "teleport": return (name.contains("teleport") || name.contains("teleporter")) && !name.contains("repulsor");
             case "security": return name.contains("security");
             default: return false;

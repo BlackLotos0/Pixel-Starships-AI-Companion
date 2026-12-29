@@ -30,23 +30,31 @@ public final class BattleShipModel {
         public final Boolean specialPowerAvailable, ownShieldActive, ownCloakActive, enemyShieldActive, enemyCloakActive;
         public final Double ownShieldPercent, enemyShieldPercent;
         public final boolean applyCommunityArmorFormula;
+        public final Boolean ownHasCloak, enemyHasCloak;
         public BattleFlags(Boolean specialPowerAvailable,Boolean ownShieldActive,Boolean ownCloakActive,
                            Boolean enemyShieldActive,Boolean enemyCloakActive) {
-            this(specialPowerAvailable,ownShieldActive,ownCloakActive,enemyShieldActive,enemyCloakActive,null,null,false);
+            this(specialPowerAvailable,ownShieldActive,ownCloakActive,enemyShieldActive,enemyCloakActive,null,null,false,null,null);
         }
         public BattleFlags(Boolean specialPowerAvailable,Boolean ownShieldActive,Boolean ownCloakActive,
                            Boolean enemyShieldActive,Boolean enemyCloakActive,Double ownShieldPercent,Double enemyShieldPercent) {
-            this(specialPowerAvailable,ownShieldActive,ownCloakActive,enemyShieldActive,enemyCloakActive,ownShieldPercent,enemyShieldPercent,false);
+            this(specialPowerAvailable,ownShieldActive,ownCloakActive,enemyShieldActive,enemyCloakActive,ownShieldPercent,enemyShieldPercent,false,null,null);
         }
         public BattleFlags(Boolean specialPowerAvailable,Boolean ownShieldActive,Boolean ownCloakActive,
                            Boolean enemyShieldActive,Boolean enemyCloakActive,Double ownShieldPercent,Double enemyShieldPercent,
                            boolean applyCommunityArmorFormula) {
+            this(specialPowerAvailable,ownShieldActive,ownCloakActive,enemyShieldActive,enemyCloakActive,
+                    ownShieldPercent,enemyShieldPercent,applyCommunityArmorFormula,null,null);
+        }
+        public BattleFlags(Boolean specialPowerAvailable,Boolean ownShieldActive,Boolean ownCloakActive,
+                           Boolean enemyShieldActive,Boolean enemyCloakActive,Double ownShieldPercent,Double enemyShieldPercent,
+                           boolean applyCommunityArmorFormula,Boolean ownHasCloak,Boolean enemyHasCloak) {
             if(ownShieldPercent!=null && (ownShieldPercent<0 || ownShieldPercent>100)) throw new IllegalArgumentException("Own shield percent must be 0..100");
             if(enemyShieldPercent!=null && (enemyShieldPercent<0 || enemyShieldPercent>100)) throw new IllegalArgumentException("Enemy shield percent must be 0..100");
             this.specialPowerAvailable=specialPowerAvailable; this.ownShieldActive=ownShieldActive;
             this.ownCloakActive=ownCloakActive; this.enemyShieldActive=enemyShieldActive; this.enemyCloakActive=enemyCloakActive;
             this.ownShieldPercent=ownShieldPercent; this.enemyShieldPercent=enemyShieldPercent;
             this.applyCommunityArmorFormula=applyCommunityArmorFormula;
+            this.ownHasCloak=ownHasCloak; this.enemyHasCloak=enemyHasCloak;
         }
         public static BattleFlags unknown() { return new BattleFlags(null,null,null,null,null); }
     }

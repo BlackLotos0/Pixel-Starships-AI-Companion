@@ -43,6 +43,7 @@ final class SimulatorController {
     private Spinner opponentShipSpinner;
     private EditText battleDurationInput;
     private Spinner specialPowerStateInput, ownShieldStateInput, ownCloakStateInput, enemyShieldStateInput, enemyCloakStateInput, armorFormulaInput;
+    private Spinner ownHasCloakInput, enemyHasCloakInput;
     private EditText ownShieldPercentInput, enemyShieldPercentInput, ownHullHpInput, enemyHullHpInput;
     private final List<JSONObject> opponentShips = new ArrayList<>();
     private EditText crewInput;
@@ -81,9 +82,11 @@ final class SimulatorController {
         host.addHeading(page, "Состояние боя для условий AI (пустое/неизвестное не угадывается)");
         specialPowerStateInput = addBattleStateSpinner(page, "Special Power", new String[]{"Неизвестно", "Доступна", "Недоступна"});
         ownShieldStateInput = addBattleStateSpinner(page, "Ваш корабль: активный щит", new String[]{"Неизвестно", "Активен", "Не активен"});
-        ownCloakStateInput = addBattleStateSpinner(page, "Ваш корабль: cloak", new String[]{"Неизвестно", "Активен", "Не активен"});
+        ownCloakStateInput = addBattleStateSpinner(page, "Ваш корабль: cloak активен сейчас", new String[]{"Неизвестно", "Активен", "Не активен"});
+        ownHasCloakInput = addBattleStateSpinner(page, "На вашем корабле установлен Cloak room", new String[]{"Неизвестно", "Есть", "Нет"});
         enemyShieldStateInput = addBattleStateSpinner(page, "Противник: активный щит", new String[]{"Неизвестно", "Активен", "Не активен"});
-        enemyCloakStateInput = addBattleStateSpinner(page, "Противник: cloak", new String[]{"Неизвестно", "Активен", "Не активен"});
+        enemyCloakStateInput = addBattleStateSpinner(page, "У противника cloak активен сейчас", new String[]{"Неизвестно", "Активен", "Не активен"});
+        enemyHasCloakInput = addBattleStateSpinner(page, "У противника установлен Cloak room", new String[]{"Неизвестно", "Есть", "Нет"});
         ownShieldPercentInput = host.addField(page, "Ваш щит: процент 0–100 (если известен)", "", true);
         enemyShieldPercentInput = host.addField(page, "Щит противника: процент 0–100 (если известен)", "", true);
         ownHullHpInput = host.addField(page, "Ваш Hull HP (если известен)", "", true);
@@ -154,7 +157,8 @@ final class SimulatorController {
                     new com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags(
                             battleTriState(specialPowerStateInput), ownShieldActive, battleTriState(ownCloakStateInput),
                             enemyShieldActive, battleTriState(enemyCloakStateInput), ownShieldPercent, enemyShieldPercent,
-                            armorFormulaInput != null && armorFormulaInput.getSelectedItemPosition() == 1);
+                            armorFormulaInput != null && armorFormulaInput.getSelectedItemPosition() == 1,
+                            battleTriState(ownHasCloakInput), battleTriState(enemyHasCloakInput));
             Double ownHullHp = optionalPositiveNumber(ownHullHpInput);
             Double enemyHullHp = optionalPositiveNumber(enemyHullHpInput);
             BattleSnapshotMapper.Result first = mapper.map(own, "ship-A", activeAi, ownFlags, ownHullHp);
@@ -162,7 +166,8 @@ final class SimulatorController {
                     new com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags(
                             null, enemyShieldActive, enemyCloakActive, ownShieldActive,
                             battleTriState(ownCloakStateInput), enemyShieldPercent, ownShieldPercent,
-                            armorFormulaInput != null && armorFormulaInput.getSelectedItemPosition() == 1);
+                            armorFormulaInput != null && armorFormulaInput.getSelectedItemPosition() == 1,
+                            battleTriState(enemyHasCloakInput), battleTriState(ownHasCloakInput));
             BattleSnapshotMapper.Result second = mapper.map(opponentShips.get(selected), "ship-B", null, enemyFlags, enemyHullHp);
             com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result battle =
                     new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship, second.ship, seconds * 40, 50);
