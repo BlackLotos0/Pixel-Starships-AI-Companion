@@ -2,11 +2,8 @@ package com.blacklotos0.pixelstarships;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ContentResolver;
-import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
-import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
@@ -50,9 +47,6 @@ import java.util.concurrent.Executors;
 import org.json.JSONException;
 
 public final class MainActivity extends Activity {
-    private static final int PICK_IMAGE = 41;
-    private static final int MAX_IMAGE_BYTES = 8 * 1024 * 1024;
-    private static final int MAX_RESPONSE_BYTES = 1024 * 1024;
     private static final int MAX_ROOM_CATALOG_BYTES = 8 * 1024 * 1024;
     private static final String ROOM_CATALOG_URL = "https://pixyship.com/api/rooms";
     private static final String ROOM_CATALOG_CACHE = "room_catalog.json";
@@ -76,14 +70,9 @@ public final class MainActivity extends Activity {
     private EditText defenseInput;
     private EditText enemyAttackInput;
     private EditText enemyDefenseInput;
-    private EditText endpointInput;
     private EditText ratingInput;
-    private EditText extractedFieldsInput;
     private Spinner outcomeSpinner;
     private TextView resultView;
-    private TextView extractionSummaryView;
-    private LinearLayout extractionReviewPanel;
-    private Button saveExtractedFieldsButton;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -155,33 +144,6 @@ public final class MainActivity extends Activity {
         Button saveButton = addButton(page, "Сохранить результат боя");
         saveButton.setOnClickListener(view -> saveBattle());
 
-        addHeading(page, "Анализ фото через Gemini");
-        addText(page, "Изображение будет отправлено на указанный HTTPS-сервер, который вызывает Gemini. API-ключ хранится только на сервере.");
-        endpointInput = addField(page, "HTTPS URL вашего сервера анализа", "");
-        Button imageButton = addButton(page, "Выбрать скриншот");
-        imageButton.setOnClickListener(view -> chooseScreenshot());
-
-        extractionReviewPanel = new LinearLayout(this);
-        extractionReviewPanel.setOrientation(LinearLayout.VERTICAL);
-        extractionReviewPanel.setVisibility(View.GONE);
-        extractionSummaryView = new TextView(this);
-        extractionReviewPanel.addView(extractionSummaryView);
-        extractedFieldsInput = addField(
-                extractionReviewPanel,
-                "Распознанные поля (исправьте при необходимости, затем подтвердите)",
-                ""
-        );
-        extractedFieldsInput.setSingleLine(false);
-        extractedFieldsInput.setMinLines(5);
-        extractedFieldsInput.setGravity(android.view.Gravity.TOP);
-        Button applyExtractedFieldsButton = addButton(
-                extractionReviewPanel,
-                "Заполнить форму анализа проверенными данными"
-        );
-        applyExtractedFieldsButton.setOnClickListener(view -> applyExtractedFields());
-        saveExtractedFieldsButton = addButton(extractionReviewPanel, "Сохранить проверенные поля локально");
-        saveExtractedFieldsButton.setOnClickListener(view -> saveExtractedFields());
-        page.addView(extractionReviewPanel);
 
         resultView = new TextView(this);
         resultView.setTextSize(16);
@@ -1648,180 +1610,6 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void saveExtractedFields() {
-        hideKeyboard();
-        try {
-            JSONObject fields = new JSONObject(extractedFieldsInput.getText().toString());
-            JSONArray imports = getVerifiedImports();
-            JSONObject verifiedImport = new JSONObject();
-            verifiedImport.put("fields", fields);
-            verifiedImport.put("timestamp", System.currentTimeMillis());
-            imports.put(verifiedImport);
-            getSharedPreferences(PREFERENCES, MODE_PRIVATE)
-                    .edit()
-                    .putString("verified_imports", imports.toString())
-                    .apply();
-            resultView.setText("Проверенные поля сохранены локально. Исходный скриншот не сохранялся.");
-            extractionReviewPanel.setVisibility(View.GONE);
-        } catch (org.json.JSONException error) {
-            resultView.setText("Исправьте JSON распознанных полей перед сохранением: " + error.getMessage());
-        }
-    }
-
-    private void applyExtractedFields() {
-        hideKeyboard();
-        try {
-            JSONObject fields = new JSONObject(extractedFieldsInput.getText().toString());
-            List<String> applied = new ArrayList<>();
-            List<JSONObject> recognizedCommands = new ArrayList<>();
-            List<String> crewLines = new ArrayList<>();
-            JSONArray commands = fields.optJSONArray("ai_commands");
-            if (fields.has("ai_commands") && !fields.isNull("ai_commands") && commands == null) {
-                throw new IllegalArgumentException("ai_commands должен быть JSON-массивом.");
-            }
-            if (commands != null && commands.length() > 0) {
-                for (int i = 0; i < commands.length(); i++) {
-                    JSONObject command = commands.optJSONObject(i);
-                    if (command == null) {
-                        throw new IllegalArgumentException("Каждая команда ИИ должна быть JSON-объектом.");
-                    }
-                    JSONObject condition = findCatalogEntry(
-                            conditionEntries,
-                            command.optString("condition_name", "")
-                    );
-                    JSONObject action = findCatalogEntry(
-                            actionEntries,
-                            command.optString("action_name", "")
-                    );
-                    if (condition == null || action == null) {
-                        throw new IllegalArgumentException(
-                                "Команда со скриншота не совпала однозначно с каталогом условий и действий; "
-                                        + "выберите её вручную."
-                        );
-                    }
-                    recognizedCommands.add(createAiCommand(condition, action));
-                }
-                applied.add("команды ИИ");
-            }
-
-            JSONArray crew = fields.optJSONArray("crew_candidates");
-            if (fields.has("crew_candidates") && !fields.isNull("crew_candidates") && crew == null) {
-                throw new IllegalArgumentException("crew_candidates должен быть JSON-массивом.");
-            }
-            int unratedCrew = 0;
-            if (crew != null) {
-                for (int i = 0; i < crew.length(); i++) {
-                    JSONObject member = crew.optJSONObject(i);
-                    if (member == null) {
-                        throw new IllegalArgumentException("Каждый кандидат экипажа должен быть JSON-объектом.");
-                    }
-                    String name = member.optString("name", "").trim();
-                    if (name.isEmpty()) {
-                        throw new IllegalArgumentException("У кандидата экипажа должно быть имя.");
-                    }
-                    if (!member.has("rating") || member.isNull("rating")) {
-                        unratedCrew++;
-                        continue;
-                    }
-                    int rating = requiredInteger(member, "rating");
-                    CrewCandidate candidate = new CrewCandidate(name, rating);
-                    crewLines.add(candidate.getName() + "=" + candidate.getRating());
-                }
-            }
-            if (!crewLines.isEmpty()) {
-                applied.add("экипаж");
-            }
-
-            Object rawBattleResult = fields.opt("battle_result");
-            if (rawBattleResult != null && rawBattleResult != JSONObject.NULL
-                    && !(rawBattleResult instanceof String)) {
-                throw new IllegalArgumentException("battle_result должен быть строкой.");
-            }
-            String battleResult = fields.optString("battle_result", "unknown");
-            int outcomeSelection = -1;
-            if ("win".equalsIgnoreCase(battleResult)) {
-                outcomeSelection = 0;
-                applied.add("результат боя: победа");
-            } else if ("loss".equalsIgnoreCase(battleResult)) {
-                outcomeSelection = 1;
-                applied.add("результат боя: поражение");
-            } else if (!"unknown".equalsIgnoreCase(battleResult)) {
-                throw new IllegalArgumentException("battle_result должен быть win, loss или unknown.");
-            }
-
-            if (applied.isEmpty() && unratedCrew == 0) {
-                resultView.setText("В проверенных данных нет команд, оценённого экипажа или результата боя.");
-                return;
-            }
-            if (!recognizedCommands.isEmpty()) {
-                JSONArray updatedScript = new JSONArray();
-                for (int i = 0; i < currentScript.length(); i++) {
-                    JSONObject existing = currentScript.optJSONObject(i);
-                    if (existing != null) {
-                        updatedScript.put(existing);
-                    }
-                }
-                for (JSONObject recognized : recognizedCommands) {
-                    updatedScript.put(recognized);
-                }
-                currentScript = updatedScript;
-                persistAiScript();
-                renderAiScript();
-            }
-            if (!crewLines.isEmpty()) {
-                crewInput.setText(String.join("\n", crewLines));
-            }
-            if (outcomeSelection >= 0) {
-                outcomeSpinner.setSelection(outcomeSelection);
-            }
-            String message = applied.isEmpty()
-                    ? "Нечего перенести в форму."
-                    : "Заполнено: " + String.join(", ", applied) + ".";
-            if (unratedCrew > 0) {
-                message += " Кандидатов без видимой оценки пропущено: " + unratedCrew
-                        + "; укажите их оценки вручную.";
-            }
-            message += " Данные не сохранены; проверьте форму и сохраните бой отдельно.";
-            resultView.setText(message);
-        } catch (org.json.JSONException error) {
-            resultView.setText("Исправьте JSON распознанных полей перед применением: " + error.getMessage());
-        } catch (IllegalArgumentException error) {
-            resultView.setText(error.getMessage());
-        }
-    }
-
-    private static int requiredInteger(JSONObject object, String key) {
-        Object value = object.opt(key);
-        if (!(value instanceof Number)) {
-            throw new IllegalArgumentException(key + " должен быть целым числом.");
-        }
-        double numericValue = ((Number) value).doubleValue();
-        if (numericValue != Math.rint(numericValue)
-                || numericValue < Integer.MIN_VALUE
-                || numericValue > Integer.MAX_VALUE) {
-            throw new IllegalArgumentException(key + " должен быть целым числом.");
-        }
-        return (int) numericValue;
-    }
-
-    private static JSONObject findCatalogEntry(Map<String, JSONObject> entries, String name) {
-        String normalized = name.trim().toLowerCase(Locale.ROOT);
-        if (normalized.isEmpty()) {
-            return null;
-        }
-        JSONObject match = null;
-        for (JSONObject entry : entries.values()) {
-            if (normalized.equals(entry.optString("name_en", "").trim().toLowerCase(Locale.ROOT))
-                    || normalized.equals(entry.optString("name_ru", "").trim().toLowerCase(Locale.ROOT))) {
-                if (match != null) {
-                    return null;
-                }
-                match = entry;
-            }
-        }
-        return match;
-    }
-
     private static JSONObject createAiCommand(JSONObject condition, JSONObject action)
             throws JSONException {
         JSONObject command = new JSONObject();
@@ -1838,100 +1626,7 @@ public final class MainActivity extends Activity {
         return command;
     }
 
-    private JSONArray getVerifiedImports() throws org.json.JSONException {
-        String stored = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
-                .getString("verified_imports", "[]");
-        return new JSONArray(stored);
-    }
-
-    private void chooseScreenshot() {
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.setType("image/*");
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        startActivityForResult(intent, PICK_IMAGE);
-    }
-
     @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != PICK_IMAGE || resultCode != RESULT_OK || data == null || data.getData() == null) {
-            return;
-        }
-        Uri imageUri = data.getData();
-        new AlertDialog.Builder(this)
-                .setTitle("Отправить скриншот в Gemini?")
-                .setMessage("Изображение будет передано вашему HTTPS-серверу и сервису Google Gemini для анализа.")
-                .setNegativeButton("Отмена", (dialog, which) -> dialog.dismiss())
-                .setPositiveButton("Отправить", (dialog, which) -> analyzeScreenshot(imageUri))
-                .show();
-    }
-
-    private void analyzeScreenshot(Uri imageUri) {
-        String endpoint = endpointInput.getText().toString().trim();
-        if (!endpoint.startsWith("https://")) {
-            resultView.setText("Укажите HTTPS URL сервера анализа. API-ключ нельзя помещать в приложение.");
-            return;
-        }
-        resultView.setText("Анализирую скриншот…");
-        executor.execute(() -> {
-            try {
-                ContentResolver resolver = getContentResolver();
-                String mime = resolver.getType(imageUri);
-                if (!"image/jpeg".equals(mime) && !"image/png".equals(mime) && !"image/webp".equals(mime)) {
-                    throw new IllegalArgumentException("Поддерживаются только JPEG, PNG и WebP.");
-                }
-                byte[] image = readBounded(resolver.openInputStream(imageUri));
-                JSONObject payload = new JSONObject();
-                payload.put("mime_type", mime);
-                payload.put("image_base64", android.util.Base64.encodeToString(image, android.util.Base64.NO_WRAP));
-
-                HttpsURLConnection connection = (HttpsURLConnection) new URL(endpoint).openConnection();
-                connection.setRequestMethod("POST");
-                connection.setInstanceFollowRedirects(false);
-                connection.setConnectTimeout(10_000);
-                connection.setReadTimeout(45_000);
-                connection.setDoOutput(true);
-                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-                byte[] requestBody = payload.toString().getBytes(StandardCharsets.UTF_8);
-                try (java.io.OutputStream output = connection.getOutputStream()) {
-                    output.write(requestBody);
-                }
-                int status = connection.getResponseCode();
-                InputStream responseStream = status >= 200 && status < 300
-                        ? connection.getInputStream()
-                        : connection.getErrorStream();
-                String response = readText(responseStream);
-                connection.disconnect();
-                if (status < 200 || status >= 300) {
-                    throw new IllegalStateException("Сервер анализа вернул HTTP " + status + ".");
-                }
-                JSONObject result = new JSONObject(response);
-                JSONObject extractedFields = result.optJSONObject("extracted_fields");
-                if (extractedFields == null) {
-                    throw new IllegalStateException("Ответ Gemini не содержит объекта extracted_fields.");
-                }
-                String summary = result.optString("summary", "Проверьте распознанные значения.");
-                String uncertainties = result.optJSONArray("uncertainties") == null
-                        ? "Не указаны"
-                        : result.optJSONArray("uncertainties").toString();
-                runOnUiThread(() -> {
-                    extractionSummaryView.setText(
-                            "Сводка: " + summary + "\nНеуверенные значения: " + uncertainties
-                    );
-                    extractedFieldsInput.setText(extractedFields.toString());
-                    extractionReviewPanel.setVisibility(View.VISIBLE);
-                    resultView.setText("Проверьте и при необходимости исправьте поля перед сохранением.");
-                });
-            } catch (Exception error) {
-                runOnUiThread(() -> resultView.setText("Не удалось проанализировать изображение: " + error.getMessage()));
-            }
-        });
-    }
-
-    private static byte[] readBounded(InputStream stream) throws Exception {
-        return readBounded(stream, MAX_IMAGE_BYTES);
-    }
-
     private static byte[] readBounded(InputStream stream, int maximumBytes) throws Exception {
         if (stream == null) {
             throw new IllegalArgumentException("Не удалось открыть выбранное изображение.");
@@ -1949,25 +1644,6 @@ public final class MainActivity extends Activity {
                 output.write(buffer, 0, count);
             }
             return output.toByteArray();
-        }
-    }
-
-    private static String readText(InputStream stream) throws Exception {
-        if (stream == null) {
-            return "";
-        }
-        try (InputStream input = stream; ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[4096];
-            int total = 0;
-            int count;
-            while ((count = input.read(buffer)) != -1) {
-                total += count;
-                if (total > MAX_RESPONSE_BYTES) {
-                    throw new IllegalArgumentException("Ответ сервера превышает 1 МБ.");
-                }
-                output.write(buffer, 0, count);
-            }
-            return output.toString(StandardCharsets.UTF_8.name());
         }
     }
 
@@ -2089,17 +1765,13 @@ public final class MainActivity extends Activity {
         EditText field = new EditText(this);
         field.setText(value);
         field.setSingleLine(!label.startsWith("Команды ИИ")
-                && !label.startsWith("Кандидаты")
-                && !label.startsWith("Распознанные поля"));
+                && !label.startsWith("Кандидаты"));
         if (numeric) {
             field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         } else if (label.startsWith("Команды ИИ")
-                || label.startsWith("Кандидаты")
-                || label.startsWith("Распознанные поля")) {
+                || label.startsWith("Кандидаты")) {
             field.setMinLines(2);
             field.setGravity(android.view.Gravity.TOP);
-        } else if (label.startsWith("HTTPS")) {
-            field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         }
         page.addView(field);
         return field;
