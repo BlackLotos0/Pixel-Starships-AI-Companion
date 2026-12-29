@@ -141,6 +141,8 @@ void openShipBuilder() {
                 TextView builderStatus = new TextView(activity);
                 builderStatus.setText("Схема хранится локально отдельно для выбранного профиля.");
                 content.addView(builderStatus);
+                TextView roomLimitStatus = new TextView(activity);
+                content.addView(roomLimitStatus);
                 LinearLayout editActions = new LinearLayout(activity);
                 editActions.setOrientation(LinearLayout.HORIZONTAL);
                 content.addView(editActions);
@@ -230,6 +232,10 @@ void openShipBuilder() {
                 ));
 
                 final JSONObject[] selectedHull = {hullItems.get(0)};
+                Runnable updateRoomLimitStatus = () -> {
+                    int hullLevel = selectedHull[0] == null ? 0 : selectedHull[0].optInt("level", 0);
+                    roomLimitStatus.setText(RoomLimitPolicy.summary(placements[0], hullLevel));
+                };
                 final String[] selectedMask = {""};
                 final int[] gridSize = {10, 8};
                 Runnable saveDraft = () -> {
@@ -314,6 +320,7 @@ void openShipBuilder() {
                         hullNote.setText("Без доступных данных корпуса используется свободная прямоугольная сетка.");
                     }
                     grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
+                    updateRoomLimitStatus.run();
                     saveDraft.run();
                 };
                 hullsSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
@@ -350,6 +357,7 @@ void openShipBuilder() {
                     if (isUsableHullMask(draftMask, gridSize[0], gridSize[1])) selectedMask[0] = draftMask;
                 }
                 updateGrid.run();
+                updateRoomLimitStatus.run();
                 shipName.addTextChangedListener(new android.text.TextWatcher() {
                     @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
                     @Override public void onTextChanged(CharSequence value, int start, int before, int count) { saveDraft.run(); }
@@ -373,6 +381,7 @@ void openShipBuilder() {
                                     }
                                     placements[0] = updated;
                                     grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
+                                    updateRoomLimitStatus.run();
                                     saveDraft.run();
                                 })
                                 .show();
@@ -384,6 +393,13 @@ void openShipBuilder() {
                         return;
                     }
                     JSONObject design = filteredRoomItems.get(selectedRoomIndex);
+                    int activeHullLevel = selectedHull[0] == null ? 0 : selectedHull[0].optInt("level", 0);
+                    String roomLimitError = RoomLimitPolicy.violation(placements[0], activeHullLevel,
+                            design.optString("name", ""));
+                    if (roomLimitError != null) {
+                        builderStatus.setText(roomLimitError);
+                        return;
+                    }
                     int[] dimensions = roomDimensions(design);
                     if (dimensions[0] <= 0 || dimensions[1] <= 0) {
                         builderStatus.setText("Размер этого отсека неизвестен в проверенном каталоге. Размещение заблокировано.");
@@ -417,6 +433,7 @@ void openShipBuilder() {
                         pushUndo.run();
                         placements[0].put(placement);
                         grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
+                        updateRoomLimitStatus.run();
                         saveDraft.run();
                         builderStatus.setText("Добавлен " + placement.optString("name")
                                 + " (" + dimensions[0] + "×" + dimensions[1] + ") в клетку "
