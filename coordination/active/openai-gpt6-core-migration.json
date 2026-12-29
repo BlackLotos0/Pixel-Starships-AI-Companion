@@ -9,7 +9,7 @@
     "app/src/main/java/com/blacklotos0/pixelstarships/BattleHistoryController.java",
     "core/src/test/java/com/blacklotos0/pixelstarships/core/BattleContextContractTest.java",
     "app/src/test/java/com/blacklotos0/pixelstarships/BattleHistoryMigrationTest.java",
-    "app/src/test/"
+    "app/src/test"
   ],
   "exclusive_actions": [],
   "status": "active"
