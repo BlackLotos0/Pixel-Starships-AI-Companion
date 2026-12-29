@@ -1,6 +1,7 @@
 package com.blacklotos0.pixelstarships.ocr;
 
 import com.blacklotos0.pixelstarships.core.CrewDesign;
+import com.blacklotos0.pixelstarships.core.CrewStat;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -109,8 +110,13 @@ public class ScreenshotTextParserTest {
 
     private static CrewDesign crew(String id, String nameEn, String nameRu) {
         return new CrewDesign(id, nameEn, nameRu, "", "", "", "", "", "0", "",
-                "", "", "0", 0, 1, Collections.emptyMap(), Collections.emptyMap(),
-                Collections.emptyList());
+                "", "", "0", 0, 1, zeroStats(), zeroStats(), Collections.emptyList());
+    }
+
+    private static Map<String, Double> zeroStats() {
+        Map<String, Double> stats = new LinkedHashMap<>();
+        for (CrewStat stat : CrewStat.values()) stats.put(stat.getApiKey(), 0.0);
+        return stats;
     }
 
     @Test public void detectsOnlyExplicitBattleResultLabels() throws Exception {
