@@ -50,7 +50,6 @@ public final class MainActivity extends Activity {
     private static final int MAX_ROOM_CATALOG_BYTES = 8 * 1024 * 1024;
     private static final String SHIP_CATALOG_URL = "https://pixyship.com/api/ships";
     private static final String SHIP_CATALOG_CACHE = "ship_catalog.json";
-    private static final String PREFERENCES = "companion";
     private static final String PROFILE_PREFERENCES = "user_ship_profiles";
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
@@ -58,9 +57,7 @@ public final class MainActivity extends Activity {
     private RoomCatalogController roomCatalogController;
     private ShipBuilderController shipBuilderController;
     private SimulatorController simulatorController;
-    private EditText playedCrewInput;
-    private EditText ratingInput;
-    private Spinner outcomeSpinner;
+    private BattleHistoryController historyController;
     private TextView resultView;
 
     @Override
@@ -96,31 +93,27 @@ public final class MainActivity extends Activity {
         page.addView(aiEditor.createView());
         roomCatalogController = new RoomCatalogController(this, executor);
         shipBuilderController = new ShipBuilderController(this, this, roomCatalogController, () -> aiEditor.onProfileChanged());
-        simulatorController = new SimulatorController(this, message -> {
+        historyController = new BattleHistoryController(this, this, () -> aiEditor.currentScriptKey(),
+                () -> simulatorController.getCandidates(), message -> {
+                    if (resultView != null) resultView.setText(message);
+                });
+        simulatorController = new SimulatorController(this, historyController, message -> {
             if (resultView != null) resultView.setText(message);
         });
-        simulatorController.addTo(page);
-        playedCrewInput = addField(page, "Экипаж, использованный в сохранённом бою (Имя + Имя)", "Medic + Gunner");
+        simulatorController.addCandidateField(page);
+        historyController.addCrewField(page);
+        simulatorController.addComparisonFields(page);
 
         Button diagnoseButton = addButton(page, "Проверить правила ИИ");
         diagnoseButton.setOnClickListener(view -> diagnose());
+        simulatorController.addCompareButton(page);
 
         Button roomCatalogButton = addButton(page, "Открыть каталог всех отсеков");
         roomCatalogButton.setOnClickListener(view -> roomCatalogController.openRoomCatalog());
         Button shipBuilderButton = addButton(page, "Мои корабли — макет и сохранения");
         shipBuilderButton.setOnClickListener(view -> shipBuilderController.openShipBuilder());
 
-        addHeading(page, "Обучение на ваших боях");
-        outcomeSpinner = new Spinner(this);
-        outcomeSpinner.setAdapter(new ArrayAdapter<>(
-                this,
-                android.R.layout.simple_spinner_dropdown_item,
-                new String[]{"Победа", "Поражение"}
-        ));
-        page.addView(outcomeSpinner);
-        ratingInput = addField(page, "Оценка рекомендации (1–5)", "3", true);
-        Button saveButton = addButton(page, "Сохранить результат боя");
-        saveButton.setOnClickListener(view -> saveBattle());
+        historyController.addTrainingControls(page);
 
 
         resultView = new TextView(this);
@@ -134,7 +127,7 @@ public final class MainActivity extends Activity {
         hideKeyboard();
         try {
             List<StrategyAnalyzer.Rule> rules = aiEditor.getRules();
-            JSONArray storedHistory = getHistory();
+            JSONArray storedHistory = historyController.getHistory();
             List<StrategyAnalyzer.BattleRecord> history = new ArrayList<>();
             for (int i = 0; i < storedHistory.length(); i++) {
                 JSONObject item = storedHistory.optJSONObject(i);
@@ -238,43 +231,7 @@ public final class MainActivity extends Activity {
                 return result;
     }
 
-                                                                                                        private void saveBattle() {
-        hideKeyboard();
-        int rating;
-        try {
-            rating = Integer.parseInt(ratingInput.getText().toString().trim());
-            if (rating < 1 || rating > 5) {
-                throw new NumberFormatException();
-            }
-        } catch (NumberFormatException error) {
-            resultView.setText("Оценка должна быть целым числом от 1 до 5.");
-            return;
-        }
-        boolean won = outcomeSpinner.getSelectedItemPosition() == 0;
-        try {
-            String playedCrew = playedCrewInput.getText().toString().trim();
-            validatePlayedCrew(playedCrew, simulatorController.getCandidates());
-            JSONArray history = getHistory();
-            JSONObject entry = new JSONObject();
-            entry.put("rules", aiEditor.currentScriptKey());
-            entry.put("crew", playedCrew);
-            entry.put("won", won);
-            entry.put("rating", rating);
-            entry.put("timestamp", System.currentTimeMillis());
-            history.put(entry);
-            getSharedPreferences(PREFERENCES, MODE_PRIVATE)
-                    .edit()
-                    .putString("history", history.toString())
-                    .apply();
-            resultView.setText("Результат сохранён локально. Диагностика сможет учитывать историю для этих правил.");
-        } catch (org.json.JSONException error) {
-            resultView.setText("Не удалось сохранить результат: " + error.getMessage());
-        } catch (IllegalArgumentException error) {
-            resultView.setText(error.getMessage());
-        }
-    }
-
-    private static byte[] readBounded(InputStream stream, int maximumBytes) throws Exception {
+                                                                                                            private static byte[] readBounded(InputStream stream, int maximumBytes) throws Exception {
         if (stream == null) {
             throw new IllegalArgumentException("Не удалось открыть поток данных.");
         }
@@ -294,68 +251,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private JSONArray getHistory() throws org.json.JSONException {
-        String stored = getSharedPreferences(PREFERENCES, MODE_PRIVATE).getString("history", "[]");
-        return new JSONArray(stored);
-    }
-
-    Map<String, com.blacklotos0.pixelstarships.core.CrewFeedback> getFeedbackByCrew()
-            throws org.json.JSONException {
-        Map<String, int[]> totals = new HashMap<>();
-        JSONArray history = getHistory();
-        for (int i = 0; i < history.length(); i++) {
-            JSONObject item = history.optJSONObject(i);
-            if (item == null) {
-                continue;
-            }
-            String playedCrew = item.optString("crew", "");
-            if (playedCrew.isEmpty()) {
-                continue;
-            }
-            String key = playedCrewKey(playedCrew);
-            int[] values = totals.computeIfAbsent(key, ignored -> new int[3]);
-            values[0]++;
-            if (item.optBoolean("won")) {
-                values[1]++;
-            }
-            values[2] += Math.max(1, Math.min(5, item.optInt("rating", 3)));
-        }
-        Map<String, com.blacklotos0.pixelstarships.core.CrewFeedback> feedback = new HashMap<>();
-        for (Map.Entry<String, int[]> entry : totals.entrySet()) {
-            int[] values = entry.getValue();
-            feedback.put(entry.getKey(), new com.blacklotos0.pixelstarships.core.CrewFeedback(
-                    values[0],
-                    values[1],
-                    values[2] / (double) values[0]
-            ));
-        }
-        return feedback;
-    }
-
-    private static void validatePlayedCrew(String playedCrew, List<CrewCandidate> candidates) {
-        String key = playedCrewKey(playedCrew);
-        for (int i = 0; i < candidates.size(); i++) {
-            for (int j = i + 1; j < candidates.size(); j++) {
-                if (key.equals(BattleSimulator.crewKey(
-                        candidates.get(i).getName(),
-                        candidates.get(j).getName()
-                ))) {
-                    return;
-                }
-            }
-        }
-        throw new IllegalArgumentException("Указанный экипаж должен совпадать с одной из пар кандидатов.");
-    }
-
-    private static String playedCrewKey(String playedCrew) {
-        String[] names = playedCrew.split("\\s*\\+\\s*", 2);
-        if (names.length != 2 || names[0].trim().isEmpty() || names[1].trim().isEmpty()) {
-            throw new IllegalArgumentException("Состав боя укажите как Имя + Имя.");
-        }
-        return BattleSimulator.crewKey(names[0], names[1]);
-    }
-
-            private static int readResearch(EditText field) {
+                            private static int readResearch(EditText field) {
         try {
             int value = Integer.parseInt(field.getText().toString().trim());
             if (value < 0 || value > 1000) {

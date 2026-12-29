@@ -18,22 +18,29 @@ import java.util.function.Consumer;
 final class SimulatorController {
     private final MainActivity host;
     private final Consumer<String> resultSink;
+    private final BattleHistoryController historyController;
     private EditText crewInput;
     private EditText attackInput;
     private EditText defenseInput;
     private EditText enemyAttackInput;
     private EditText enemyDefenseInput;
 
-    SimulatorController(MainActivity host, Consumer<String> resultSink) {
-        this.host = host; this.resultSink = resultSink;
+    SimulatorController(MainActivity host, BattleHistoryController historyController, Consumer<String> resultSink) {
+        this.host = host; this.historyController = historyController; this.resultSink = resultSink;
     }
 
-    void addTo(LinearLayout page) {
+    void addCandidateField(LinearLayout page) {
         crewInput = host.addField(page, "Кандидаты экипажа (Имя=оценка 0–100)", "Medic=72\nGunner=80\nEngineer=75");
+    }
+
+    void addComparisonFields(LinearLayout page) {
         attackInput = host.addField(page, "Ваша атака (условная оценка 0–100)", "65", true);
         defenseInput = host.addField(page, "Ваша защита (условная оценка 0–100)", "60", true);
         enemyAttackInput = host.addField(page, "Атака соперника (условная оценка 0–100)", "55", true);
         enemyDefenseInput = host.addField(page, "Защита соперника (условная оценка 0–100)", "50", true);
+    }
+
+    void addCompareButton(LinearLayout page) {
         host.addButton(page, "Сравнить пары экипажа").setOnClickListener(view -> simulate());
     }
 
@@ -49,7 +56,7 @@ private void simulate() {
                     readRating(defenseInput),
                     readRating(enemyAttackInput),
                     readRating(enemyDefenseInput),
-                    host.getFeedbackByCrew()
+                    historyController.getFeedbackByCrew()
             );
             StringBuilder text = new StringBuilder("Оценка модели (500 прогонов на вариант):\n");
             for (int i = 0; i < Math.min(5, results.size()); i++) {
