@@ -415,7 +415,7 @@ JSONObject currentSnapshot() {
                         JSONObject existingRoom = placements[0].optJSONObject(existingIndex);
                         LinearLayout settings = new LinearLayout(activity);
                         settings.setOrientation(LinearLayout.VERTICAL);
-                        settings.setPadding(dp(20), dp(8), dp(20), dp(4));
+                        settings.setPadding(host.dp(20), host.dp(8), host.dp(20), host.dp(4));
                         EditText power = new EditText(activity); power.setSingleLine(true); power.setInputType(InputType.TYPE_CLASS_NUMBER);
                         power.setHint("Power 0–6 (пусто = неизвестно)"); power.setText(existingRoom.has("power") ? String.valueOf(existingRoom.optInt("power")) : ""); settings.addView(power);
                         EditText priority = new EditText(activity); priority.setSingleLine(true); priority.setInputType(InputType.TYPE_CLASS_NUMBER);
@@ -424,6 +424,10 @@ JSONObject currentSnapshot() {
                         hp.setHint("HP отсека (только подтверждённое значение)"); hp.setText(existingRoom.has("hp") ? String.valueOf(existingRoom.optInt("hp")) : ""); settings.addView(hp);
                         EditText damage = new EditText(activity); damage.setSingleLine(true); damage.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
                         damage.setHint("Урон оружия (только подтверждённое значение)"); damage.setText(existingRoom.has("weapon_damage") ? String.valueOf(existingRoom.optDouble("weapon_damage")) : ""); settings.addView(damage);
+                        EditText travel = new EditText(activity); travel.setSingleLine(true); travel.setInputType(InputType.TYPE_CLASS_NUMBER);
+                        travel.setHint("Время полёта снаряда, ticks (пусто = неизвестно)"); travel.setText(existingRoom.has("projectile_travel_ticks") ? String.valueOf(existingRoom.optInt("projectile_travel_ticks")) : ""); settings.addView(travel);
+                        EditText hitChance = new EditText(activity); hitChance.setSingleLine(true); hitChance.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                        hitChance.setHint("Вероятность попадания 0–1 (пусто = неизвестно)"); hitChance.setText(existingRoom.has("hit_chance") ? String.valueOf(existingRoom.optDouble("hit_chance")) : ""); settings.addView(hitChance);
                         Spinner target = new Spinner(activity); List<String> targetLabels = new ArrayList<>(); List<String> targetIds = new ArrayList<>();
                         targetLabels.add("Цель не выбрана"); targetIds.add(""); int targetSelection = 0;
                         for (int ri = 0; ri < placements[0].length(); ri++) {
@@ -447,15 +451,20 @@ JSONObject currentSnapshot() {
                                     try {
                                         String powerValue = power.getText().toString().trim(), priorityValue = priority.getText().toString().trim();
                                         String hpValue = hp.getText().toString().trim(), damageValue = damage.getText().toString().trim();
+                                        String travelValue = travel.getText().toString().trim(), hitValue = hitChance.getText().toString().trim();
                                         if (!powerValue.isEmpty() && (Integer.parseInt(powerValue) < 0 || Integer.parseInt(powerValue) > 6)) throw new IllegalArgumentException("Power должен быть от 0 до 6.");
                                         if (!priorityValue.isEmpty() && (Integer.parseInt(priorityValue) < 1 || Integer.parseInt(priorityValue) > 50)) throw new IllegalArgumentException("Priority должен быть от 1 до 50.");
                                         if (!hpValue.isEmpty() && Integer.parseInt(hpValue) <= 0) throw new IllegalArgumentException("HP должен быть положительным.");
                                         if (!damageValue.isEmpty() && Double.parseDouble(damageValue.replace(',', '.')) < 0) throw new IllegalArgumentException("Урон не может быть отрицательным.");
+                                        if (!travelValue.isEmpty() && Integer.parseInt(travelValue) < 0) throw new IllegalArgumentException("Время полёта не может быть отрицательным.");
+                                        if (!hitValue.isEmpty() && (Double.parseDouble(hitValue.replace(',', '.')) < 0 || Double.parseDouble(hitValue.replace(',', '.')) > 1)) throw new IllegalArgumentException("Вероятность попадания должна быть от 0 до 1.");
                                         pushUndo.run();
                                         if (powerValue.isEmpty()) existingRoom.remove("power"); else existingRoom.put("power", Integer.parseInt(powerValue));
                                         if (priorityValue.isEmpty()) existingRoom.remove("priority"); else existingRoom.put("priority", Integer.parseInt(priorityValue));
                                         if (hpValue.isEmpty()) existingRoom.remove("hp"); else existingRoom.put("hp", Integer.parseInt(hpValue));
                                         if (damageValue.isEmpty()) existingRoom.remove("weapon_damage"); else existingRoom.put("weapon_damage", Double.parseDouble(damageValue.replace(',', '.')));
+                                        if (travelValue.isEmpty()) existingRoom.remove("projectile_travel_ticks"); else existingRoom.put("projectile_travel_ticks", Integer.parseInt(travelValue));
+                                        if (hitValue.isEmpty()) existingRoom.remove("hit_chance"); else existingRoom.put("hit_chance", Double.parseDouble(hitValue.replace(',', '.')));
                                         String targetId = targetIds.get(target.getSelectedItemPosition());
                                         if (targetId.isEmpty()) existingRoom.remove("target_room_id"); else existingRoom.put("target_room_id", targetId);
                                         saveDraft.run(); builderStatus.setText("Боевые параметры сохранены. Пустые значения остаются неизвестными для симулятора.");

@@ -42,6 +42,7 @@ final class SimulatorController {
     private final Supplier<List<JSONObject>> shipSnapshotsSupplier;
     private Spinner opponentShipSpinner;
     private EditText battleDurationInput;
+    private Spinner specialPowerStateInput, ownShieldStateInput, ownCloakStateInput, enemyShieldStateInput, enemyCloakStateInput;
     private final List<JSONObject> opponentShips = new ArrayList<>();
     private EditText crewInput;
     private EditText newCrewMemberInput;
@@ -57,7 +58,8 @@ final class SimulatorController {
                         BattleHistoryController historyController, Consumer<String> resultSink,
                         Supplier<String> rulesKeySupplier, Supplier<JSONObject> shipSnapshotSupplier,
                         Supplier<JSONArray> aiScriptSupplier,
-                        Supplier<com.blacklotos0.pixelstarships.core.CrewLearningModel> learningModelSupplier) {
+                        Supplier<com.blacklotos0.pixelstarships.core.CrewLearningModel> learningModelSupplier,
+                        Supplier<List<JSONObject>> shipSnapshotsSupplier) {
         this.host = host; this.preferences = preferences;
         this.historyController = historyController; this.resultSink = resultSink;
         this.rulesKeySupplier = rulesKeySupplier;
@@ -75,9 +77,26 @@ final class SimulatorController {
         opponentShipSpinner = new Spinner(host);
         page.addView(opponentShipSpinner);
         battleDurationInput = host.addField(page, "Длительность боя (секунд)", "180", true);
+        host.addHeading(page, "Состояние боя для условий AI (пустое/неизвестное не угадывается)");
+        specialPowerStateInput = addBattleStateSpinner(page, "Special Power", new String[]{"Неизвестно", "Доступна", "Недоступна"});
+        ownShieldStateInput = addBattleStateSpinner(page, "Ваш корабль: активный щит", new String[]{"Неизвестно", "Активен", "Не активен"});
+        ownCloakStateInput = addBattleStateSpinner(page, "Ваш корабль: cloak", new String[]{"Неизвестно", "Активен", "Не активен"});
+        enemyShieldStateInput = addBattleStateSpinner(page, "Противник: активный щит", new String[]{"Неизвестно", "Активен", "Не активен"});
+        enemyCloakStateInput = addBattleStateSpinner(page, "Противник: cloak", new String[]{"Неизвестно", "Активен", "Не активен"});
         Button run = host.addButton(page, "Запустить симуляцию двух кораблей");
         refreshOpponentShips();
         run.setOnClickListener(view -> runShipBattle());
+    }
+
+    private Spinner addBattleStateSpinner(LinearLayout page,String label,String[] options) {
+        TextView caption=new TextView(host); caption.setText(label); page.addView(caption);
+        Spinner spinner=new Spinner(host);
+        spinner.setAdapter(new ArrayAdapter<>(host,android.R.layout.simple_spinner_dropdown_item,options));
+        page.addView(spinner); return spinner;
+    }
+    private static Boolean battleTriState(Spinner spinner) {
+        if(spinner==null || spinner.getSelectedItemPosition()==0)return null;
+        return spinner.getSelectedItemPosition()==1;
     }
 
     private void refreshOpponentShips() {
@@ -108,11 +127,18 @@ final class SimulatorController {
         if (seconds < 1 || seconds > 1800) { resultSink.accept("Длительность боя: от 1 до 1800 секунд."); return; }
         try {
             BattleSnapshotMapper mapper = new BattleSnapshotMapper(host);
-            BattleSnapshotMapper.Result first = mapper.map(own, "ship-A");
+            JSONArray activeAi = aiScriptSupplier == null ? new JSONArray() : aiScriptSupplier.get();
+            com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags ownFlags =
+                    new com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags(
+                            battleTriState(specialPowerStateInput), battleTriState(ownShieldStateInput),
+                            battleTriState(ownCloakStateInput), battleTriState(enemyShieldStateInput),
+                            battleTriState(enemyCloakStateInput));
+            BattleSnapshotMapper.Result first = mapper.map(own, "ship-A", activeAi, ownFlags);
             BattleSnapshotMapper.Result second = mapper.map(opponentShips.get(selected), "ship-B");
             com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result battle =
                     new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship, second.ship, seconds * 40, 50);
             StringBuilder report = new StringBuilder("БОЙ ДВУХ КОРАБЛЕЙ\n")
+                    .append("AI строк первого корабля: ").append(activeAi == null ? 0 : activeAi.length()).append("; AI второго корабля не подключён.\n")
                     .append(first.ship.name).append(" против ").append(second.ship.name).append("\n")
                     .append("Тиков: ").append(battle.ticksRun).append(" (40 тиков/с).\n")
                     .append("Победитель: ").append(battle.winnerShipId == null ? "не определён (нет Hull HP/условия победы)" : battle.winnerShipId).append("\n")

@@ -37,6 +37,7 @@ public final class CoreSelfTest {
         rejectsInvalidRatings();
         runsDeterministicTwoShipBattleTicks();
         refusesDamageWithoutExactCombatStats();
+        executesVerifiedAiRowsInsideBattleTicks();
         System.out.println("Core self-tests passed.");
     }
 
@@ -498,7 +499,7 @@ public final class CoreSelfTest {
     private static void runsDeterministicTwoShipBattleTicks() {
         BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(
                 new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1, -1, 1, 10, null, "", null),
-                new BattleShipModel.Room("gun", "Bolter", "Weapon", 5, 1, 0, 1, 1, 1, 1, null, null, "target", new BattleShipModel.Weapon(2, 0, 2.0, "kinetic"))));
+                new BattleShipModel.Room("gun", "Bolter", "Weapon", 5, 1, 0, 1, 1, 1, 1, null, null, "target", new BattleShipModel.Weapon(2, 0, 2.0, 0, 1.0, "kinetic"))));
         BattleShipModel defender = new BattleShipModel("B", "Defender", Arrays.asList(
                 new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1, -1, 1, 10, 10, "", null)));
         ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 3, 50);
@@ -520,6 +521,24 @@ public final class CoreSelfTest {
                 "missing damage/HP must be reported as unsupported, never guessed");
         require(result.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED),
                 "unknown weapon damage or target HP must not produce calculated damage");
+    }
+
+    private static void executesVerifiedAiRowsInsideBattleTicks() {
+        BattleShipModel.Room reactor = new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1,
+                -1, 1, 10, null, -1, "", null, Collections.<BattleShipModel.AiRow>emptyList());
+        BattleShipModel.Room weapon = new BattleShipModel.Room("weapon", "Bolter", "Weapon", 5, 1, 0, 1, 1,
+                1, 1, null, null, 3, "target", new BattleShipModel.Weapon(20, 0, null, "unknown"), Arrays.asList(
+                new BattleShipModel.AiRow(0, 5, "C001", "A038"),
+                new BattleShipModel.AiRow(1, 5, "C001", "A036")));
+        BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(reactor, weapon));
+        BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(
+                new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1,
+                        -1, 1, 10, null, -1, "", null, Collections.<BattleShipModel.AiRow>emptyList())));
+        ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 2, 50);
+        long aiActions = result.events.stream().filter(e -> e.type == ShipBattleEngine.EventType.AI_ROW_EXECUTED).count();
+        require(aiActions == 2, "each room must execute one AI row per tick in cyclic order");
+        require(result.events.get(0).message.contains("Power 1 → 2"), "first AI row must set exact requested power");
+        require(result.events.stream().anyMatch(e -> e.message.contains("Power 2 → 0")), "second AI row must power down the room");
     }
 
 }

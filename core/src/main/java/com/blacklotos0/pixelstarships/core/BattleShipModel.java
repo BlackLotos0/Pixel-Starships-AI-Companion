@@ -8,11 +8,13 @@ import java.util.List;
 public final class BattleShipModel {
     public final String id, name;
     public final List<Room> rooms;
+    public final BattleFlags flags;
 
-    public BattleShipModel(String id, String name, List<Room> rooms) {
+    public BattleShipModel(String id, String name, List<Room> rooms) { this(id,name,rooms,BattleFlags.unknown()); }
+    public BattleShipModel(String id, String name, List<Room> rooms,BattleFlags flags) {
         if (id == null || id.trim().isEmpty()) throw new IllegalArgumentException("Ship id is required");
         if (name == null || name.trim().isEmpty()) throw new IllegalArgumentException("Ship name is required");
-        this.id=id.trim(); this.name=name.trim();
+        this.id=id.trim(); this.name=name.trim(); this.flags=flags==null?BattleFlags.unknown():flags;
         this.rooms=Collections.unmodifiableList(new ArrayList<>(rooms == null ? Collections.<Room>emptyList() : rooms));
         java.util.HashSet<String> ids=new java.util.HashSet<>();
         for (Room room:this.rooms) {
@@ -21,14 +23,31 @@ public final class BattleShipModel {
         }
     }
 
+    public static final class BattleFlags {
+        public final Boolean specialPowerAvailable, ownShieldActive, ownCloakActive, enemyShieldActive, enemyCloakActive;
+        public BattleFlags(Boolean specialPowerAvailable,Boolean ownShieldActive,Boolean ownCloakActive,
+                           Boolean enemyShieldActive,Boolean enemyCloakActive) {
+            this.specialPowerAvailable=specialPowerAvailable; this.ownShieldActive=ownShieldActive;
+            this.ownCloakActive=ownCloakActive; this.enemyShieldActive=enemyShieldActive; this.enemyCloakActive=enemyCloakActive;
+        }
+        public static BattleFlags unknown() { return new BattleFlags(null,null,null,null,null); }
+    }
+
     public static final class Room {
         public final String id, name, type, targetRoomId;
         public final int level, x, y, width, height, requestedPower, priority;
         public final Integer generatorOutput, hitPoints;
+        public final int maxPower;
         public final Weapon weapon;
+        public final List<AiRow> aiRows;
         public Room(String id,String name,String type,int level,int x,int y,int width,int height,
                     int requestedPower,int priority,Integer generatorOutput,Integer hitPoints,
                     String targetRoomId,Weapon weapon) {
+            this(id,name,type,level,x,y,width,height,requestedPower,priority,generatorOutput,hitPoints,-1,targetRoomId,weapon,Collections.<AiRow>emptyList());
+        }
+        public Room(String id,String name,String type,int level,int x,int y,int width,int height,
+                    int requestedPower,int priority,Integer generatorOutput,Integer hitPoints,int maxPower,
+                    String targetRoomId,Weapon weapon,List<AiRow> aiRows) {
             if (id==null || id.trim().isEmpty()) throw new IllegalArgumentException("Room id is required");
             if (name==null || name.trim().isEmpty()) throw new IllegalArgumentException("Room name is required");
             if (level<0 || x<0 || y<0 || width<0 || height<0 || requestedPower < -1) throw new IllegalArgumentException("Invalid room geometry or power");
@@ -36,20 +55,38 @@ public final class BattleShipModel {
             if (hitPoints!=null && hitPoints<=0) throw new IllegalArgumentException("Room HP must be positive");
             this.id=id.trim(); this.name=name.trim(); this.type=type==null?"":type.trim(); this.level=level;
             this.x=x; this.y=y; this.width=width; this.height=height; this.requestedPower=requestedPower;
-            this.priority=priority; this.generatorOutput=generatorOutput; this.hitPoints=hitPoints;
+            if (maxPower < -1) throw new IllegalArgumentException("Invalid maximum power");
+            this.priority=priority; this.generatorOutput=generatorOutput; this.hitPoints=hitPoints; this.maxPower=maxPower;
             this.targetRoomId=targetRoomId==null?"":targetRoomId.trim(); this.weapon=weapon;
+            this.aiRows=Collections.unmodifiableList(new ArrayList<>(aiRows==null?Collections.<AiRow>emptyList():aiRows));
+        }
+    }
+
+    public static final class AiRow {
+        public final int order, roomLevel;
+        public final String conditionCode, actionCode;
+        public AiRow(int order,int roomLevel,String conditionCode,String actionCode) {
+            if(order<0 || roomLevel<0) throw new IllegalArgumentException("Invalid AI row order or room level");
+            this.order=order; this.roomLevel=roomLevel; this.conditionCode=conditionCode==null?"":conditionCode.trim();
+            this.actionCode=actionCode==null?"":actionCode.trim();
         }
     }
 
     public static final class Weapon {
         public final int reloadTicks, cooldownTicks;
-        public final Double damage;
+        public final Double damage, hitChance;
+        public final Integer travelTicks;
         public final String damageType;
         public Weapon(int reloadTicks,int cooldownTicks,Double damage,String damageType) {
+            this(reloadTicks,cooldownTicks,damage,null,null,damageType);
+        }
+        public Weapon(int reloadTicks,int cooldownTicks,Double damage,Integer travelTicks,Double hitChance,String damageType) {
             if (reloadTicks<=0 || cooldownTicks<0) throw new IllegalArgumentException("Invalid weapon timers");
             if (damage!=null && damage<0) throw new IllegalArgumentException("Damage cannot be negative");
+            if (travelTicks!=null && travelTicks<0) throw new IllegalArgumentException("Projectile travel ticks cannot be negative");
+            if (hitChance!=null && (hitChance<0 || hitChance>1)) throw new IllegalArgumentException("Hit chance must be between 0 and 1");
             this.reloadTicks=reloadTicks; this.cooldownTicks=cooldownTicks; this.damage=damage;
-            this.damageType=damageType==null?"":damageType.trim();
+            this.travelTicks=travelTicks; this.hitChance=hitChance; this.damageType=damageType==null?"":damageType.trim();
         }
     }
 }

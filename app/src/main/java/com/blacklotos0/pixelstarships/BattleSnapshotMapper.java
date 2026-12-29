@@ -29,7 +29,9 @@ final class BattleSnapshotMapper {
     BattleSnapshotMapper(Context context) {
         loadEnergy(context); loadTimers(context);
     }
-    Result map(JSONObject snapshot,String shipId) {
+    Result map(JSONObject snapshot,String shipId) { return map(snapshot,shipId,null); }
+    Result map(JSONObject snapshot,String shipId,JSONArray aiScript) { return map(snapshot,shipId,aiScript,BattleShipModel.BattleFlags.unknown()); }
+    Result map(JSONObject snapshot,String shipId,JSONArray aiScript,BattleShipModel.BattleFlags flags) {
         List<BattleShipModel.Room> rooms=new ArrayList<>(); List<String> limitations=new ArrayList<>();
         if (snapshot==null) return new Result(null,java.util.Collections.singletonList("Ship snapshot отсутствует."));
         JSONArray placements=snapshot.optJSONArray("rooms");
@@ -42,6 +44,7 @@ final class BattleSnapshotMapper {
             String id=item.optString("id",name)+"@"+x+","+y;
             Energy known=energy.get(key(name,level));
             Integer generator=known!=null && "generator".equalsIgnoreCase(known.role)?known.power:null;
+            int maxPower=known!=null && "consumer".equalsIgnoreCase(known.role)?known.power:-1;
             int requested=item.has("power")?item.optInt("power",-1):-1;
             int priority=item.has("priority")?item.optInt("priority",0):0;
             Integer hp=item.has("hp") && item.optInt("hp",0)>0?item.optInt("hp"):null;
@@ -51,18 +54,30 @@ final class BattleSnapshotMapper {
             Double damage=item.has("weapon_damage")?item.optDouble("weapon_damage",-1): -1;
             BattleShipModel.Weapon weapon=null;
             if (timer!=null && timer.reloadTicks>0) {
-                weapon=new BattleShipModel.Weapon(timer.reloadTicks,timer.cooldownTicks,damage>=0?damage:null,item.optString("damage_type",""));
+                Integer travel=item.has("projectile_travel_ticks")?item.optInt("projectile_travel_ticks",-1):null;
+                Double hitChance=item.has("hit_chance")?item.optDouble("hit_chance",-1):null;
+                if(travel!=null && travel<0)travel=null; if(hitChance!=null && (hitChance<0 || hitChance>1))hitChance=null;
+                weapon=new BattleShipModel.Weapon(timer.reloadTicks,timer.cooldownTicks,damage>=0?damage:null,travel,hitChance,item.optString("damage_type",""));
             } else if (isWeaponName(name)) limitations.add(name+": подтверждённый reload timer отсутствует; оружейный цикл пропущен.");
             if (weapon!=null && damage<0) limitations.add(name+": урон не задан; выстрелы не уменьшают HP.");
+            if (weapon!=null && (weapon.travelTicks==null || weapon.hitChance==null)) limitations.add(name+": projectile travel ticks / hit chance не заданы; попадание не рассчитывается.");
             if (hp==null) limitations.add(name+": HP не задано; уничтожение этого отсека не рассчитывается.");
+            List<BattleShipModel.AiRow> roomAi=new ArrayList<>();
+            if (aiScript!=null) for (int ai=0;ai<aiScript.length();ai++) {
+                JSONObject row=aiScript.optJSONObject(ai); if(row==null)continue;
+                String aiRoom=row.optString("room_name","").trim(); int aiLevel=row.optInt("room_level",0);
+                if (!aiRoom.equalsIgnoreCase(name) || (aiLevel>0 && level>0 && aiLevel!=level)) continue;
+                try { roomAi.add(new BattleShipModel.AiRow(ai,aiLevel,row.optString("condition_code",""),row.optString("action_code",""))); }
+                catch(IllegalArgumentException invalid) { limitations.add(name+": некорректная AI row #"+(ai+1)); }
+            }
             try {
                 rooms.add(new BattleShipModel.Room(id,name,item.optString("type",""),level,x,y,
-                        item.optInt("width",0),item.optInt("height",0),requested,priority,generator,hp,
-                        item.optString("target_room_id",""),weapon));
+                        item.optInt("width",0),item.optInt("height",0),requested,priority,generator,hp,maxPower,
+                        item.optString("target_room_id",""),weapon,roomAi));
             } catch (IllegalArgumentException error) { limitations.add(name+": "+error.getMessage()); }
         }
         if (rooms.isEmpty()) limitations.add("В макете нет пригодных для симуляции отсеков.");
-        return new Result(new BattleShipModel(shipId,snapshot.optString("name","Ship"),rooms),limitations);
+        return new Result(new BattleShipModel(shipId,snapshot.optString("name","Ship"),rooms,flags),limitations);
     }
     private void loadEnergy(Context context) {
         try {
