@@ -55,6 +55,12 @@ public final class BattleShipModel {
         }
         public Room(String id,String name,String type,int level,int x,int y,int width,int height,
                     int requestedPower,int priority,Integer generatorOutput,Integer hitPoints,int maxPower,
+                    String targetRoomId,Weapon weapon) {
+            this(id,name,type,level,x,y,width,height,requestedPower,priority,generatorOutput,hitPoints,maxPower,
+                    targetRoomId,weapon,Collections.<AiRow>emptyList());
+        }
+        public Room(String id,String name,String type,int level,int x,int y,int width,int height,
+                    int requestedPower,int priority,Integer generatorOutput,Integer hitPoints,int maxPower,
                     String targetRoomId,Weapon weapon,List<AiRow> aiRows) {
             if (id==null || id.trim().isEmpty()) throw new IllegalArgumentException("Room id is required");
             if (name==null || name.trim().isEmpty()) throw new IllegalArgumentException("Room name is required");
