@@ -250,40 +250,19 @@ JSONArray getHistory() throws org.json.JSONException {
 
 Map<String, com.blacklotos0.pixelstarships.core.CrewFeedback> getFeedbackByCrew()
             throws org.json.JSONException {
-        Map<String, int[]> totals = new HashMap<>();
+        List<com.blacklotos0.pixelstarships.core.CrewFeedbackAggregator.BattleRecord> records = new ArrayList<>();
         JSONArray history = getHistory();
-        String currentRules = rulesKeySupplier.get();
-        String currentProfile = preferences.getString("user_ship_profiles", "active_profile", "Мой профиль");
         for (int i = 0; i < history.length(); i++) {
             JSONObject item = history.optJSONObject(i);
-            if (item == null) {
-                continue;
-            }
-            if (!currentRules.equals(item.optString("rules", ""))) continue;
-            String savedProfile = item.optString("profile", "");
-            if (!BattleHistoryProfileMatcher.belongsToProfile(savedProfile, currentProfile)) continue;
-            String playedCrew = item.optString("crew", "");
-            if (playedCrew.isEmpty()) {
-                continue;
-            }
-            String key = playedCrewKey(playedCrew);
-            int[] values = totals.computeIfAbsent(key, ignored -> new int[3]);
-            values[0]++;
-            if (item.optBoolean("won")) {
-                values[1]++;
-            }
-            values[2] += Math.max(1, Math.min(5, item.optInt("rating", 3)));
+            if (item == null) continue;
+            records.add(new com.blacklotos0.pixelstarships.core.CrewFeedbackAggregator.BattleRecord(
+                    item.optString("rules", ""), item.optString("profile", ""),
+                    item.optString("crew", ""), item.optBoolean("won"), item.optInt("rating", 3)));
         }
-        Map<String, com.blacklotos0.pixelstarships.core.CrewFeedback> feedback = new HashMap<>();
-        for (Map.Entry<String, int[]> entry : totals.entrySet()) {
-            int[] values = entry.getValue();
-            feedback.put(entry.getKey(), new com.blacklotos0.pixelstarships.core.CrewFeedback(
-                    values[0],
-                    values[1],
-                    values[2] / (double) values[0]
-            ));
-        }
-        return feedback;
+        String currentRules = rulesKeySupplier.get();
+        String currentProfile = preferences.getString("user_ship_profiles", "active_profile", "Мой профиль");
+        return com.blacklotos0.pixelstarships.core.CrewFeedbackAggregator.aggregate(
+                records, currentRules, currentProfile);
     }
 
 private static void validatePlayedCrew(String playedCrew, List<CrewCandidate> candidates) {
