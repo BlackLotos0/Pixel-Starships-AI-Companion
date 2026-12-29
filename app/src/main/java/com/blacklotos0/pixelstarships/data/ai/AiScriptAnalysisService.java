@@ -155,10 +155,10 @@ public final class AiScriptAnalysisService {
         public JSONObject toJson() throws JSONException {
             JSONObject root = new JSONObject();
             root.put("schema_version", 1);
-            JSONObject catalog = new JSONObject();
-            catalog.put("condition_count", conditionCount);
-            catalog.put("action_count", actionCount);
-            root.put("catalog", catalog);
+            JSONObject catalogJson = new JSONObject();
+            catalogJson.put("condition_count", conditionCount);
+            catalogJson.put("action_count", actionCount);
+            root.put("catalog", catalogJson);
 
             JSONArray ruleRows = new JSONArray();
             for (int i = 0; i < rules.size(); i++) {
@@ -171,8 +171,8 @@ public final class AiScriptAnalysisService {
                     row.put("action_code", rule.getActionCode());
                     row.put("condition_name_saved", rule.getConditionName());
                     row.put("action_name_saved", rule.getActionName());
-                    appendCatalogueProvenance(row, "condition", catalog.condition(rule.getConditionCode()));
-                    appendCatalogueProvenance(row, "action", catalog.action(rule.getActionCode()));
+                    appendCatalogueProvenance(row, "condition", this.catalog.condition(rule.getConditionCode()));
+                    appendCatalogueProvenance(row, "action", this.catalog.action(rule.getActionCode()));
                 }
                 ruleRows.put(row);
             }
