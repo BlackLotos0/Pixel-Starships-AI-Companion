@@ -33,6 +33,10 @@ final class BattleSnapshotMapper {
     Result map(JSONObject snapshot,String shipId,JSONArray aiScript) { return map(snapshot,shipId,aiScript,BattleShipModel.BattleFlags.unknown()); }
     Result map(JSONObject snapshot,String shipId,JSONArray aiScript,BattleShipModel.BattleFlags flags) { return map(snapshot,shipId,aiScript,flags,null); }
     Result map(JSONObject snapshot,String shipId,JSONArray aiScript,BattleShipModel.BattleFlags flags,Double hullHp) {
+        return map(snapshot,shipId,aiScript,flags,hullHp,null);
+    }
+    Result map(JSONObject snapshot,String shipId,JSONArray aiScript,BattleShipModel.BattleFlags flags,Double hullHp,
+                BattleShipModel.ShieldState shield) {
         List<BattleShipModel.Room> rooms=new ArrayList<>(); List<String> limitations=new ArrayList<>();
         if (snapshot==null) return new Result(null,java.util.Collections.singletonList("Ship snapshot отсутствует."));
         JSONArray placements=snapshot.optJSONArray("rooms");
@@ -59,6 +63,8 @@ final class BattleSnapshotMapper {
             Timer timer=timers.get(name.toLowerCase(Locale.ROOT));
             Double damage=item.has("weapon_damage")?item.optDouble("weapon_damage",-1): -1;
             Double hullDamage=item.has("hull_damage")?item.optDouble("hull_damage",-1): -1;
+            Double shieldDamage=item.has("shield_damage")?item.optDouble("shield_damage",-1): -1;
+            boolean bypassShield=item.optBoolean("bypass_shield",false);
             BattleShipModel.Weapon weapon=null;
             int reloadTicks=item.has("reload_ticks")?item.optInt("reload_ticks",-1):(timer==null?-1:timer.reloadTicks);
             int cooldownTicks=item.has("cooldown_ticks")?item.optInt("cooldown_ticks",-1):(timer==null?0:timer.cooldownTicks);
@@ -71,7 +77,8 @@ final class BattleSnapshotMapper {
                 Double hitChance=item.has("hit_chance")?item.optDouble("hit_chance",-1):null;
                 if(travel!=null && travel<0)travel=null; if(hitChance!=null && (hitChance<0 || hitChance>1))hitChance=null;
                 weapon=new BattleShipModel.Weapon(reloadTicks,cooldownTicks,damage>=0?damage:null,travel,hitChance,
-                        item.optString("damage_type",""),initialReload,hullDamage>=0?hullDamage:null);
+                        item.optString("damage_type",""),initialReload,hullDamage>=0?hullDamage:null,
+                        shieldDamage>=0?shieldDamage:null,bypassShield);
             } else if (isWeaponName(name)) limitations.add(name+": exact reload timer отсутствует; оружейный цикл пропущен.");
             if (weapon!=null && damage<0 && hullDamage<0) limitations.add(name+": system/hull damage не задан.");
             if (weapon!=null && (weapon.travelTicks==null || weapon.hitChance==null)) limitations.add(name+": projectile travel ticks / hit chance не заданы; попадание не рассчитывается.");
@@ -95,7 +102,7 @@ final class BattleSnapshotMapper {
             } catch (IllegalArgumentException error) { limitations.add(name+": "+error.getMessage()); }
         }
         if (rooms.isEmpty()) limitations.add("В макете нет пригодных для симуляции отсеков.");
-        return new Result(new BattleShipModel(shipId,snapshot.optString("name","Ship"),rooms,flags,hullHp),limitations);
+        return new Result(new BattleShipModel(shipId,snapshot.optString("name","Ship"),rooms,flags,hullHp,shield),limitations);
     }
     private static boolean isArmorPlacement(String name) {
         String n=name.toLowerCase(Locale.ROOT);

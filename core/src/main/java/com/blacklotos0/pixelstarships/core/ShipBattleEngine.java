@@ -13,7 +13,7 @@ import java.util.Random;
 /** Deterministic two-ship tick engine. It never invents missing weapon, HP or energy values. */
 public final class ShipBattleEngine {
     public static final int TICKS_PER_SECOND=40;
-    public enum EventType { AI_ROW_EXECUTED, AI_ROW_SKIPPED, AI_ROW_UNKNOWN, AI_ROW_UNSUPPORTED, ENERGY_ALLOCATED, ENERGY_UNCERTAIN, POWER_STARVED, WEAPON_READY, WEAPON_FIRED, PROJECTILE_HIT, PROJECTILE_MISSED, DAMAGE_APPLIED, ROOM_DESTROYED, UNSUPPORTED_MECHANIC, BATTLE_FINISHED }
+    public enum EventType { AI_ROW_EXECUTED, AI_ROW_SKIPPED, AI_ROW_UNKNOWN, AI_ROW_UNSUPPORTED, ENERGY_ALLOCATED, ENERGY_UNCERTAIN, POWER_STARVED, WEAPON_READY, WEAPON_FIRED, PROJECTILE_HIT, PROJECTILE_MISSED, SHIELD_DAMAGE, DAMAGE_APPLIED, ROOM_DESTROYED, UNSUPPORTED_MECHANIC, BATTLE_FINISHED }
     public static final class Event {
         public final int tick; public final String shipId,roomId,targetRoomId,message; public final EventType type;
         Event(int tick,String shipId,String roomId,String targetRoomId,EventType type,String message) {
@@ -30,9 +30,12 @@ public final class ShipBattleEngine {
         }
     }
     private static final class PendingProjectile {
-        final String attackerShipId,sourceRoomId,targetRoomId; final int impactTick; final Double damage,hullDamage; final double hitChance;
-        PendingProjectile(String a,String s,String t,int impact,Double damage,Double hullDamage,double chance) {
-            attackerShipId=a;sourceRoomId=s;targetRoomId=t;impactTick=impact;this.damage=damage;this.hullDamage=hullDamage;hitChance=chance;
+        final String attackerShipId,sourceRoomId,targetRoomId; final int impactTick; final Double damage,hullDamage,shieldDamage;
+        final double hitChance; final boolean bypassShield;
+        PendingProjectile(String a,String s,String t,int impact,Double damage,Double hullDamage,Double shieldDamage,
+                          boolean bypassShield,double chance) {
+            attackerShipId=a;sourceRoomId=s;targetRoomId=t;impactTick=impact;this.damage=damage;this.hullDamage=hullDamage;
+            this.shieldDamage=shieldDamage;this.bypassShield=bypassShield;hitChance=chance;
         }
     }
     private static final class RuntimeRoom {
@@ -44,9 +47,10 @@ public final class ShipBattleEngine {
     }
     private static final class RuntimeShip {
         final BattleShipModel source; final Map<String,RuntimeRoom> rooms=new LinkedHashMap<>();
-        Boolean specialPowerAvailable; boolean energyStateKnown=true; double hullHp;
+        Boolean specialPowerAvailable; boolean energyStateKnown=true; double hullHp,shieldHp;
         RuntimeShip(BattleShipModel ship) { source=ship; specialPowerAvailable=ship.flags.specialPowerAvailable;
             hullHp=ship.hullHp==null?-1.0:ship.hullHp.doubleValue();
+            shieldHp=ship.shield==null || ship.shield.currentHp==null?-1.0:ship.shield.currentHp.doubleValue();
             for (BattleShipModel.Room room:ship.rooms) rooms.put(room.id,new RuntimeRoom(room)); }
     }
 
@@ -92,7 +96,8 @@ public final class ShipBattleEngine {
                     limitations.add(ship.source.name+" / "+room.source.name+": armor per block unknown for this level.");
             }
             if (room.requestedPower<0 && room.source.generatorOutput==null) limitations.add(ship.source.name+" / "+room.source.name+": роль/мощность неизвестна.");
-            if (room.source.weapon!=null && room.source.weapon.damage==null && room.source.weapon.hullDamage==null)
+            if (room.source.weapon!=null && room.source.weapon.damage==null && room.source.weapon.hullDamage==null
+                    && room.source.weapon.shieldDamage==null)
                 limitations.add(ship.source.name+" / "+room.source.name+": system/hull damage неизвестен; попадание не наносит расчётный урон.");
         }
     }
@@ -116,6 +121,22 @@ public final class ShipBattleEngine {
             } else {
                 events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
                         EventType.PROJECTILE_HIT,"Projectile reached the ship."));
+                Boolean shieldActive = defender.shieldHp>=0 ? defender.shieldHp>0
+                        : (defender.source.flags.ownShieldActive!=null ? defender.source.flags.ownShieldActive
+                        : (defender.source.flags.ownShieldPercent!=null ? defender.source.flags.ownShieldPercent>0 : null));
+                if(!projectile.bypassShield && shieldActive==null) {
+                    events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
+                            EventType.UNSUPPORTED_MECHANIC,"Shield state unknown; projectile damage channels unresolved."));
+                } else if(!projectile.bypassShield && Boolean.TRUE.equals(shieldActive)) {
+                    if(defender.shieldHp<0 || projectile.shieldDamage==null) {
+                        events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
+                                EventType.UNSUPPORTED_MECHANIC,"Active shield requires exact current shield HP and projectile shield damage."));
+                    } else {
+                        defender.shieldHp=Math.max(0.0,defender.shieldHp-projectile.shieldDamage);
+                        events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
+                                EventType.SHIELD_DAMAGE,"Shield damage "+projectile.shieldDamage+"; shield HP "+defender.shieldHp+"."));
+                    }
+                } else {
                 if(projectile.damage!=null && target!=null && !target.destroyed && target.hp>=0) {
                     Double appliedDamage=projectile.damage;
                     if(target.source.adjacentArmorBlocks==null) {
@@ -150,6 +171,7 @@ public final class ShipBattleEngine {
                     defender.hullHp=Math.max(0.0,defender.hullHp-projectile.hullDamage);
                     events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
                             EventType.DAMAGE_APPLIED,"Direct hull damage "+projectile.hullDamage+"; hull HP "+defender.hullHp+"."));
+                }
                 }
             }
             iterator.remove();
@@ -476,14 +498,15 @@ public final class ShipBattleEngine {
             events.add(new Event(tick,attacker.source.id,room.source.id,targetId,EventType.WEAPON_FIRED,"Орудие произвело выстрел."));
             boolean roomDamageKnown=room.source.weapon.damage!=null && target.hp>=0;
             boolean hullDamageKnown=room.source.weapon.hullDamage!=null && defender.hullHp>=0;
-            if ((!roomDamageKnown && !hullDamageKnown) || room.source.weapon.travelTicks==null
+            if ((!roomDamageKnown && !hullDamageKnown && room.source.weapon.shieldDamage==null) || room.source.weapon.travelTicks==null
                     || room.source.weapon.hitChance==null) {
                 unknown[0]=true; events.add(new Event(tick,attacker.source.id,room.source.id,targetId,EventType.UNSUPPORTED_MECHANIC,
                         "Урон не применён: нужны точные damage, projectile travel ticks, hit chance и HP цели."));
             } else {
                 projectiles.add(new PendingProjectile(attacker.source.id,room.source.id,targetId,
                         tick+room.source.weapon.travelTicks,roomDamageKnown?room.source.weapon.damage:null,
-                        hullDamageKnown?room.source.weapon.hullDamage:null,room.source.weapon.hitChance));
+                        hullDamageKnown?room.source.weapon.hullDamage:null,room.source.weapon.shieldDamage,
+                        room.source.weapon.bypassShield,room.source.weapon.hitChance));
             }
             room.reload=room.source.weapon.reloadTicks; room.cooldown=room.source.weapon.cooldownTicks;
         }

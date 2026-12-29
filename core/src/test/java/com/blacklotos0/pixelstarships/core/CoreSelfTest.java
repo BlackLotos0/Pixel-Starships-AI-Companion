@@ -51,6 +51,8 @@ public final class CoreSelfTest {
         evaluatesCurrentAndTargetRoomHpConditions();
         passiveArmorDoesNotBlockEnergyAllocation();
         evaluatesCooldownAndReloadConditionsPerTick();
+        absorbsDamageWithShieldAndSupportsBypass();
+        blocksDamageWhenActiveShieldHpIsUnknown();
         System.out.println("Core self-tests passed.");
     }
 
@@ -831,6 +833,52 @@ public final class CoreSelfTest {
         ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 3, 50);
         long executed = result.events.stream().filter(e -> e.type == ShipBattleEngine.EventType.AI_ROW_EXECUTED).count();
         require(executed == 3, "reload/cooldown conditions must read the room state at the start of each tick");
+    }
+
+    private static void absorbsDamageWithShieldAndSupportsBypass() {
+        BattleShipModel.Room reactor = new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1,
+                -1, 1, 10, null, "", null);
+        BattleShipModel.Room gun = new BattleShipModel.Room("gun", "Bolter", "Weapon", 5, 1, 0, 1, 1,
+                1, 1, null, null, 1, "target", new BattleShipModel.Weapon(1, 0, 3.0, 0, 1.0, "system", 1, null, 2.0, false));
+        BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(reactor, gun));
+        BattleShipModel.Room target = new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1,
+                -1, 1, 10, 10, -1, 0, 0.0, "", null, Collections.<BattleShipModel.AiRow>emptyList());
+        BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(target),
+                new BattleShipModel.BattleFlags(null, true, false, false, false), 10.0,
+                new BattleShipModel.ShieldState(5.0));
+        ShipBattleEngine.Result absorbed = new ShipBattleEngine().simulate(attacker, defender, 2, 50);
+        require(absorbed.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.SHIELD_DAMAGE
+                        && e.message.contains("Shield HP 3.0")),
+                "active shield must absorb exact supplied shield damage");
+        require(absorbed.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED
+                        && e.message.contains("System damage")),
+                "system damage must not pass through a still-active shield");
+
+        BattleShipModel.Room bypassGun = new BattleShipModel.Room("bypass", "Kamikaze", "Drone", 1, 1, 0, 1, 1,
+                1, 1, null, null, 1, "target", new BattleShipModel.Weapon(1, 0, 3.0, 0, 1.0, "kamikaze", 1, null, null, true));
+        BattleShipModel bypassAttacker = new BattleShipModel("C", "Bypass", Arrays.asList(reactor, bypassGun));
+        ShipBattleEngine.Result bypass = new ShipBattleEngine().simulate(bypassAttacker, defender, 2, 50);
+        require(bypass.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED
+                        && e.message.contains("System damage 3.0")),
+                "explicit bypassShield must allow damage through active shields");
+    }
+
+    private static void blocksDamageWhenActiveShieldHpIsUnknown() {
+        BattleShipModel.Room reactor = new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1,
+                -1, 1, 10, null, "", null);
+        BattleShipModel.Room gun = new BattleShipModel.Room("gun", "Bolter", "Weapon", 5, 1, 0, 1, 1,
+                1, 1, null, null, 1, "target", new BattleShipModel.Weapon(1, 0, 3.0, 0, 1.0, "system", 1, null, 2.0, false));
+        BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(reactor, gun));
+        BattleShipModel.Room target = new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1,
+                -1, 1, 10, 10, -1, 0, 0.0, "", null, Collections.<BattleShipModel.AiRow>emptyList());
+        BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(target),
+                new BattleShipModel.BattleFlags(null, true, false, false, false));
+        ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 2, 50);
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.UNSUPPORTED_MECHANIC
+                        && e.message.contains("exact current shield HP")),
+                "active shield with unknown HP must not be treated as absent");
+        require(result.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED),
+                "damage must remain unresolved until shield HP is supplied");
     }
 
 }

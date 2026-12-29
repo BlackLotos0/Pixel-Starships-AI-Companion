@@ -10,14 +10,24 @@ public final class BattleShipModel {
     public final List<Room> rooms;
     public final BattleFlags flags;
     public final Double hullHp;
+    public final ShieldState shield;
 
-    public BattleShipModel(String id, String name, List<Room> rooms) { this(id,name,rooms,BattleFlags.unknown(),null); }
-    public BattleShipModel(String id, String name, List<Room> rooms,BattleFlags flags) { this(id,name,rooms,flags,null); }
-    public BattleShipModel(String id, String name, List<Room> rooms,BattleFlags flags,Double hullHp) {
+    public static final class ShieldState {
+        public final Double currentHp;
+        public ShieldState(Double currentHp) {
+            if(currentHp!=null && currentHp<0)throw new IllegalArgumentException("Shield HP cannot be negative");
+            this.currentHp=currentHp;
+        }
+    }
+
+    public BattleShipModel(String id, String name, List<Room> rooms) { this(id,name,rooms,BattleFlags.unknown(),null,null); }
+    public BattleShipModel(String id, String name, List<Room> rooms,BattleFlags flags) { this(id,name,rooms,flags,null,null); }
+    public BattleShipModel(String id, String name, List<Room> rooms,BattleFlags flags,Double hullHp) { this(id,name,rooms,flags,hullHp,null); }
+    public BattleShipModel(String id, String name, List<Room> rooms,BattleFlags flags,Double hullHp,ShieldState shield) {
         if (id == null || id.trim().isEmpty()) throw new IllegalArgumentException("Ship id is required");
         if (name == null || name.trim().isEmpty()) throw new IllegalArgumentException("Ship name is required");
         if(hullHp!=null && hullHp<=0) throw new IllegalArgumentException("Hull HP must be positive when supplied");
-        this.id=id.trim(); this.name=name.trim(); this.flags=flags==null?BattleFlags.unknown():flags; this.hullHp=hullHp;
+        this.id=id.trim(); this.name=name.trim(); this.flags=flags==null?BattleFlags.unknown():flags; this.hullHp=hullHp; this.shield=shield;
         this.rooms=Collections.unmodifiableList(new ArrayList<>(rooms == null ? Collections.<Room>emptyList() : rooms));
         java.util.HashSet<String> ids=new java.util.HashSet<>();
         for (Room room:this.rooms) {
@@ -126,28 +136,35 @@ public final class BattleShipModel {
     public static final class Weapon {
         public final int reloadTicks, cooldownTicks;
         public final Integer initialReloadTicks;
-        public final Double damage, hitChance, hullDamage;
+        public final Double damage, hitChance, hullDamage, shieldDamage;
         public final Integer travelTicks;
+        public final boolean bypassShield;
         public final String damageType;
         public Weapon(int reloadTicks,int cooldownTicks,Double damage,String damageType) {
-            this(reloadTicks,cooldownTicks,damage,null,null,damageType,null,null);
+            this(reloadTicks,cooldownTicks,damage,null,null,damageType,null,null,null,false);
         }
         public Weapon(int reloadTicks,int cooldownTicks,Double damage,Integer travelTicks,Double hitChance,String damageType) {
-            this(reloadTicks,cooldownTicks,damage,travelTicks,hitChance,damageType,null,null);
+            this(reloadTicks,cooldownTicks,damage,travelTicks,hitChance,damageType,null,null,null,false);
         }
         public Weapon(int reloadTicks,int cooldownTicks,Double damage,Integer travelTicks,Double hitChance,String damageType,Integer initialReloadTicks) {
-            this(reloadTicks,cooldownTicks,damage,travelTicks,hitChance,damageType,initialReloadTicks,null);
+            this(reloadTicks,cooldownTicks,damage,travelTicks,hitChance,damageType,initialReloadTicks,null,null,false);
         }
         public Weapon(int reloadTicks,int cooldownTicks,Double damage,Integer travelTicks,Double hitChance,String damageType,Integer initialReloadTicks,Double hullDamage) {
+            this(reloadTicks,cooldownTicks,damage,travelTicks,hitChance,damageType,initialReloadTicks,hullDamage,null,false);
+        }
+        public Weapon(int reloadTicks,int cooldownTicks,Double damage,Integer travelTicks,Double hitChance,String damageType,
+                      Integer initialReloadTicks,Double hullDamage,Double shieldDamage,boolean bypassShield) {
             if (reloadTicks<=0 || cooldownTicks<0) throw new IllegalArgumentException("Invalid weapon timers");
             if (initialReloadTicks!=null && (initialReloadTicks<0 || initialReloadTicks>reloadTicks)) throw new IllegalArgumentException("Initial reload ticks must be within weapon reload range");
             if (damage!=null && damage<0) throw new IllegalArgumentException("Damage cannot be negative");
             if (hullDamage!=null && hullDamage<0) throw new IllegalArgumentException("Hull damage cannot be negative");
+            if (shieldDamage!=null && shieldDamage<0) throw new IllegalArgumentException("Shield damage cannot be negative");
             if (travelTicks!=null && travelTicks<0) throw new IllegalArgumentException("Projectile travel ticks cannot be negative");
             if (hitChance!=null && (hitChance<0 || hitChance>1)) throw new IllegalArgumentException("Hit chance must be between 0 and 1");
             this.reloadTicks=reloadTicks; this.cooldownTicks=cooldownTicks; this.damage=damage;
             this.travelTicks=travelTicks; this.hitChance=hitChance; this.damageType=damageType==null?"":damageType.trim();
-            this.initialReloadTicks=initialReloadTicks; this.hullDamage=hullDamage;
+            this.initialReloadTicks=initialReloadTicks; this.hullDamage=hullDamage; this.shieldDamage=shieldDamage;
+            this.bypassShield=bypassShield;
         }
     }
 }
