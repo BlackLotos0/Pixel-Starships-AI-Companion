@@ -69,11 +69,19 @@ public final class StrategyAnalyzer {
             }
             if (condition != null) {
                 addResearchNotice(findings, line, "условия", condition.getRequiredResearch());
-                hasUnverifiedSemantics |= !condition.isSemanticsVerified();
+                if (!condition.isSemanticsVerified()) {
+                    add(findings, "UNVERIFIED_CONDITION_SEMANTICS", Severity.WARNING, line,
+                            "Строка " + line + ": описание условия взято из каталога, но его поведение в игре отдельно не подтверждено.");
+                    hasUnverifiedSemantics = true;
+                }
             }
             if (action != null) {
                 addResearchNotice(findings, line, "действия", action.getRequiredResearch());
-                hasUnverifiedSemantics |= !action.isSemanticsVerified();
+                if (!action.isSemanticsVerified()) {
+                    add(findings, "UNVERIFIED_ACTION_SEMANTICS", Severity.WARNING, line,
+                            "Строка " + line + ": действие есть в каталоге, но его поведение в игре отдельно не подтверждено.");
+                    hasUnverifiedSemantics = true;
+                }
             }
             if (condition == null || action == null) continue;
 

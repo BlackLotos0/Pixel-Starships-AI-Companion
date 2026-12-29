@@ -386,8 +386,7 @@ final class AiEditorController {
             description.setText((i + 1) + ". "
                     + command.optString("condition_name_ru", command.optString("condition_name"))
                     + " → " + command.optString("action_name_ru", command.optString("action_name"))
-                    + " [" + command.optString("room_name", "отсек не задан") + "; " + command.optString("condition_code") + " / "
-                    + command.optString("action_code") + "]");
+                    + " [" + command.optString("room_name", "отсек не задан") + "]");
             row.addView(description);
             LinearLayout actions = new LinearLayout(activity);
             actions.setOrientation(LinearLayout.HORIZONTAL);
