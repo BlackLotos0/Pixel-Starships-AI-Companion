@@ -585,15 +585,15 @@ public final class CoreSelfTest {
                 new BattleShipModel.Room("gun", "Bolter", "Weapon", 5, 1, 0, 1, 1,
                         1, 1, null, null, 3, "target", new BattleShipModel.Weapon(1, 0, 1.0, 0, 1.0, "kinetic", 1)),
                 new BattleShipModel.Room("unknown", "Unknown Room", "", 1, 2, 0, 1, 1,
-                        -1, 0, null, null, "", null)));
+                        -1, 2, null, null, "", null)));
         BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(
                 new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1,
                         -1, 1, 10, 10, "", null)));
         ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 5, 50);
         require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.UNSUPPORTED_MECHANIC
                         && e.roomId.equals("unknown") && e.message.contains("Power unknown")
-                        && e.message.contains("Priority unknown")),
-                "unresolved consumer must identify its unknown Power and Priority");
+                        && !e.message.contains("Priority unknown")),
+                "unknown Power with known Priority must be reported precisely");
         require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_UNCERTAIN
                         && e.roomId.equals("gun") && e.message.contains("Known-only diagnostic allocation increased to 1")),
                 "known consumer must receive a clearly labelled uncertain diagnostic allocation");
