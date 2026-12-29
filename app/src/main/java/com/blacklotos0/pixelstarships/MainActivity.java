@@ -64,7 +64,40 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(createScreen());
+        CompanionApplication app = (CompanionApplication) getApplication();
+        try {
+            new PreferencesBackupManager(this).recoverInterruptedRestore();
+        } catch (Exception failure) {
+            showSafeMode("Не удалось откатить прерванное восстановление. Данные могут быть неполными.", this::recreate);
+            return;
+        }
+        if (app.crashLog().needsSafeMode()) {
+            showSafeMode("Приложение несколько раз подряд упало при запуске.", this::openMainScreen);
+            return;
+        }
+        openMainScreen();
+    }
+
+    private void openMainScreen() {
+        View screen = createScreen();
+        setContentView(screen);
+        screen.postDelayed(((CompanionApplication) getApplication())::markStartupComplete, 5000);
+    }
+
+    private void showSafeMode(String reason, Runnable retryAction) {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(16), dp(16), dp(16), dp(16));
+        addText(page, "Безопасный режим. " + reason);
+        Button retry = addButton(page, "Попробовать обычный запуск");
+        retry.setOnClickListener(view -> retryAction.run());
+        TextView report = new TextView(this);
+        report.setTextIsSelectable(true);
+        report.setText(((CompanionApplication) getApplication()).crashLog().latestReport());
+        page.addView(report);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(page);
+        setContentView(scroll);
     }
 
     @Override
