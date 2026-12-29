@@ -1,0 +1,24 @@
+{
+  "id": "TASK-20261229-f02-partial-energy",
+  "title": "Preserve known energy diagnostics with unresolved consumers",
+  "owner": "agent-3",
+  "status": "active",
+  "created_at": "2026-12-29T18:41:00Z",
+  "files": [
+    "coordination/active/TASK-20261229-f02-partial-energy.json",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/ShipBattleEngine.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/CoreSelfTest.java"
+  ],
+  "summary": "Change energy allocation so one consumer with unknown Power or Priority is reported as unresolved without aborting diagnostic allocation for known consumers. Keep the ship's exact energy state marked unknown and block weapon firing whenever an unresolved consumer could change real allocation. Do not invent Power, Priority, or tie-breaking values.",
+  "verification": [
+    "Run the coordination guard before source edits.",
+    "Add regression tests proving known consumers receive partial diagnostic allocation when another consumer has unknown Power or Priority.",
+    "Verify unresolved room identity and unknown fields are reported explicitly.",
+    "Verify weapon firing remains blocked while exact allocation is unresolved.",
+    "Run :core:selfTest and :app:assembleDebug through GitHub Actions."
+  ],
+  "notes": [
+    "The known-only allocation is diagnostic partial state, not a claim about actual in-game allocation; weapons remain blocked until every relevant consumer is resolved.",
+    "No source changes have been made yet."
+  ]
+}
