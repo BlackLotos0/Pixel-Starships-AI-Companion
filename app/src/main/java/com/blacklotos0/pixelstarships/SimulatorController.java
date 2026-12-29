@@ -268,13 +268,16 @@ final class SimulatorController {
             CrewCandidate incoming = parsed.get(0);
             for (int i = 0; i < savedRoster.size(); i++) {
                 if (savedRoster.get(i).getName().equalsIgnoreCase(incoming.getName())) {
-                    savedRoster.set(i, incoming); persistRoster(); syncSelectedRosterInput(); renderRoster(); historyController.onCrewRosterChanged();
+                    boolean selected = selectedRosterNames.contains(incoming.getName().toLowerCase(Locale.ROOT));
+                    savedRoster.set(i, incoming); persistRoster();
+                    if (selected) syncSelectedRosterInput();
+                    renderRoster(); historyController.onCrewRosterChanged();
                     newCrewMemberInput.setText("");
                     resultSink.accept("Оценка члена экипажа обновлена."); return;
                 }
             }
             savedRoster.add(incoming);
-            persistRoster(); syncSelectedRosterInput(); renderRoster(); historyController.onCrewRosterChanged(); newCrewMemberInput.setText("");
+            persistRoster(); renderRoster(); historyController.onCrewRosterChanged(); newCrewMemberInput.setText("");
             resultSink.accept("Член экипажа добавлен в профиль «" + activeProfile() + "».");
         } catch (IllegalArgumentException error) { resultSink.accept(error.getMessage()); }
     }
@@ -294,8 +297,11 @@ final class SimulatorController {
             Button remove = new Button(host);
             remove.setText("×");
             remove.setOnClickListener(view -> {
-                savedRoster.remove(candidate); selectedRosterNames.remove(key);
-                persistRoster(); syncSelectedRosterInput(); renderRoster(); historyController.onCrewRosterChanged();
+                savedRoster.remove(candidate);
+                boolean wasSelected = selectedRosterNames.remove(key);
+                persistRoster();
+                if (wasSelected) syncSelectedRosterInput();
+                renderRoster(); historyController.onCrewRosterChanged();
             });
             row.addView(remove, new LinearLayout.LayoutParams(host.dp(52), -2));
             rosterContainer.addView(row);
