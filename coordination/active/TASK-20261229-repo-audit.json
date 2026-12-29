@@ -13,10 +13,10 @@
     "GitHub Actions Coordination guard run 52584950027: success.",
     "GitHub Actions Android CI run 52584949891: :core:selfTest, :app:assembleDebug, APK metadata/signature verification and debug artifact publication succeeded; emulator step was still in progress at last check.",
     "Main runs 52579433372 and 52579076149: core selfTest and APK build/package checks succeeded; emulator launch step failed with adb: device offline.",
-    "Repository source and assets reviewed: MainActivity, ShipBuilderController, SimulatorController, BattleSnapshotMapper, ShipBattleEngine, BattleShipModel, EnergyBalanceCalculator, StrategyAnalyzer, AiScriptAudit, BattleHistoryController, GitHubTrainingSync, training analysis workflow and relevant assets."
+    "Repository source and assets reviewed: MainActivity, ShipBuilderController, SimulatorController, BattleSnapshotMapper, ShipBattleEngine, BattleShipModel, EnergyBalanceCalculator, StrategyAnalyzer, AiScriptAudit, BattleHistoryController, GitHubTrainingSync, training analysis workflow and relevant assets.",
+    "F-01 follow-up on PR #23: Android CI run 52587803380 — :core:selfTest, :app:assembleDebug, APK metadata/signature verification passed; later release-publication/emulator steps were still in progress at the last check."
   ],
   "notes": [
-    "Read-only audit phase; no application source files modified.",
     "The ship builder snapshot and active AI script are connected to ShipBattleEngine; only ship A receives an AI script.",
     "The battle engine has 60 Condition handlers out of 610 catalog Conditions and 32 Action handlers out of 96 catalog Actions.",
     "The AI research audit currently treats any non-empty research requirement as unavailable; it does not consult the actual available research set.",
@@ -25,6 +25,7 @@
     "Shield regeneration is not modelled. Hull HP and exact weapon parameters are required for some combat outcomes.",
     "Crew comparison is a generic rating model and does not calculate actual crew stat bonuses per room.",
     "GitHub training sync is opt-in and encrypted locally; generated analysis is descriptive and does not automatically rewrite AI.",
-    "Remote audit environment did not contain javac; Java validation relies on actual GitHub Actions results."
+    "Remote audit environment did not contain javac; Java validation relies on actual GitHub Actions results.",
+    "F-01 follow-up: implementation and regression tests committed on fix/f01-research-audit (b069ead2ca3a468527e5ea2440125d372e1c5a88); Android CI run 52587803380 passed :core:selfTest, :app:assembleDebug and APK metadata/signature verification. PR #23 is open against chore/ai-coordination-system and is not merged to main. Research list remains manually maintained in the active profile."
   ]
 }
