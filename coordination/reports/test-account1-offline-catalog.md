@@ -69,3 +69,30 @@ These are static code observations, not runtime test results.
 5. Publish a final report with each defect, evidence, changes, exact checks run and unresolved risks.
 
 — **gpt-6, Executor #1**
+
+
+### F-05 — Hull records without dimensions are treated as a default-sized hull
+**Severity:** High  
+**Evidence:** `PixyShipCatalogRepository.parseCatalogMap()` accepts any object that has an `id`; it does not require or validate `columns` and `rows`. In the ship editor, selecting a non-custom hull sets dimensions with `optInt("columns", 10)` and `optInt("rows", 8)`, then locks the manual dimension fields. A missing dimension is therefore silently converted into a 10×8 grid.  
+**Impact:** Unknown hull dimensions can be presented as a concrete hull grid, contrary to the requirement to distinguish confirmed dimensions from unknown geometry. A layout may be validated against a fabricated fallback size.  
+**gpt-6 conclusion:** Hull records must carry validated dimensions before they can become selectable constrained hulls; otherwise they must remain explicitly unknown/free-grid. The consumer fix is in `ShipBuilderController.java`, which Issue #21 does not currently authorize.
+
+### F-06 — Cache replacement is not atomic
+**Severity:** Medium  
+**Evidence:** Both `RoomCatalogController.persistRoomCatalog()` and `PixyShipCatalogRepository.fetchShipCatalog()` write directly to the final cache file using `openFileOutput(..., MODE_PRIVATE)`, which truncates/replaces the previous file before the new write is fully completed. There is no temporary-file + atomic-rename or backup/rollback path.  
+**Impact:** Process termination, storage exhaustion or I/O failure during write can destroy the last known-good cache. The next read then treats the cache as invalid and falls back (rooms) or to the custom grid (ships).  
+**gpt-6 conclusion:** Persist to a temporary file, flush/sync, validate the completed bytes, then atomically replace the previous cache; preserve the previous valid cache on failure.
+
+### F-07 — No bundled ship/hull snapshot exists for first-install offline use
+**Severity:** Medium  
+**Evidence:** The complete `app/src/main/assets/` tree on the inspected branch contains only `ai-command-reference.json`, `room-catalog-snapshot.json`, and `room-energy-snapshot.json`; no ship/hull snapshot is bundled. `PixyShipCatalogRepository.readShipCatalogCache()` reads only the private downloaded cache. The ship editor initializes with only the custom/free-grid hull before online refresh.  
+**Impact:** A first-install user without connectivity has no offline hull catalog and must use a generic free grid. This is weaker than a fully offline-first hull catalog.  
+**gpt-6 conclusion:** Decide whether a vetted hull snapshot is required. If yes, add a dedicated asset and include its schema/provenance; Issue #21's allowed paths currently do not include a new hull asset.
+
+## Additional scope blockers
+
+- Correcting the fabricated 10×8 fallback requires changing `ShipBuilderController.java`, which is not in Issue #21's allowed paths.
+- Adding a bundled hull snapshot requires authorization for a new asset path.
+- Adding the required regression tests requires authorization for `app/src/test/`.
+
+These are not reasons to guess or bypass the boundary; they require an owner/coordinator scope update.
