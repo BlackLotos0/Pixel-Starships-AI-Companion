@@ -167,7 +167,7 @@ final class AiEditorController {
                 String english = entry.optString("name_en", "").trim(), russian = entry.optString("name_ru", "").trim();
                 if ((!"condition".equals(kind) && !"action".equals(kind)) || code.isEmpty() || english.isEmpty()) continue;
                 entries.add(new AiRuleCatalog.Entry(code, kind, english, russian, entry.optString("required_research_ru", "-")));
-                String display = code + " | " + english + (russian.isEmpty() || russian.equals(english) ? "" : " — " + russian);
+                String display = english + (russian.isEmpty() || russian.equals(english) ? "" : " — " + russian);
                 String requiredResearch = entry.optString("required_research_ru", "-").trim();
                 if (!requiredResearch.isEmpty() && !"-".equals(requiredResearch)) researchOptions.add(requiredResearch);
                 if ("condition".equals(kind)) conditionEntries.put(display, entry);
