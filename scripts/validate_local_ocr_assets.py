@@ -19,6 +19,14 @@ if "raw.githubusercontent.com" not in service:
     raise SystemExit("Model downloads are not restricted to the expected HTTPS host")
 if "MAX_MODEL_BYTES" not in service or "setInstanceFollowRedirects(false)" not in service:
     raise SystemExit("Model download size/redirect safeguards are missing")
+for license_path in (
+    ROOT / "licenses/TESSDATA_FAST_LICENSE.txt",
+    ROOT / "licenses/TESSERACT4ANDROID_LICENSE.txt",
+):
+    if not license_path.is_file() or "Apache License" not in license_path.read_text(encoding="utf-8"):
+        raise SystemExit(f"Missing or invalid upstream license file: {license_path}")
+    print(f"OK license {license_path.name}")
+
 main = (ROOT / "app/src/main/java/com/blacklotos0/pixelstarships/MainActivity.java").read_text(encoding="utf-8")
 controller = (ROOT / "app/src/main/java/com/blacklotos0/pixelstarships/ocr/ScreenshotOcrController.java").read_text(encoding="utf-8")
 if "endpointInput" in main or "image_base64" in main:
