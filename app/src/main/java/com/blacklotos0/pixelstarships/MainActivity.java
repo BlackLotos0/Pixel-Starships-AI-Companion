@@ -33,6 +33,7 @@ import android.widget.Toast;
 import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
 import com.blacklotos0.pixelstarships.data.ai.AiCatalogRepository;
 import com.blacklotos0.pixelstarships.data.ai.AiScriptAnalysisService;
+import com.blacklotos0.pixelstarships.ocr.ScreenshotOcrController;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -59,6 +60,10 @@ public final class MainActivity extends Activity {
     private PixyShipCatalogRepository pixyShipCatalogRepository;
     private SimulatorController simulatorController;
     private CrewCatalogController officialCrewCatalogController;
+    private CrewCatalog officialCrewCatalog;
+    private ScreenshotOcrController screenshotOcrController;
+    private EditText screenshotJsonInput;
+    private TextView extractionSummaryView;
     private BattleHistoryController historyController;
     private TextView resultView;
     private static final int REQUEST_EXPORT_BACKUP = 7101;
@@ -117,6 +122,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (officialCrewCatalogController != null) officialCrewCatalogController.close();
+        if (screenshotOcrController != null) screenshotOcrController.close();
         executor.shutdown();
         super.onDestroy();
     }
@@ -298,6 +304,16 @@ public final class MainActivity extends Activity {
         screenshotTextInput.setMaxLines(14);
         screenshotTextInput.setSingleLine(false);
         catalogPage.addView(screenshotTextInput, new LinearLayout.LayoutParams(-1, -2));
+        extractionSummaryView = new TextView(this);
+        extractionSummaryView.setText("OCR работает локально; после распознавания можно сопоставить текст с каталогом.");
+        catalogPage.addView(extractionSummaryView);
+        screenshotJsonInput = new EditText(this);
+        screenshotJsonInput.setHint("Проверяемые JSON-подсказки (не применяются автоматически)");
+        screenshotJsonInput.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
+        screenshotJsonInput.setMinLines(4);
+        screenshotJsonInput.setMaxLines(12);
+        catalogPage.addView(screenshotJsonInput, new LinearLayout.LayoutParams(-1, -2));
+        addButton(catalogPage, "Сопоставить OCR с каталогом и подготовить JSON").setOnClickListener(view -> ensureScreenshotOcrController().convertToJson());
         addButton(catalogPage, "Передать данные в симулятор").setOnClickListener(view -> {
             String message = simulatorController.importScreenshotText(screenshotTextInput.getText().toString());
             if (resultView != null) resultView.setText(message);
@@ -350,46 +366,17 @@ public final class MainActivity extends Activity {
         catalog.setVisibility(selected == 3 ? View.VISIBLE : View.GONE);
     }
 
+    private ScreenshotOcrController ensureScreenshotOcrController() {
+        if (screenshotOcrController == null) {
+            screenshotOcrController = new ScreenshotOcrController(this, screenshotTextInput, screenshotJsonInput,
+                    extractionSummaryView, resultView, aiEditor.conditionEntriesSnapshot(),
+                    aiEditor.actionEntriesSnapshot(), () -> officialCrewCatalog);
+        }
+        return screenshotOcrController;
+    }
+
     private void recognizeRussianScreenshot(Uri uri) {
-        if (resultView != null) resultView.setText("Подготавливаю русское распознавание…");
-        executor.execute(() -> {
-            TessBaseAPI tess = new TessBaseAPI();
-            Bitmap bitmap = null;
-            try {
-                File dataRoot = ensureRussianOcrModel();
-                if (!tess.init(dataRoot.getAbsolutePath(), "rus"))
-                    throw new IOException("Не удалось инициализировать русскую модель OCR.");
-                try (InputStream input = getContentResolver().openInputStream(uri)) {
-                    if (input == null) throw new IOException("Не удалось открыть выбранное изображение.");
-                    BitmapFactory.Options bounds = new BitmapFactory.Options();
-                    bounds.inJustDecodeBounds = true;
-                    BitmapFactory.decodeStream(input, null, bounds);
-                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw new IOException("Файл не является корректным изображением.");
-                    int sample = 1;
-                    while (Math.max(bounds.outWidth / sample, bounds.outHeight / sample) > 2400) sample *= 2;
-                    BitmapFactory.Options options = new BitmapFactory.Options();
-                    options.inSampleSize = sample;
-                    try (InputStream imageInput = getContentResolver().openInputStream(uri)) {
-                        bitmap = BitmapFactory.decodeStream(imageInput, null, options);
-                    }
-                }
-                if (bitmap == null) throw new IOException("Не удалось декодировать изображение.");
-                tess.setImage(bitmap);
-                String recognized = tess.getUTF8Text();
-                final String output = recognized == null ? "" : recognized;
-                runOnUiThread(() -> {
-                    if (screenshotTextInput != null) screenshotTextInput.setText(output);
-                    if (resultView != null) resultView.setText(output.trim().isEmpty()
-                            ? "Русский текст не найден. Попробуйте более чёткий скриншот."
-                            : "Русский текст распознан. Проверьте результат и нажмите «Передать данные в симулятор».");
-                });
-            } catch (Exception error) {
-                runOnUiThread(() -> { if (resultView != null) resultView.setText("Ошибка русского OCR: " + error.getMessage()); });
-            } finally {
-                if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
-                tess.recycle();
-            }
-        });
+        ensureScreenshotOcrController().recognize(uri);
     }
 
     private File ensureRussianOcrModel() throws Exception {
@@ -507,6 +494,7 @@ public final class MainActivity extends Activity {
             try {
                 CrewCatalog catalog = new CrewCatalogRepository(this).loadLocalOrBundled();
                 runOnUiThread(() -> {
+                    officialCrewCatalog = catalog;
                     if (isFinishing() || isDestroyed()) return;
                     officialCrewCatalogController = new CrewCatalogController(this, catalog);
                     AlertDialog dialog = new AlertDialog.Builder(this)

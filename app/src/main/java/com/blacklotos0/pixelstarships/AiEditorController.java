@@ -116,6 +116,14 @@ final class AiEditorController {
 
     AiRuleCatalog getCatalog() { return catalog; }
 
+    Map<String, JSONObject> conditionEntriesSnapshot() {
+        return Collections.unmodifiableMap(new HashMap<>(conditionEntries));
+    }
+
+    Map<String, JSONObject> actionEntriesSnapshot() {
+        return Collections.unmodifiableMap(new HashMap<>(actionEntries));
+    }
+
     Set<String> availableResearchSnapshot() {
         return Collections.unmodifiableSet(new HashSet<>(availableResearch));
     }
