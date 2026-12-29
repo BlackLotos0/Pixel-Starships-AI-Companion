@@ -319,18 +319,9 @@ public final class MainActivity extends Activity {
     }
 
     private String currentScriptKey() {
-        StringBuilder key = new StringBuilder();
-        for (int i = 0; i < currentScript.length(); i++) {
-            JSONObject command = currentScript.optJSONObject(i);
-            if (command != null) {
-                key.append(command.optString("condition_code").trim())
-                        .append("->")
-                        .append(command.optString("action_code").trim())
-                        .append('\n');
-            }
-        }
-        return key.toString();
+        return AiScriptAnalysisService.scriptKey(currentScript);
     }
+
 
     private String activeProfile() {
         return getSharedPreferences(PROFILE_PREFERENCES, MODE_PRIVATE)

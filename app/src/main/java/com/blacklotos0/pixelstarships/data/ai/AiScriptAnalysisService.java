@@ -59,7 +59,7 @@ public final class AiScriptAnalysisService {
             }
         }
 
-        String scriptKey = scriptKey(rules);
+        String scriptKey = scriptKey(script);
         BattleHistoryStats.Summary stats = new BattleHistoryStats().summarize(
                 records, activeProfile, scriptKey, selectedCrewIds);
         List<String> findings = new StrategyAnalyzer().diagnose(
@@ -67,11 +67,16 @@ public final class AiScriptAnalysisService {
         return new AnalysisReport(catalog.conditionCount(), catalog.actionCount(), findings, stats);
     }
 
-    private static String scriptKey(List<StrategyAnalyzer.Rule> rules) {
+    public static String scriptKey(JSONArray script) {
         StringBuilder key = new StringBuilder();
-        for (StrategyAnalyzer.Rule rule : rules) {
-            if (rule != null) key.append(rule.getConditionCode()).append("->")
-                    .append(rule.getActionCode()).append('\n');
+        if (script == null) return key.toString();
+        for (int i = 0; i < script.length(); i++) {
+            JSONObject command = script.optJSONObject(i);
+            if (command == null) continue;
+            key.append(command.optString("condition_code", "").trim())
+                    .append("->")
+                    .append(command.optString("action_code", "").trim())
+                    .append('\n');
         }
         return key.toString();
     }

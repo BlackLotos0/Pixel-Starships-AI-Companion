@@ -54,6 +54,13 @@ public class AiScriptAnalysisServiceTest {
         assertEquals(1, report.getHistoryStats().getInvalidOutcomeRecords());
     }
 
+    @Test public void buildsOneNormalizedOrderedHistoryKey() throws Exception {
+        JSONArray script = new JSONArray()
+                .put(new JSONObject().put("condition_code", " C001 ").put("action_code", " A001 "))
+                .put(new JSONObject().put("condition_code", "C002").put("action_code", "A002"));
+        assertEquals("C001->A001\nC002->A002\n", AiScriptAnalysisService.scriptKey(script));
+    }
+
     @Test public void rejectsMissingCatalogAndEmptyScript() throws Exception {
         try {
             new AiScriptAnalysisService().analyze(null, new JSONArray().put(new JSONObject()),
