@@ -45,7 +45,12 @@ javac -d /tmp/pixelstarships-core-test \
 java -cp /tmp/pixelstarships-core-test \
   com.blacklotos0.pixelstarships.core.CoreSelfTest
 
+python3 scripts/validate_ai_catalog.py
+python3 scripts/validate_official_crew_catalog.py
 python3 scripts/validate_local_ocr_assets.py
+
+# With Android SDK 35 and Gradle installed:
+gradle :core:selfTest :app:testDebugUnitTest :app:assembleDebug
 ```
 
 ## Official crew reference snapshot
