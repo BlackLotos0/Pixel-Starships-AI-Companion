@@ -9,7 +9,6 @@ import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.content.Context;
 import android.widget.ArrayAdapter;
-import android.widget.AutoCompleteTextView;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -21,7 +20,6 @@ import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 
-import com.blacklotos0.pixelstarships.core.AiRuleCatalog;
 import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
 import com.blacklotos0.pixelstarships.core.BattleSimulator;
 import com.blacklotos0.pixelstarships.core.CrewCandidate;
@@ -53,20 +51,13 @@ public final class MainActivity extends Activity {
     private static final String ROOM_CATALOG_URL = "https://pixyship.com/api/rooms";
     private static final String ROOM_CATALOG_CACHE = "room_catalog.json";
     private static final String ROOM_CATALOG_ASSET = "room-catalog-snapshot.json";
-    private static final String AI_CATALOG_ASSET = "ai-command-reference.json";
     private static final String SHIP_CATALOG_URL = "https://pixyship.com/api/ships";
     private static final String SHIP_CATALOG_CACHE = "ship_catalog.json";
     private static final String PREFERENCES = "companion";
     private static final String PROFILE_PREFERENCES = "user_ship_profiles";
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
-    private AutoCompleteTextView conditionSelector;
-    private AutoCompleteTextView actionSelector;
-    private TextView rulesSummary;
-    private final Map<String, JSONObject> conditionEntries = new HashMap<>();
-    private final Map<String, JSONObject> actionEntries = new HashMap<>();
-    private AiRuleCatalog aiRuleCatalog = new AiRuleCatalog(Collections.emptyList());
-    private JSONArray currentScript = new JSONArray();
+    private AiEditorController aiEditor;
     private EditText crewInput;
     private EditText playedCrewInput;
     private EditText attackInput;
@@ -104,19 +95,10 @@ public final class MainActivity extends Activity {
         page.addView(title);
         addText(page, "Каталоги команд доступны офлайн. Выбирайте только пункты списка; коды C/A — индексы локального каталога, не игровые ID. Симулятор приближённый и не является точной копией игры.");
 
-        addHeading(page, "Конструктор ИИ");
-        conditionSelector = addAutocomplete(page, "Условие из каталога игры", conditionEntries);
-        actionSelector = addAutocomplete(page, "Действие из каталога игры", actionEntries);
-        Button appendCommand = addButton(page, "Добавить выбранную команду");
-        appendCommand.setOnClickListener(view -> appendAiCommand());
-        rulesSummary = new TextView(this);
-        rulesSummary.setPadding(0, dp(8), 0, dp(8));
-        page.addView(rulesSummary);
-        Button clearScript = addButton(page, "Очистить сценарий ИИ");
-        clearScript.setOnClickListener(view -> clearAiScript());
-        loadAiCatalog();
-        loadAiScript();
-        renderAiScript();
+        aiEditor = new AiEditorController(this, message -> {
+            if (resultView != null) resultView.setText(message);
+        });
+        page.addView(aiEditor.createView());
         crewInput = addField(page, "Кандидаты экипажа (Имя=оценка 0–100)", "Medic=72\nGunner=80\nEngineer=75");
         playedCrewInput = addField(page, "Экипаж, использованный в сохранённом бою (Имя + Имя)", "Medic + Gunner");
         attackInput = addField(page, "Ваша атака (условная оценка 0–100)", "65", true);
@@ -158,18 +140,7 @@ public final class MainActivity extends Activity {
     private void diagnose() {
         hideKeyboard();
         try {
-            List<StrategyAnalyzer.Rule> rules = new ArrayList<>();
-            for (int i = 0; i < currentScript.length(); i++) {
-                JSONObject command = currentScript.optJSONObject(i);
-                if (command != null) {
-                    rules.add(new StrategyAnalyzer.Rule(
-                            command.optString("condition_code"),
-                            command.optString("condition_name_ru", command.optString("condition_name")),
-                            command.optString("action_code"),
-                            command.optString("action_name_ru", command.optString("action_name"))
-                    ));
-                }
-            }
+            List<StrategyAnalyzer.Rule> rules = aiEditor.getRules();
             JSONArray storedHistory = getHistory();
             List<StrategyAnalyzer.BattleRecord> history = new ArrayList<>();
             for (int i = 0; i < storedHistory.length(); i++) {
@@ -177,7 +148,7 @@ public final class MainActivity extends Activity {
                 if (item != null) history.add(new StrategyAnalyzer.BattleRecord(
                         item.optString("rules"), item.optBoolean("won")));
             }
-            StrategyAnalyzer.AnalysisResult result = new StrategyAnalyzer(aiRuleCatalog).analyze(rules, history);
+            StrategyAnalyzer.AnalysisResult result = new StrategyAnalyzer(aiEditor.getCatalog()).analyze(rules, history);
             StringBuilder output = new StringBuilder("Проверка:\n")
                     .append("Команд: ").append(result.getCommandCount())
                     .append(" из каталога (").append(result.getConditionCount()).append(" условий, ")
@@ -190,144 +161,6 @@ public final class MainActivity extends Activity {
         } catch (org.json.JSONException error) {
             resultView.setText("Не удалось прочитать локальную историю боёв: " + error.getMessage());
         }
-    }
-
-    private AutoCompleteTextView addAutocomplete(LinearLayout page, String label, Map<String, JSONObject> entries) {
-        TextView caption = new TextView(this);
-        caption.setText(label);
-        caption.setPadding(0, dp(8), 0, dp(2));
-        page.addView(caption);
-        AutoCompleteTextView field = new AutoCompleteTextView(this);
-        field.setThreshold(1);
-        field.setSingleLine(true);
-        field.setHint("Начните вводить название");
-        page.addView(field);
-        return field;
-    }
-
-    private void loadAiCatalog() {
-        try (InputStream input = getAssets().open(AI_CATALOG_ASSET)) {
-            byte[] data = readBounded(input, 2 * 1024 * 1024);
-            JSONObject root = new JSONObject(new String(data, StandardCharsets.UTF_8));
-            JSONArray commands = root.getJSONArray("commands");
-            List<String> conditions = new ArrayList<>();
-            List<String> actions = new ArrayList<>();
-            List<AiRuleCatalog.Entry> catalogEntries = new ArrayList<>();
-            for (int i = 0; i < commands.length(); i++) {
-                JSONObject entry = commands.getJSONObject(i);
-                String kind = entry.optString("kind", "");
-                String code = entry.optString("id", "");
-                String english = entry.optString("name_en", "").trim();
-                String russian = entry.optString("name_ru", "").trim();
-                if ((!"condition".equals(kind) && !"action".equals(kind))
-                        || code.isEmpty() || english.isEmpty()) continue;
-                catalogEntries.add(new AiRuleCatalog.Entry(code, kind, english, russian,
-                        entry.optString("required_research_ru", "-")));
-                String display = code + " | " + english
-                        + (russian.isEmpty() || russian.equals(english) ? "" : " — " + russian);
-                if ("condition".equals(kind)) {
-                    conditionEntries.put(display, entry); conditions.add(display);
-                } else {
-                    actionEntries.put(display, entry); actions.add(display);
-                }
-            }
-            aiRuleCatalog = new AiRuleCatalog(catalogEntries);
-            conditionSelector.setAdapter(new ArrayAdapter<>(
-                    this, android.R.layout.simple_dropdown_item_1line, conditions));
-            actionSelector.setAdapter(new ArrayAdapter<>(
-                    this, android.R.layout.simple_dropdown_item_1line, actions));
-        } catch (Exception error) {
-            aiRuleCatalog = new AiRuleCatalog(Collections.emptyList());
-            conditionSelector.setEnabled(false);
-            actionSelector.setEnabled(false);
-            rulesSummary.setText("Не удалось загрузить встроенный каталог ИИ: " + error.getMessage());
-        }
-    }
-
-    private void loadAiScript() {
-        String profile = activeProfile();
-        String serialized = getSharedPreferences(PROFILE_PREFERENCES, MODE_PRIVATE)
-                .getString(profileKey(profile, "ai_script"), "[]");
-        try {
-            currentScript = new JSONArray(serialized);
-        } catch (JSONException error) {
-            currentScript = new JSONArray();
-            resultView.setText("Не удалось прочитать сценарий ИИ профиля «" + profile + "»: "
-                    + error.getMessage());
-        }
-    }
-
-    private void appendAiCommand() {
-        JSONObject condition = conditionEntries.get(conditionSelector.getText().toString());
-        JSONObject action = actionEntries.get(actionSelector.getText().toString());
-        if (condition == null || action == null) {
-            resultView.setText("Выберите условие и действие из предложенного каталога.");
-            return;
-        }
-        try {
-            currentScript.put(createAiCommand(condition, action));
-            persistAiScript();
-            renderAiScript();
-            conditionSelector.setText("");
-            actionSelector.setText("");
-            resultView.setText("Команда добавлена в сценарий профиля «" + activeProfile() + "».");
-        } catch (JSONException error) {
-            resultView.setText("Не удалось добавить команду: " + error.getMessage());
-        }
-    }
-
-    private void clearAiScript() {
-        currentScript = new JSONArray();
-        persistAiScript();
-        renderAiScript();
-        resultView.setText("Локальный сценарий ИИ очищен для профиля «" + activeProfile() + "».");
-    }
-
-    private void renderAiScript() {
-        if (rulesSummary == null) {
-            return;
-        }
-        StringBuilder text = new StringBuilder("Профиль: ").append(activeProfile())
-                .append("\nКоманд: ").append(currentScript.length()).append('\n');
-        for (int i = 0; i < currentScript.length(); i++) {
-            JSONObject command = currentScript.optJSONObject(i);
-            if (command == null) {
-                continue;
-            }
-            text.append(i + 1).append(". ")
-                    .append(command.optString("condition_name_ru",
-                            command.optString("condition_name")))
-                    .append(" → ")
-                    .append(command.optString("action_name_ru",
-                            command.optString("action_name")))
-                    .append(" [")
-                    .append(command.optString("condition_code"))
-                    .append(" / ")
-                    .append(command.optString("action_code"))
-                    .append("]\n");
-        }
-        rulesSummary.setText(text.toString());
-    }
-
-    private void persistAiScript() {
-        getSharedPreferences(PROFILE_PREFERENCES, MODE_PRIVATE)
-                .edit()
-                .putString(profileKey(activeProfile(), "ai_script"), currentScript.toString())
-                .apply();
-    }
-
-    private String currentScriptKey() {
-        StringBuilder key = new StringBuilder();
-        for (int i = 0; i < currentScript.length(); i++) {
-            JSONObject command = currentScript.optJSONObject(i);
-            if (command != null) {
-                key.append(command.optString("condition_code"))
-                        .append("->")
-                        .append(command.optString("action_code"))
-                        .append('\n');
-            }
-        }
-        return key.toString();
     }
 
     private String activeProfile() {
@@ -906,8 +739,7 @@ public final class MainActivity extends Activity {
                         getSharedPreferences(PROFILE_PREFERENCES, MODE_PRIVATE)
                                 .edit().putString("active_profile", profileName).apply();
                         updateSavedShips.run();
-                        loadAiScript();
-                        renderAiScript();
+                        aiEditor.onProfileChanged();
                         builderStatus.setText("Макет «" + name + "» сохранён только в профиле «"
                                 + profileName + "» на этом устройстве.");
                     } catch (JSONException error) {
@@ -1566,7 +1398,7 @@ public final class MainActivity extends Activity {
             validatePlayedCrew(playedCrew, parseCandidates(crewInput.getText().toString()));
             JSONArray history = getHistory();
             JSONObject entry = new JSONObject();
-            entry.put("rules", currentScriptKey());
+            entry.put("rules", aiEditor.currentScriptKey());
             entry.put("crew", playedCrew);
             entry.put("won", won);
             entry.put("rating", rating);
@@ -1582,22 +1414,6 @@ public final class MainActivity extends Activity {
         } catch (IllegalArgumentException error) {
             resultView.setText(error.getMessage());
         }
-    }
-
-    private static JSONObject createAiCommand(JSONObject condition, JSONObject action)
-            throws JSONException {
-        JSONObject command = new JSONObject();
-        command.put("condition_code", condition.optString("id"));
-        command.put("condition_name", condition.optString("name_en"));
-        command.put("condition_name_ru", condition.optString("name_ru"));
-        command.put("condition_research", condition.optString("required_research_ru", ""));
-        command.put("condition_semantics_verified", condition.optString("semantics_verified", "no"));
-        command.put("action_code", action.optString("id"));
-        command.put("action_name", action.optString("name_en"));
-        command.put("action_name_ru", action.optString("name_ru"));
-        command.put("action_research", action.optString("required_research_ru", ""));
-        command.put("action_semantics_verified", action.optString("semantics_verified", "no"));
-        return command;
     }
 
     private static byte[] readBounded(InputStream stream, int maximumBytes) throws Exception {
