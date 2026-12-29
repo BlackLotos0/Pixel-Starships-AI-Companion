@@ -28,8 +28,8 @@ jobs:
       - name: Install Android SDK
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Test core and build debug APK
-        run: bash ./gradlew :core:selfTest :app:assembleDebug
+      - name: Test core and app JVM suite, then build debug APK
+        run: bash ./gradlew :core:selfTest :app:testDebugUnitTest :app:assembleDebug
       - name: Verify APK package metadata and signature
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk

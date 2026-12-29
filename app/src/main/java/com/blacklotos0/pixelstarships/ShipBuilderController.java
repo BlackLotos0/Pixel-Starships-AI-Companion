@@ -340,9 +340,10 @@ JSONObject currentSnapshot() {
                     int hullPosition = hullsSpinner.getSelectedItemPosition();
                     selectedHull[0] = hullPosition >= 0 && hullPosition < hullItems.size()
                             ? hullItems.get(hullPosition) : hullItems.get(0);
-                    if (selectedHull[0] != null && !"custom".equals(selectedHull[0].optString("id"))) {
-                        gridSize[0] = Math.max(1, selectedHull[0].optInt("columns", 10));
-                        gridSize[1] = Math.max(1, selectedHull[0].optInt("rows", 8));
+                    int[] hullSize = hullDimensions(selectedHull[0]);
+                    if (hullSize != null) {
+                        gridSize[0] = hullSize[0];
+                        gridSize[1] = hullSize[1];
                         String hullMask = selectedHull[0].optString("mask", "");
                         selectedMask[0] = isUsableHullMask(hullMask, gridSize[0], gridSize[1])
                                 ? hullMask : "";
@@ -350,8 +351,10 @@ JSONObject currentSnapshot() {
                         rows.setText(String.valueOf(gridSize[1]));
                         columns.setEnabled(false);
                         rows.setEnabled(false);
-                        hullNote.setText("PixyShip: " + selectedHull[0].optString("name")
-                                + ", уровень " + selectedHull[0].optInt("level", 1)
+                        hullNote.setText("PixyShip сообщил размеры для "
+                                + selectedHull[0].optString("name")
+                                + ", " + PixyShipCatalogRepository.hullLevelLabel(selectedHull[0])
+                                + "; источник сторонний, не официальный"
                                 + (selectedMask[0].isEmpty()
                                 ? ". Достоверная маска корпуса отсутствует — используется сетка без проверки формы."
                                 : ". Отсеки вне формы корпуса будут заблокированы."));
@@ -361,7 +364,10 @@ JSONObject currentSnapshot() {
                         gridSize[0] = parseBoundedDimension(columns, 10);
                         gridSize[1] = parseBoundedDimension(rows, 8);
                         selectedMask[0] = "";
-                        hullNote.setText("Без доступных данных корпуса используется свободная прямоугольная сетка.");
+                        hullNote.setText(selectedHull[0] == null
+                                || "custom".equals(selectedHull[0].optString("id"))
+                                ? "Без данных корпуса используется свободная прямоугольная сетка."
+                                : "Размер корпуса неизвестен; текущая свободная сетка не подтверждает форму или вместимость корпуса.");
                     }
                     grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
                     updateRoomLimitStatus.run();
@@ -781,6 +787,35 @@ private static List<JSONObject> roomList(JSONArray rooms) {
                 return result;
     }
 
+static int[] hullDimensions(JSONObject hull) {
+    if (hull == null || "custom".equalsIgnoreCase(hull.optString("id", "custom"))) {
+        return null;
+    }
+    int columns = positiveBoundedDimension(hull.opt("columns"));
+    int rows = positiveBoundedDimension(hull.opt("rows"));
+    return columns > 0 && rows > 0 ? new int[]{columns, rows} : null;
+}
+
+private static int positiveBoundedDimension(Object value) {
+    if (value instanceof String) {
+        String text = ((String) value).trim();
+        if (!text.matches("[0-9]+")) {
+            return 0;
+        }
+        try {
+            value = Integer.parseInt(text);
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+    if (!(value instanceof Number)) {
+        return 0;
+    }
+    double dimension = ((Number) value).doubleValue();
+    return dimension >= 1 && dimension <= 30 && dimension == Math.rint(dimension)
+            ? (int) dimension : 0;
+}
+
 private static int[] roomDimensions(JSONObject room) {
                 int width = room.optInt("width", 0);
                 int height = room.optInt("height", 0);
@@ -790,7 +825,7 @@ private static int[] roomDimensions(JSONObject room) {
                 return RoomDimensions.parse(room.optString("values", ""));
     }
 
-private static void resolveLegacyPlacementDimensions(JSONArray placements, List<JSONObject> catalog) {
+static void resolveLegacyPlacementDimensions(JSONArray placements, List<JSONObject> catalog) {
         for (int i = 0; i < placements.length(); i++) {
             JSONObject placement = placements.optJSONObject(i);
             if (placement == null || (placement.optInt("width", 0) > 0 && placement.optInt("height", 0) > 0)) {
@@ -840,7 +875,7 @@ private static boolean placementFitsMask(int x, int y, int width, int height, in
                  return ShipPlacementValidator.fitsMask(x, y, width, height, columns, mask);
      }
 
-private static boolean isUsableHullMask(String mask, int columns, int rows) {
+static boolean isUsableHullMask(String mask, int columns, int rows) {
                  return ShipPlacementValidator.isValidMask(mask, columns, rows);
      }
 
@@ -889,8 +924,7 @@ private static void upsertHull(List<JSONObject> hulls, List<String> labels, JSON
      }
 
  private static String hullLabel(JSONObject hull) {
-                 return hull.optString("name", "Корпус") + " • ур. " + hull.optInt("level", 1)
-                         + " • ID " + hull.optString("id");
+                 return PixyShipCatalogRepository.hullLabel(hull);
      }
 
 private static List<Integer> availableRoomLevels(JSONObject room) {

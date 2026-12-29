@@ -50,4 +50,7 @@ android {
 dependencies {
     implementation project(":core")
     implementation "cz.adaptech.tesseract4android:tesseract4android:4.9.0"
+
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.json:json:20240303"
 }
