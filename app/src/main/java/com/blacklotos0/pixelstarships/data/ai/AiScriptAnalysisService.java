@@ -65,7 +65,7 @@ public final class AiScriptAnalysisService {
                 records, activeProfile, scriptKey, selectedCrewIds);
         List<StrategyAnalyzer.Diagnostic> diagnostics = new StrategyAnalyzer().analyze(
                 catalog, rules, stats.getWins(), stats.getLosses());
-        return new AnalysisReport(catalog.conditionCount(), catalog.actionCount(), diagnostics, stats,
+        return new AnalysisReport(catalog.conditionCount(), catalog.actionCount(), rules, diagnostics, stats,
                 activeProfile, scriptKey, selectedCrewIds);
     }
 
@@ -86,6 +86,7 @@ public final class AiScriptAnalysisService {
     public static final class AnalysisReport {
         private final int conditionCount;
         private final int actionCount;
+        private final List<StrategyAnalyzer.Rule> rules;
         private final List<StrategyAnalyzer.Diagnostic> diagnostics;
         private final List<String> findings;
         private final BattleHistoryStats.Summary historyStats;
@@ -94,11 +95,13 @@ public final class AiScriptAnalysisService {
         private final List<String> selectedCrewIds;
 
         AnalysisReport(int conditionCount, int actionCount,
+                       List<StrategyAnalyzer.Rule> rules,
                        List<StrategyAnalyzer.Diagnostic> diagnostics,
                        BattleHistoryStats.Summary historyStats, String activeProfile,
                        String scriptKey, List<String> selectedCrewIds) {
             this.conditionCount = conditionCount;
             this.actionCount = actionCount;
+            this.rules = Collections.unmodifiableList(new ArrayList<>(rules));
             this.diagnostics = Collections.unmodifiableList(new ArrayList<>(diagnostics));
             List<String> messages = new ArrayList<>();
             for (StrategyAnalyzer.Diagnostic diagnostic : diagnostics) messages.add(diagnostic.getMessage());
@@ -123,6 +126,22 @@ public final class AiScriptAnalysisService {
             catalog.put("condition_count", conditionCount);
             catalog.put("action_count", actionCount);
             root.put("catalog", catalog);
+
+            JSONArray ruleRows = new JSONArray();
+            for (int i = 0; i < rules.size(); i++) {
+                StrategyAnalyzer.Rule rule = rules.get(i);
+                JSONObject row = new JSONObject();
+                row.put("line_number", i + 1);
+                row.put("present", rule != null);
+                if (rule != null) {
+                    row.put("condition_code", rule.getConditionCode());
+                    row.put("action_code", rule.getActionCode());
+                    row.put("condition_name", rule.getConditionName());
+                    row.put("action_name", rule.getActionName());
+                }
+                ruleRows.put(row);
+            }
+            root.put("rules", ruleRows);
 
             JSONArray diagnosticRows = new JSONArray();
             int errors = 0;

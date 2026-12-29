@@ -6,6 +6,7 @@ AiScriptAnalysisService.AnalysisReport.toJson() emits a versioned JSON object. T
 
 - schema_version: currently 1.
 - catalog: condition_count and action_count from the loaded PSS1 local catalogue.
+- rules: ordered rule rows with 1-based line_number, present, condition/action codes, and saved labels. Missing rows are represented with present=false.
 - diagnostics: ordered diagnostic rows.
 - diagnostic_counts: counts of errors, warnings, and information.
 - scope: the exact profile, ordered script_key, and selected_crew_ids used for analysis.

@@ -78,6 +78,9 @@ public class AiScriptAnalysisServiceTest {
         assertEquals(1, diagnostic.getInt("line_number"));
         assertEquals(1, json.getJSONObject("diagnostic_counts").getInt("errors"));
         assertTrue(json.has("history"));
+        assertEquals(1, json.getJSONArray("rules").length());
+        assertEquals("C999", json.getJSONArray("rules").getJSONObject(0).getString("condition_code"));
+        assertEquals("A001", json.getJSONArray("rules").getJSONObject(0).getString("action_code"));
         assertEquals("Main ship", json.getJSONObject("scope").getString("profile"));
         assertEquals("C999->A001\n", json.getJSONObject("scope").getString("script_key"));
         assertEquals(0, json.getJSONObject("scope").getJSONArray("selected_crew_ids").length());
