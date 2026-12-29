@@ -654,6 +654,191 @@
       "role": "generator",
       "source": "Pixel Prestige — сторонний каталог",
       "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Shield Charger",
+      "power": 5,
+      "levels": [
+        3
+      ],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение в игре — транскрипция скриншота",
+      "source_file": "user-confirmed-room-parameters.md"
+    },
+    {
+      "name": "Shield Generator",
+      "power": 3,
+      "levels": [
+        17
+      ],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение в игре — транскрипция скриншота",
+      "source_file": "user-confirmed-room-parameters.md"
+    },
+    {
+      "name": "Shield Capacitor",
+      "power": 2,
+      "levels": [
+        9
+      ],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение в игре — транскрипция скриншота",
+      "source_file": "user-confirmed-room-parameters.md"
+    },
+    {
+      "name": "Cloak Generator",
+      "power": 5,
+      "levels": [
+        4
+      ],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение в игре — транскрипция скриншота",
+      "source_file": "user-confirmed-room-parameters.md"
+    },
+    {
+      "name": "Radar",
+      "power": 2,
+      "levels": [
+        8
+      ],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение в игре — транскрипция скриншота",
+      "source_file": "user-confirmed-room-parameters.md"
+    },
+    {
+      "name": "Engine",
+      "power": 3,
+      "levels": [
+        10
+      ],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение в игре — транскрипция скриншота",
+      "source_file": "user-confirmed-room-parameters.md"
+    },
+    {
+      "name": "Gamma Beam Emitter",
+      "power": 5,
+      "levels": [
+        14
+      ],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение в игре — транскрипция скриншота",
+      "source_file": "user-confirmed-room-parameters.md"
+    },
+    {
+      "name": "EMP Cannon",
+      "power": 5,
+      "levels": [
+        4
+      ],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение в игре — транскрипция скриншота",
+      "source_file": "user-confirmed-room-parameters.md"
+    },
+    {
+      "name": "Plasma Discharger",
+      "power": 3,
+      "levels": [
+        12
+      ],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение в игре — транскрипция скриншота",
+      "source_file": "user-confirmed-room-parameters.md"
+    },
+    {
+      "name": "Photon Phaser",
+      "power": 2,
+      "levels": [
+        8
+      ],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение в игре — транскрипция скриншота",
+      "source_file": "user-confirmed-room-parameters.md"
+    },
+    {
+      "name": "Anti Craft Laser",
+      "power": 2,
+      "levels": [
+        9
+      ],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение в игре — транскрипция скриншота",
+      "source_file": "user-confirmed-room-parameters.md"
+    },
+    {
+      "name": "Rocket Artillery Launcher",
+      "power": 4,
+      "levels": [
+        4
+      ],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение в игре — транскрипция скриншота",
+      "source_file": "user-confirmed-room-parameters.md"
+    },
+    {
+      "name": "Hangar",
+      "power": 5,
+      "levels": [
+        12
+      ],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение в игре — транскрипция скриншота",
+      "source_file": "user-confirmed-room-parameters.md"
+    },
+    {
+      "name": "Drone Hangar",
+      "power": 5,
+      "levels": [
+        6
+      ],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение в игре — транскрипция скриншота",
+      "source_file": "user-confirmed-room-parameters.md"
+    },
+    {
+      "name": "Tactical Hangar",
+      "power": 3,
+      "levels": [
+        2
+      ],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение в игре — транскрипция скриншота",
+      "source_file": "user-confirmed-room-parameters.md"
+    },
+    {
+      "name": "Android Studio",
+      "power": 3,
+      "levels": [
+        12
+      ],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение в игре — транскрипция скриншота",
+      "source_file": "user-confirmed-room-parameters.md"
+    },
+    {
+      "name": "Auxiliary Booster",
+      "power": 3,
+      "levels": [
+        1
+      ],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение в игре — транскрипция скриншота",
+      "source_file": "user-confirmed-room-parameters.md"
+    },
+    {
+      "name": "Viziri Mech Factory",
+      "power": 2,
+      "levels": [
+        2
+      ],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение в игре — транскрипция скриншота",
+      "source_file": "user-confirmed-room-parameters.md"
     }
-  ]
+  ],
+  "record_count": 83,
+  "supplemental_sources": [
+    "user-confirmed-room-parameters.md"
+  ],
+  "supplemental_user_confirmed_count": 18
 }
