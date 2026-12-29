@@ -215,7 +215,7 @@ public final class MainActivity extends Activity {
         addText(catalogPage, "Токен не входит в резервную копию приложения и не записывается в репозиторий. Для публичного репозитория загруженные записи будут видны всем.");
 
         addHeading(catalogPage, "Распознавание текста со скриншота");
-        addText(catalogPage, "Выберите скриншот из галереи. Текст распознаётся на устройстве; изображение никуда не отправляется. Сейчас распознаётся латиница (английский текст игры).");
+        addText(catalogPage, "Выберите скриншот из галереи. Текст распознаётся на устройстве; изображение никуда не отправляется. После распознавания можно передать подходящие значения экипажа и параметров боя в симулятор.");
         addButton(catalogPage, "Выбрать скриншот и распознать текст").setOnClickListener(view -> {
             Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             picker.addCategory(Intent.CATEGORY_OPENABLE);
@@ -229,6 +229,11 @@ public final class MainActivity extends Activity {
         screenshotTextInput.setMaxLines(14);
         screenshotTextInput.setSingleLine(false);
         catalogPage.addView(screenshotTextInput, new LinearLayout.LayoutParams(-1, -2));
+        addButton(catalogPage, "Передать данные в симулятор").setOnClickListener(view -> {
+            String message = simulatorController.importScreenshotText(screenshotTextInput.getText().toString());
+            if (resultView != null) resultView.setText(message);
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        });
         addButton(catalogPage, "Скопировать распознанный текст").setOnClickListener(view -> {
             String text = screenshotTextInput.getText().toString();
             if (text.trim().isEmpty()) { Toast.makeText(this, "Сначала распознайте скриншот.", Toast.LENGTH_SHORT).show(); return; }

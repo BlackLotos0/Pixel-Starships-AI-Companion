@@ -176,6 +176,54 @@ final class SimulatorController {
 
     List<CrewCandidate> getCandidates() { return parseCandidates(crewInput.getText().toString()); }
 
+    /** Imports only values that match the simulator's explicit input schema. */
+    String importScreenshotText(String rawText) {
+        if (rawText == null || rawText.trim().isEmpty())
+            return "Нет распознанного текста для импорта.";
+        List<String> crewLines = new ArrayList<>();
+        int crewCount = 0;
+        Integer attack = null, defense = null, enemyAttack = null, enemyDefense = null;
+        java.util.regex.Pattern crewPattern = java.util.regex.Pattern.compile("^(.{1,40}?)\\s*[=:]\\s*(\\d{1,3})\\s*$");
+        for (String line : rawText.split("\\R")) {
+            String value = line.trim();
+            if (value.isEmpty()) continue;
+            String lower = value.toLowerCase(Locale.ROOT);
+            java.util.regex.Matcher crewMatch = crewPattern.matcher(value);
+            if (crewMatch.matches()) {
+                try {
+                    CrewCandidate candidate = new CrewCandidate(crewMatch.group(1).trim(), Integer.parseInt(crewMatch.group(2)));
+                    crewLines.add(candidate.getName() + "=" + candidate.getRating());
+                    crewCount++;
+                } catch (IllegalArgumentException ignored) { /* OCR noise is not imported. */ }
+                continue;
+            }
+            java.util.regex.Matcher number = java.util.regex.Pattern.compile("(\\d{1,3})").matcher(value);
+            if (!number.find()) continue;
+            int parsed;
+            try { parsed = Integer.parseInt(number.group(1)); } catch (NumberFormatException ignored) { continue; }
+            if (!validRating(parsed)) continue;
+            if (containsAny(lower, "ваша атака", "your attack", "атака вашего корабля")) attack = parsed;
+            else if (containsAny(lower, "ваша защита", "your defense", "защита вашего корабля")) defense = parsed;
+            else if (containsAny(lower, "атака соперника", "enemy attack", "атака противника")) enemyAttack = parsed;
+            else if (containsAny(lower, "защита соперника", "enemy defense", "защита противника")) enemyDefense = parsed;
+        }
+        if (!crewLines.isEmpty()) crewInput.setText(android.text.TextUtils.join("\n", crewLines));
+        int contextCount = 0;
+        if (attack != null) { attackInput.setText(String.valueOf(attack)); contextCount++; }
+        if (defense != null) { defenseInput.setText(String.valueOf(defense)); contextCount++; }
+        if (enemyAttack != null) { enemyAttackInput.setText(String.valueOf(enemyAttack)); contextCount++; }
+        if (enemyDefense != null) { enemyDefenseInput.setText(String.valueOf(enemyDefense)); contextCount++; }
+        if (crewCount == 0 && contextCount == 0)
+            return "Подходящих полей не найдено. Для экипажа используйте строки Имя=оценка, для параметров — подписи атаки/защиты и число 0–100. Ничего не изменено.";
+        return "В симулятор передано: членов экипажа — " + crewCount + ", параметров боя — " + contextCount
+                + ". Проверьте значения на вкладке «Экипаж» перед запуском расчёта.";
+    }
+
+    private static boolean containsAny(String text, String... terms) {
+        for (String term : terms) if (text.contains(term)) return true;
+        return false;
+    }
+
     void runTrainingHypotheses(JSONObject report, String currentRules, java.util.concurrent.Executor executor) {
         if (executor == null) { resultSink.accept("Не удалось запустить фоновый расчёт симулятора."); return; }
         final List<CrewCandidate> rosterSnapshot = new ArrayList<>(savedRoster);
