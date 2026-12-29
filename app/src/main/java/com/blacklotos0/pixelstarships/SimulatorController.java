@@ -7,6 +7,7 @@ import android.widget.LinearLayout;
 import com.blacklotos0.pixelstarships.core.BattleSimulator;
 import com.blacklotos0.pixelstarships.core.BattleContext;
 import com.blacklotos0.pixelstarships.core.AiScriptAudit;
+import com.blacklotos0.pixelstarships.core.EnergyBalanceCalculator;
 import com.blacklotos0.pixelstarships.core.CrewCandidate;
 import com.blacklotos0.pixelstarships.core.SimulationResult;
 import com.blacklotos0.pixelstarships.core.BattleSimulator.CrewPair;
@@ -320,6 +321,40 @@ final class SimulatorController {
     private static boolean validRating(int value) { return value >= 0 && value <= 100; }
 
 
+    private void appendEnergyDiagnostics(StringBuilder text, JSONObject shipSnapshot) {
+        if (shipSnapshot == null) { text.append("\nЭнергия: нет активного макета.\n"); return; }
+        try {
+            StringBuilder raw = new StringBuilder();
+            try (java.io.InputStream input = host.getAssets().open("room-energy-snapshot.json")) {
+                byte[] buffer = new byte[4096]; int count;
+                while ((count = input.read(buffer)) != -1) raw.append(new String(buffer, 0, count, java.nio.charset.StandardCharsets.UTF_8));
+            }
+            JSONObject root = new JSONObject(raw.toString()); JSONArray records = root.getJSONArray("records");
+            List<EnergyBalanceCalculator.EnergyRecord> snapshot = new ArrayList<>();
+            for (int i = 0; i < records.length(); i++) {
+                JSONObject record = records.optJSONObject(i); if (record == null) continue;
+                JSONArray levelsJson = record.optJSONArray("levels");
+                int[] levels = new int[levelsJson == null ? 0 : levelsJson.length()];
+                for (int j = 0; j < levels.length; j++) levels[j] = levelsJson.optInt(j);
+                snapshot.add(new EnergyBalanceCalculator.EnergyRecord(record.optString("name"), record.optInt("power"),
+                        levels, "generator".equals(record.optString("role")), record.optString("source")));
+            }
+            JSONArray rooms = shipSnapshot.optJSONArray("rooms"); List<EnergyBalanceCalculator.InstalledRoom> installed = new ArrayList<>();
+            if (rooms != null) for (int i = 0; i < rooms.length(); i++) {
+                JSONObject room = rooms.optJSONObject(i);
+                if (room != null) installed.add(new EnergyBalanceCalculator.InstalledRoom(room.optString("name"), room.optInt("level", 0)));
+            }
+            EnergyBalanceCalculator.Result energy = EnergyBalanceCalculator.calculate(installed, snapshot);
+            text.append("\nЭнергия по известным максимальным значениям: генерация ").append(energy.generation)
+                    .append("; потребление ").append(energy.consumption).append("; разница ").append(energy.knownDifference())
+                    .append("; точных совпадений ").append(energy.matchedRooms).append("/").append(energy.totalRooms).append(".\n")
+                    .append("Это не фактическое распределение Power по Priority.\n");
+            if (!energy.isComplete()) for (String unknown : energy.unknownRooms) text.append("Неизвестно: ").append(unknown).append("\n");
+        } catch (Exception error) {
+            text.append("\nЭнергия: не удалось прочитать точный справочник (" ).append(error.getMessage()).append(").\n");
+        }
+    }
+
     private static boolean hasInstalledRoom(JSONObject shipSnapshot, String roomName, int roomLevel) {
         if (shipSnapshot == null || roomName == null || roomName.trim().isEmpty()) return false;
         JSONArray rooms = shipSnapshot.optJSONArray("rooms");
@@ -395,6 +430,7 @@ private void simulate() {
                     .append("\nAI runtime пока блокирует неподтверждённые команды и строки без привязки к отсеку.\n")
                     .append("Оценка экипажа (условная модель, 500 прогонов; НЕ симуляция боя кораблей):\n");
             for (String finding : aiAudit.findings) text.append("• ").append(finding).append("\n");
+            appendEnergyDiagnostics(text, shipSnapshot);
             for (int i = 0; i < Math.min(5, results.size()); i++) {
                 SimulationResult result = results.get(i);
                 text.append(i + 1).append(". ").append(result.getCrew())
