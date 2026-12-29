@@ -1,5 +1,7 @@
 package com.blacklotos0.pixelstarships;
 
+import com.blacklotos0.pixelstarships.core.RestoreTransaction;
+
 import android.content.Context;
 import android.content.SharedPreferences;
 
@@ -9,6 +11,7 @@ import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -63,7 +66,41 @@ final class PreferencesBackupManager {
             json.append(buffer, 0, count);
             if (json.length() > 20 * 1024 * 1024) throw new IOException("Файл резервной копии слишком большой.");
         }
-        JSONObject root = new JSONObject(json.toString());
+        String state = json.toString();
+        decodeBackup(state); // Reject a bad file before anything is touched.
+        try {
+            transaction().replace(state);
+        } catch (IOException | JSONException | RuntimeException failure) {
+            throw failure;
+        } catch (Exception failure) {
+            throw new IOException(failure);
+        }
+    }
+
+    /** Rolls back a restore that was interrupted. Call before preferences are read. */
+    boolean recoverInterruptedRestore() throws Exception {
+        return transaction().recover();
+    }
+
+    private RestoreTransaction transaction() {
+        File journal = new File(context.getNoBackupFilesDir(), "restore-journal.json");
+        return new RestoreTransaction(journal, new RestoreTransaction.Store() {
+            @Override
+            public String snapshot() throws Exception {
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                writeBackup(output);
+                return output.toString("UTF-8");
+            }
+
+            @Override
+            public void apply(String state) throws Exception {
+                applyPreferences(decodeBackup(state));
+            }
+        });
+    }
+
+    private Map<String, Map<String, Object>> decodeBackup(String state) throws JSONException {
+        JSONObject root = new JSONObject(state);
         if (!"pixel-starships-ai-companion-backup".equals(root.optString("format"))
                 || root.optInt("version", -1) != FORMAT_VERSION
                 || !context.getPackageName().equals(root.optString("package"))) {
@@ -79,7 +116,10 @@ final class PreferencesBackupManager {
             }
             decoded.put(name, decodePreferences(files.getJSONObject(name)));
         }
-        // Validate the entire archive before modifying any live preference file.
+        return decoded;
+    }
+
+    private void applyPreferences(Map<String, Map<String, Object>> decoded) throws IOException {
         File directory = new File(context.getApplicationInfo().dataDir, "shared_prefs");
         File[] current = directory.listFiles((dir, name) -> name.endsWith(".xml") && !name.endsWith(".xml.bak"));
         if (current != null) {
@@ -91,8 +131,8 @@ final class PreferencesBackupManager {
             }
         }
         for (Map.Entry<String, Map<String, Object>> file : decoded.entrySet()) {
-            SharedPreferences prefs = context.getSharedPreferences(file.getKey(), Context.MODE_PRIVATE);
-            SharedPreferences.Editor editor = prefs.edit().clear();
+            SharedPreferences target = context.getSharedPreferences(file.getKey(), Context.MODE_PRIVATE);
+            SharedPreferences.Editor editor = target.edit().clear();
             for (Map.Entry<String, Object> item : file.getValue().entrySet()) {
                 Object value = item.getValue();
                 if (value instanceof String) editor.putString(item.getKey(), (String) value);

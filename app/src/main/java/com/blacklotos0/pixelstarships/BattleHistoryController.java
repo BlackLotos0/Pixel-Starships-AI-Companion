@@ -53,6 +53,7 @@ final class BattleHistoryController {
     private Spinner historyRecordSpinner;
     private final List<Integer> visibleHistoryIndices = new ArrayList<>();
     private TextView scenarioStatsView;
+    private TextView calibrationQualityView;
     private Supplier<Map<String, String>> scenarioDescriptorSupplier;
     private Map<String, BattleContext> latestModelContexts = new HashMap<>();
     private String latestModelContextsRulesKey;
@@ -144,6 +145,9 @@ final class BattleHistoryController {
         page.addView(contextHint);
         host.addButton(page, "Сохранить результат боя").setOnClickListener(view -> saveBattle());
         refreshContextInputs();
+        calibrationQualityView = new TextView(activity);
+        page.addView(calibrationQualityView);
+        refreshCalibrationQuality();
         host.addButton(page, "Сбросить обучение").setOnClickListener(view -> confirmLearningReset());
         host.addHeading(page, "История боёв");
         historyProfileSpinner = new Spinner(activity);
@@ -291,7 +295,7 @@ void addScenarioComparison(LinearLayout page, Supplier<Map<String, String>> desc
             JSONArray history = getHistory();
             for (int i = 0; i < history.length(); i++) {
                 JSONObject item = history.optJSONObject(i);
-                if (item == null || !BattleHistoryProfileMatcher.belongsToProfile(item.optString("profile", ""), profile)) continue;
+                if (!isUsableHistoryRecord(item) || !BattleHistoryProfileMatcher.belongsToProfile(item.optString("profile", ""), profile)) continue;
                 int[] stats = totals.get(item.optString("rules", ""));
                 if (stats == null) continue;
                 stats[1]++;
@@ -312,7 +316,21 @@ void addScenarioComparison(LinearLayout page, Supplier<Map<String, String>> desc
         }
     }
 
+private void refreshCalibrationQuality() {
+        if (calibrationQualityView == null) return;
+        com.blacklotos0.pixelstarships.core.CrewLearningModel model = getLearningModelSafe();
+        int count = model.getContextualBattles();
+        if (!model.hasCalibrationQuality()) {
+            calibrationQualityView.setText("Качество прогноза\nНужно 20 валидных сохранённых прогнозов, сейчас " + count + ".");
+            return;
+        }
+        calibrationQualityView.setText(String.format(java.util.Locale.ROOT,
+                "Качество прогноза\nТочность: %.1f%%\nBrier score: %.3f\nВалидных прогнозов: %d",
+                model.getCalibrationAccuracy() * 100.0, model.getBrierScore(), count));
+    }
+
 private void refreshHistoryViews() {
+        refreshCalibrationQuality();
         if (historyProfileSpinner == null || historyRecordSpinner == null) return;
         try {
             String selected = historyProfileSpinner.getSelectedItem() == null ? "Все профили" : historyProfileSpinner.getSelectedItem().toString();
@@ -344,12 +362,18 @@ private void refreshHistoryViews() {
                 String profile = item.optString("profile", "Старые записи без профиля");
                 if (!"Все профили".equals(filter) && !filter.equals(profile)) continue;
                 visibleHistoryIndices.add(i);
-                String outcome = item.optBoolean("won") ? "Победа" : "Поражение";
+                String status = historyRecordStatus(item);
                 String when = DateFormat.getDateTimeInstance().format(new Date(item.optLong("timestamp", 0)));
-                String label = when + " • " + outcome + " • " + item.optString("crew", "Экипаж не указан") + " • " + profile;
-                String note = item.optString("note", ""); String reason = item.optString("loss_reason", "");
-                if (!note.isEmpty()) label += " • " + note;
-                if (!reason.isEmpty()) label += " • Причина: " + reason;
+                String label;
+                if (status != null) {
+                    label = when + " • ⚠ " + status + " • " + profile;
+                } else {
+                    String outcome = item.optBoolean("won") ? "Победа" : "Поражение";
+                    label = when + " • " + outcome + " • " + item.optString("crew", "Экипаж не указан") + " • " + profile;
+                    String note = item.optString("note", ""); String reason = item.optString("loss_reason", "");
+                    if (!note.isEmpty()) label += " • " + note;
+                    if (!reason.isEmpty()) label += " • Причина: " + reason;
+                }
                 labels.add(label);
             }
         } catch (JSONException error) { resultSink.accept("Не удалось прочитать историю: " + error.getMessage()); }
@@ -376,37 +400,246 @@ private void refreshHistoryViews() {
 
 JSONArray getHistory() throws org.json.JSONException {
         String stored = preferences.getString(PREFERENCES, "history", "[]");
-        JSONArray source = new JSONArray(stored);
-        JSONArray migrated = new JSONArray();
-        boolean changed = false;
-        for (int i = 0; i < source.length(); i++) {
-            JSONObject item = source.optJSONObject(i);
-            if (item == null) { migrated.put(source.get(i)); continue; }
-            JSONObject copy = new JSONObject(item.toString());
-            JSONObject legacy = copy.optJSONObject("model_context");
-            JSONObject context = copy.optJSONObject("ctx");
-            if (context == null && legacy != null) {
-                context = new JSONObject();
-                context.put("schema", BattleContext.SCHEMA_VERSION);
-                context.put("attack", legacy.optInt("your_attack", copy.optInt("attack", 0)));
-                context.put("defense", legacy.optInt("your_defense", copy.optInt("defense", 0)));
-                context.put("enemy_attack", legacy.optInt("enemy_attack", copy.optInt("enemy_attack", 0)));
-                context.put("enemy_defense", legacy.optInt("enemy_defense", copy.optInt("enemy_defense", 0)));
-                double oldPrediction = legacy.optDouble("model_win_probability", 0.5);
-                context.put("base_probability", oldPrediction);
-                JSONObject oldRatings = legacy.optJSONObject("ratings");
-                context.put("ratings", oldRatings == null ? new JSONObject() : new JSONObject(oldRatings.toString()));
-                copy.put("ctx", context);
-                if (!copy.has("predicted")) copy.put("predicted", oldPrediction);
-                changed = true;
+        HistoryMigration.Result result = HistoryMigration.migrate(new JSONArray(stored));
+        if (result.changed) preferences.putString(PREFERENCES, "history", result.records.toString());
+        return result.records;
+    }
+
+    /**
+     * Pure JSON migration logic kept independent from Android UI and SharedPreferences
+     * so the complete compatibility contract can be exercised by local JVM tests.
+     */
+    static final class HistoryMigration {
+        static final class Result {
+            final JSONArray records;
+            final boolean changed;
+            Result(JSONArray records, boolean changed) {
+                this.records = records;
+                this.changed = changed;
             }
-            if (copy.optInt("schema", 1) < 2 || copy.optInt("record_version", 1) < 2) {
-                copy.put("schema", 2); copy.put("record_version", 2); changed = true;
-            }
-            migrated.put(copy);
         }
-        if (changed) preferences.putString(PREFERENCES, "history", migrated.toString());
-        return migrated;
+
+        static Result migrate(JSONArray source) throws JSONException {
+            JSONArray migrated = new JSONArray();
+            boolean changed = false;
+            for (int i = 0; i < source.length(); i++) {
+                Object raw = source.get(i);
+                JSONObject item = source.optJSONObject(i);
+                if (item == null) {
+                    migrated.put(raw);
+                    continue;
+                }
+
+                int outerSchema = readSchemaVersion(item, "schema", 1);
+                int recordVersion = readSchemaVersion(item, "record_version", 1);
+                if (!BattleContext.isMigratableSchemaVersion(outerSchema)
+                        || !BattleContext.isMigratableSchemaVersion(recordVersion)) {
+                    migrated.put(raw);
+                    continue;
+                }
+                // Version-one history is immutable by contract. Read it as legacy data without
+                // upgrading its outer or nested schema and without inventing a model context.
+                if (outerSchema < BattleContext.SCHEMA_VERSION
+                        || recordVersion < BattleContext.SCHEMA_VERSION) {
+                    migrated.put(raw);
+                    continue;
+                }
+
+                boolean hasContext = item.has("ctx");
+                boolean hasLegacyContext = item.has("model_context");
+                if (hasContext && hasLegacyContext) {
+                    migrated.put(raw);
+                    continue;
+                }
+
+                JSONObject copy = new JSONObject(item.toString());
+                JSONObject context = null;
+                if (hasContext) {
+                    context = item.optJSONObject("ctx");
+                    if (context == null) {
+                        migrated.put(raw);
+                        continue;
+                    }
+                    int contextVersion = readSchemaVersion(context, "schema", -1);
+                    if (contextVersion == 1) {
+                        context = migrateV1Context(context);
+                        if (context == null) {
+                            migrated.put(raw);
+                            continue;
+                        }
+                        copy.put("ctx", context);
+                    } else if (BattleContext.isSupportedSchemaVersion(contextVersion)) {
+                        if (!isValidV2Context(context)) {
+                            migrated.put(raw);
+                            continue;
+                        }
+                    } else {
+                        migrated.put(raw);
+                        continue;
+                    }
+                } else if (hasLegacyContext) {
+                    JSONObject legacy = item.optJSONObject("model_context");
+                    if (legacy == null) {
+                        migrated.put(raw);
+                        continue;
+                    }
+                    context = migrateLegacyModelContext(legacy, item);
+                    if (context == null) {
+                        migrated.put(raw);
+                        continue;
+                    }
+                    copy.put("ctx", context);
+                    copy.remove("model_context");
+                    Double oldPrediction = readProbability(legacy, "model_win_probability");
+                    if (oldPrediction != null && !copy.has("predicted")) copy.put("predicted", oldPrediction);
+                }
+
+                if (outerSchema != BattleContext.SCHEMA_VERSION
+                        || recordVersion != BattleContext.SCHEMA_VERSION) {
+                    copy.put("schema", BattleContext.SCHEMA_VERSION);
+                    copy.put("record_version", BattleContext.SCHEMA_VERSION);
+                }
+                if (hasLegacyContext
+                        || (hasContext && readSchemaVersion(item.optJSONObject("ctx"), "schema", -1) == 1)
+                        || outerSchema != BattleContext.SCHEMA_VERSION
+                        || recordVersion != BattleContext.SCHEMA_VERSION) {
+                    changed = true;
+                }
+                migrated.put(copy);
+            }
+            return new Result(migrated, changed);
+        }
+
+        static String status(JSONObject item) {
+            if (item == null) return "Повреждённая запись";
+            int schema = readSchemaVersion(item, "schema", 1);
+            int recordVersion = readSchemaVersion(item, "record_version", 1);
+            if (!BattleContext.isMigratableSchemaVersion(schema)
+                    || !BattleContext.isMigratableSchemaVersion(recordVersion)) {
+                return "Неподдерживаемая версия записи";
+            }
+            // Legacy v1 records remain valid history, but are deliberately context-free.
+            if (schema < BattleContext.SCHEMA_VERSION || recordVersion < BattleContext.SCHEMA_VERSION) return null;
+            if (item.has("ctx") && item.has("model_context")) return "Конфликт ctx и model_context";
+            if (item.has("ctx")) {
+                JSONObject context = item.optJSONObject("ctx");
+                int contextVersion = readSchemaVersion(context, "schema", -1);
+                if (!BattleContext.isSupportedSchemaVersion(contextVersion)) {
+                    return "Неподдерживаемая версия контекста";
+                }
+                if (!isValidV2Context(context)) return "Повреждённый контекст";
+            } else if (item.has("model_context")) {
+                return "Не удалось безопасно мигрировать старый контекст";
+            }
+            if (item.has("predicted") && readProbability(item, "predicted") == null) {
+                return "Повреждённая вероятность прогноза";
+            }
+            if (schema != BattleContext.SCHEMA_VERSION || recordVersion != BattleContext.SCHEMA_VERSION) {
+                return "Неполная миграция записи";
+            }
+            return null;
+        }
+
+        private static int readSchemaVersion(JSONObject object, String key, int defaultValue) {
+            if (object == null || !object.has(key)) return defaultValue;
+            Object raw = object.opt(key);
+            if (!(raw instanceof Number)) return -1;
+            double value = ((Number) raw).doubleValue();
+            if (Double.isNaN(value) || Double.isInfinite(value) || value != Math.rint(value)
+                    || value < Integer.MIN_VALUE || value > Integer.MAX_VALUE) return -1;
+            return (int) value;
+        }
+
+        private static Integer readRating(JSONObject object, String key) {
+            if (object == null || !object.has(key)) return null;
+            Object raw = object.opt(key);
+            if (!(raw instanceof Number)) return null;
+            double value = ((Number) raw).doubleValue();
+            if (Double.isNaN(value) || Double.isInfinite(value) || value != Math.rint(value)
+                    || value < 0 || value > 100) return null;
+            return (int) value;
+        }
+
+        private static Double readProbability(JSONObject object, String key) {
+            if (object == null || !object.has(key)) return null;
+            Object raw = object.opt(key);
+            if (!(raw instanceof Number)) return null;
+            double value = ((Number) raw).doubleValue();
+            return Double.isNaN(value) || Double.isInfinite(value) || value < 0.0 || value > 1.0
+                    ? null : value;
+        }
+
+        private static boolean isValidV2Context(JSONObject context) {
+            return readRating(context, "attack") != null
+                    && readRating(context, "defense") != null
+                    && readRating(context, "enemy_attack") != null
+                    && readRating(context, "enemy_defense") != null
+                    && readProbability(context, "base_probability") != null
+                    && (!context.has("ratings") || context.optJSONObject("ratings") != null);
+        }
+
+        private static JSONObject migrateV1Context(JSONObject legacy) throws JSONException {
+            JSONObject migrated = new JSONObject(legacy.toString());
+            String[][] aliases = {
+                    {"attack", "your_attack"}, {"defense", "your_defense"},
+                    {"enemy_attack", "opponent_attack"}, {"enemy_defense", "opponent_defense"}
+            };
+            for (String[] pair : aliases) {
+                if (!migrated.has(pair[0]) && migrated.has(pair[1])) {
+                    migrated.put(pair[0], migrated.opt(pair[1]));
+                }
+            }
+            if (!migrated.has("base_probability") && migrated.has("model_win_probability")) {
+                migrated.put("base_probability", migrated.opt("model_win_probability"));
+            }
+            if (!isValidV2ContextFields(migrated)) return null;
+            if (migrated.has("ratings") && migrated.optJSONObject("ratings") == null) return null;
+            migrated.put("schema", BattleContext.SCHEMA_VERSION);
+            return migrated;
+        }
+
+        private static boolean isValidV2ContextFields(JSONObject context) {
+            return readRating(context, "attack") != null
+                    && readRating(context, "defense") != null
+                    && readRating(context, "enemy_attack") != null
+                    && readRating(context, "enemy_defense") != null
+                    && readProbability(context, "base_probability") != null;
+        }
+
+        private static JSONObject migrateLegacyModelContext(JSONObject legacy, JSONObject record) throws JSONException {
+            Integer attack = readRating(legacy, "your_attack");
+            if (attack == null) attack = readRating(record, "attack");
+            Integer defense = readRating(legacy, "your_defense");
+            if (defense == null) defense = readRating(record, "defense");
+            Integer enemyAttack = readRating(legacy, "enemy_attack");
+            if (enemyAttack == null) enemyAttack = readRating(record, "enemy_attack");
+            Integer enemyDefense = readRating(legacy, "enemy_defense");
+            if (enemyDefense == null) enemyDefense = readRating(record, "enemy_defense");
+            Double probability = readProbability(legacy, "model_win_probability");
+            if (attack == null || defense == null || enemyAttack == null || enemyDefense == null
+                    || probability == null) return null;
+            if (legacy.has("ratings") && legacy.optJSONObject("ratings") == null) return null;
+
+            // Start from the full legacy object so unknown historical metadata is retained.
+            JSONObject context = new JSONObject(legacy.toString());
+            context.put("schema", BattleContext.SCHEMA_VERSION);
+            context.put("attack", attack);
+            context.put("defense", defense);
+            context.put("enemy_attack", enemyAttack);
+            context.put("enemy_defense", enemyDefense);
+            context.put("base_probability", probability);
+            JSONObject ratings = legacy.optJSONObject("ratings");
+            context.put("ratings", ratings == null ? new JSONObject() : new JSONObject(ratings.toString()));
+            return context;
+        }
+    }
+
+    private static String historyRecordStatus(JSONObject item) {
+        return HistoryMigration.status(item);
+    }
+
+    private static boolean isUsableHistoryRecord(JSONObject item) {
+        return historyRecordStatus(item) == null;
     }
 
 Map<String, com.blacklotos0.pixelstarships.core.CrewFeedback> getFeedbackByCrew()
@@ -415,7 +648,7 @@ Map<String, com.blacklotos0.pixelstarships.core.CrewFeedback> getFeedbackByCrew(
         JSONArray history = getHistory();
         for (int i = 0; i < history.length(); i++) {
             JSONObject item = history.optJSONObject(i);
-            if (item == null) continue;
+            if (!isUsableHistoryRecord(item)) continue;
             records.add(new com.blacklotos0.pixelstarships.core.CrewFeedbackAggregator.BattleRecord(
                     item.optString("rules", ""), item.optString("profile", ""),
                     item.optString("crew", ""), item.optBoolean("won"), item.optInt("rating", 3),
@@ -435,17 +668,24 @@ com.blacklotos0.pixelstarships.core.CrewLearningModel getLearningModel() throws 
     String profile = preferences.getString("user_ship_profiles", "active_profile", "Мой профиль");
     long reset = getLearningResetTimestamp(rules, profile);
     for (int i = 0; i < history.length(); i++) {
-        JSONObject item = history.optJSONObject(i); if (item == null) continue;
+        JSONObject item = history.optJSONObject(i); if (!isUsableHistoryRecord(item)) continue;
         long timestamp = item.optLong("timestamp", 0L);
         if (reset > 0L && (timestamp == 0L || timestamp <= reset)) continue;
-        JSONObject context = item.optJSONObject("ctx");
-        if (context == null) context = item.optJSONObject("model_context");
+        int outerSchema = item.optInt("schema", 1);
+        int recordVersion = item.optInt("record_version", 1);
+        boolean currentRecord = outerSchema >= BattleContext.SCHEMA_VERSION
+                && recordVersion >= BattleContext.SCHEMA_VERSION;
+        JSONObject context = currentRecord ? item.optJSONObject("ctx") : null;
+        if (context == null && currentRecord) context = item.optJSONObject("model_context");
         boolean hasContext = context != null;
-        double predicted = hasContext ? item.optDouble("predicted", context.optDouble("model_win_probability", 0.5)) : 0.5;
-        double baseProbability = hasContext ? context.optDouble("base_probability", predicted) : 0.5;
+        Double savedPrediction = hasContext ? HistoryMigration.readProbability(item, "predicted") : null;
+        boolean hasValidPrediction = savedPrediction != null;
+        double predicted = hasValidPrediction ? savedPrediction : 0.5;
+        double baseProbability = hasContext ? context.optDouble("base_probability",
+                context.optDouble("model_win_probability", 0.5)) : 0.5;
         records.add(new com.blacklotos0.pixelstarships.core.CrewLearningModel.Record(
                 item.optString("rules", ""), item.optString("profile", ""), item.optString("crew", ""),
-                item.optBoolean("won"), timestamp, hasContext, predicted, baseProbability));
+                item.optBoolean("won"), timestamp, hasContext, hasValidPrediction, predicted, baseProbability));
     }
     return com.blacklotos0.pixelstarships.core.CrewLearningModel.train(records, rules, profile, System.currentTimeMillis());
 }
@@ -466,7 +706,7 @@ Map<String, com.blacklotos0.pixelstarships.core.CrewMemberFeedback> getFeedbackB
     JSONArray history = getHistory();
     for (int i = 0; i < history.length(); i++) {
         JSONObject item = history.optJSONObject(i);
-        if (item == null) continue;
+        if (!isUsableHistoryRecord(item)) continue;
         records.add(new com.blacklotos0.pixelstarships.core.CrewFeedbackAggregator.BattleRecord(
                 item.optString("rules", ""), item.optString("profile", ""),
                 item.optString("crew", ""), item.optBoolean("won"), item.optInt("rating", 3),

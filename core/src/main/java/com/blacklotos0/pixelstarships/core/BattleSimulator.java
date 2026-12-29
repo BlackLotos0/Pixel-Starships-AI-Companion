@@ -70,6 +70,7 @@ public final class BattleSimulator {
                 double adjustedRate = pairFeedback.posteriorWinRate(p1);
                 results.add(new SimulationResult(label, adjustedRate, p0, p1, trialResult.trials,
                         pairFeedback.getBattles(), pairFeedback.posteriorLower95(p1), pairFeedback.posteriorUpper95(p1),
+                        trialResult.lowerBound, trialResult.upperBound,
                         pairFeedback.getBattles() == 0 ? Double.NaN : pairFeedback.getRecommendationQuality()));
             }
         }
@@ -103,7 +104,8 @@ public final class BattleSimulator {
             CrewFeedback prior = new CrewFeedback(0, 0, 3.0, 0.0, 0.0);
             results.add(new SimulationResult(pair.first.getName() + " + " + pair.second.getName(),
                     trial.winRate, trial.winRate, trial.winRate, trial.trials, 0,
-                    prior.posteriorLower95(trial.winRate), prior.posteriorUpper95(trial.winRate), Double.NaN));
+                    prior.posteriorLower95(trial.winRate), prior.posteriorUpper95(trial.winRate),
+                    trial.lowerBound, trial.upperBound, Double.NaN));
         }
         results.sort(Comparator.comparingDouble(SimulationResult::getEstimatedWinRate).reversed());
         return results;
@@ -152,7 +154,8 @@ public final class BattleSimulator {
         TrialResult trials = runTrials(candidate.getRating(), attack, defense, enemyAttack, enemyDefense, scenarioSeed);
         CrewFeedback prior = new CrewFeedback(0, 0, 3.0, 0.0, 0.0);
         return new SimulationResult(candidate.getName(), trials.winRate, trials.winRate, trials.winRate, trials.trials, 0,
-                prior.posteriorLower95(trials.winRate), prior.posteriorUpper95(trials.winRate), Double.NaN);
+                prior.posteriorLower95(trials.winRate), prior.posteriorUpper95(trials.winRate),
+                trials.lowerBound, trials.upperBound, Double.NaN);
     }
 
     private static long scenarioSeed(int attack, int defense, int enemyAttack, int enemyDefense) {
@@ -181,10 +184,11 @@ public final class BattleSimulator {
             if (trial % TRIAL_BATCH == 0) {
                 double lower = wilsonLowerBound(wins, trial), upper = wilsonUpperBound(wins, trial);
                 if ((upper - lower) * 0.5 <= TARGET_HALF_WIDTH || trial >= MAX_TRIALS)
-                    return new TrialResult(wins, wins / (double) trial, trial);
+                    return new TrialResult(wins, wins / (double) trial, trial, lower, upper);
             }
         }
-        return new TrialResult(wins, wins / (double) MAX_TRIALS, MAX_TRIALS);
+        return new TrialResult(wins, wins / (double) MAX_TRIALS, MAX_TRIALS,
+                wilsonLowerBound(wins, MAX_TRIALS), wilsonUpperBound(wins, MAX_TRIALS));
     }
 
     /** Wilson score interval for Monte Carlo sampling uncertainty (95% confidence). */
@@ -211,7 +215,12 @@ public final class BattleSimulator {
         final int wins;
         final double winRate;
         final int trials;
-        TrialResult(int wins, double winRate, int trials) { this.wins = wins; this.winRate = winRate; this.trials = trials; }
+        final double lowerBound;
+        final double upperBound;
+        TrialResult(int wins, double winRate, int trials, double lowerBound, double upperBound) {
+            this.wins = wins; this.winRate = winRate; this.trials = trials;
+            this.lowerBound = lowerBound; this.upperBound = upperBound;
+        }
     }
 
     private static void validateRating(String label, int value) {

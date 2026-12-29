@@ -341,9 +341,15 @@ public final class CoreSelfTest {
             for (SimulationResult b : reordered) {
                 if (BattleSimulator.crewKey(a.getCrew().split(" \\+ ")[0], a.getCrew().split(" \\+ ")[1])
                         .equals(BattleSimulator.crewKey(b.getCrew().split(" \\+ ")[0], b.getCrew().split(" \\+ ")[1]))) {
-                    require(a.getSimulationLowerBound() == b.getSimulationLowerBound()
-                                    && a.getSimulationUpperBound() == b.getSimulationUpperBound(),
-                            "same pair must receive same simulation interval regardless of candidate order");
+                    require(a.getPosteriorLowerBound() == b.getPosteriorLowerBound()
+                                    && a.getPosteriorUpperBound() == b.getPosteriorUpperBound(),
+                            "same pair must receive same posterior interval regardless of candidate order");
+                    require(a.getMonteCarloLowerBound() == b.getMonteCarloLowerBound()
+                                    && a.getMonteCarloUpperBound() == b.getMonteCarloUpperBound(),
+                            "same pair must receive same Monte Carlo interval regardless of candidate order");
+                    require(a.getMonteCarloLowerBound() <= a.getModelWinRate()
+                                    && a.getMonteCarloUpperBound() >= a.getModelWinRate(),
+                            "Monte Carlo interval must contain the observed model win rate");
                 }
             }
         }
@@ -356,7 +362,12 @@ public final class CoreSelfTest {
         require(result.getTrials() >= 250 && result.getTrials() <= 2000,
                 "adaptive simulation must use between 250 and 2000 trials");
         require(result.getTrials() % 250 == 0, "adaptive simulation must stop only at a 250-trial batch boundary");
-        require(result.getIntervalHalfWidth() >= 0, "posterior interval half-width must be non-negative");
+        require(result.getPosteriorIntervalHalfWidth() >= 0, "posterior interval half-width must be non-negative");
+        require(result.getMonteCarloIntervalHalfWidth() <= 2.0 + 1e-9 || result.getTrials() == 2000,
+                "Monte Carlo interval must reach 2 percentage points or stop at 2000 trials");
+        require(result.getMonteCarloLowerBound() > result.getPosteriorLowerBound()
+                        || result.getMonteCarloUpperBound() < result.getPosteriorUpperBound(),
+                "Monte Carlo and Bayesian posterior intervals must remain distinct");
         SimulationResult renamed = new BattleSimulator().compareCrew(
                 Arrays.asList(new CrewCandidate("Other X", 50), new CrewCandidate("Other Y", 50)),
                 50, 50, 50, 50).get(0);
@@ -441,6 +452,20 @@ public final class CoreSelfTest {
         CrewLearningModel forecastQuality = CrewLearningModel.train(forecasts, "rules", "profile", now);
         require(Math.abs(forecastQuality.getBrierScore() - 0.29) < 1e-9,
                 "Brier score must use saved predicted field rather than base p0");
+
+        List<CrewLearningModel.Record> withMissingPrediction = new ArrayList<>();
+        for (int i = 0; i < 19; i++) withMissingPrediction.add(new CrewLearningModel.Record(
+                "rules", "profile", "A + B", i % 2 == 0, now, true, true, 0.7, 0.5));
+        withMissingPrediction.add(new CrewLearningModel.Record(
+                "rules", "profile", "A + B", true, now, true, false, 0.5, 0.5));
+        CrewLearningModel incomplete = CrewLearningModel.train(withMissingPrediction, "rules", "profile", now);
+        require(incomplete.getContextualBattles() == 19 && !incomplete.hasCalibrationQuality(),
+                "context without saved prediction must not count toward calibration threshold");
+        withMissingPrediction.add(new CrewLearningModel.Record(
+                "rules", "profile", "A + B", false, now, true, true, 0.7, 0.5));
+        CrewLearningModel complete = CrewLearningModel.train(withMissingPrediction, "rules", "profile", now);
+        require(complete.getContextualBattles() == 20 && complete.hasCalibrationQuality(),
+                "only 20 valid saved predictions may enable calibration quality");
     }
 
     private static void learnsFromPersonalCrewFeedback() {
