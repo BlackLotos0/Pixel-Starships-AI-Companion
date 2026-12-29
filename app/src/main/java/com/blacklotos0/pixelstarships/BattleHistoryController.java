@@ -605,8 +605,12 @@ JSONArray getHistory() throws org.json.JSONException {
         }
     }
 
+    private static String historyRecordStatus(JSONObject item) {
+        return HistoryMigration.status(item);
+    }
+
     private static boolean isUsableHistoryRecord(JSONObject item) {
-        return HistoryMigration.status(item) == null;
+        return historyRecordStatus(item) == null;
     }
 
 Map<String, com.blacklotos0.pixelstarships.core.CrewFeedback> getFeedbackByCrew()
