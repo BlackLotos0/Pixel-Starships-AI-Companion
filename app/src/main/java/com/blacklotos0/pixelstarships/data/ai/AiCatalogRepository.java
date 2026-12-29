@@ -136,17 +136,22 @@ public final class AiCatalogRepository {
 
     public static JSONObject findUniqueByName(Map<String, JSONObject> entries, String name) {
         if (entries == null || name == null) return null;
-        String normalized = name.trim().toLowerCase(Locale.ROOT);
+        String normalized = normalizeName(name);
         if (normalized.isEmpty()) return null;
         JSONObject match = null;
         for (JSONObject entry : entries.values()) {
-            if (normalized.equals(entry.optString("name_en", "").trim().toLowerCase(Locale.ROOT))
-                    || normalized.equals(entry.optString("name_ru", "").trim().toLowerCase(Locale.ROOT))) {
+            if (normalized.equals(normalizeName(entry.optString("name_en", "")))
+                    || normalized.equals(normalizeName(entry.optString("name_ru", "")))) {
                 if (match != null) return null;
                 match = entry;
             }
         }
         return match;
+    }
+
+    private static String normalizeName(String value) {
+        return value == null ? "" : value.trim().toLowerCase(Locale.ROOT)
+                .replace('ё', 'е').replaceAll("\\s+", " ");
     }
 
     private static byte[] readBounded(InputStream input) throws IOException {

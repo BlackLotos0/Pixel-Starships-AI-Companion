@@ -6,6 +6,8 @@ import org.junit.Test;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import static org.junit.Assert.*;
 
@@ -47,6 +49,20 @@ public class AiCatalogRepositoryTest {
         } catch (org.json.JSONException expected) {
             assertTrue(expected.getMessage().contains("counts"));
         }
+    }
+
+    @Test public void normalizesCaseWhitespaceAndRussianYoWithoutFuzzyMatching() throws Exception {
+        AiCatalogRepository.CatalogSnapshot snapshot = load(VALID);
+        JSONObject match = AiCatalogRepository.findUniqueByName(snapshot.getConditions(), "  NONE  ");
+        assertNotNull(match);
+        assertEquals("C001", match.getString("id"));
+        assertEquals("C001", AiCatalogRepository.findUniqueByName(
+                snapshot.getConditions(), "НЕТ").getString("id"));
+        Map<String, JSONObject> russianNames = new LinkedHashMap<>();
+        russianNames.put("x", new JSONObject().put("id", "C003")
+                .put("name_en", "Hedgehog").put("name_ru", "Ёж"));
+        assertEquals("C003", AiCatalogRepository.findUniqueByName(russianNames, "Еж").getString("id"));
+        assertNull(AiCatalogRepository.findUniqueByName(snapshot.getConditions(), "N0NE"));
     }
 
     @Test public void rejectsAmbiguousNameLookup() throws Exception {
