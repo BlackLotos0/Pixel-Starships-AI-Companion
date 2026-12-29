@@ -51,14 +51,16 @@ public final class BattleSimulator {
                 String key = crewKey(left.getName(), right.getName());
                 CrewFeedback feedback = feedbackByCrew.get(key);
                 TrialResult trialResult = simulatePair(left, right, attack, defense, enemyAttack, enemyDefense, scenarioSeed);
-                double adjustedRate = applyFeedback(trialResult.winRate, feedback);
+                double adjustedRate = feedback == null
+                        ? trialResult.winRate : feedback.posteriorWinRate(trialResult.winRate);
                 results.add(new SimulationResult(
                         label,
                         adjustedRate,
                         TRIALS,
                         feedback == null ? 0 : feedback.getBattles(),
                         wilsonLowerBound(trialResult.wins, TRIALS),
-                        wilsonUpperBound(trialResult.wins, TRIALS)
+                        wilsonUpperBound(trialResult.wins, TRIALS),
+                        feedback == null ? Double.NaN : feedback.getRecommendationQuality()
                 ));
             }
         }
@@ -77,14 +79,6 @@ public final class BattleSimulator {
         return first.compareTo(second) <= 0 ? first + "+" + second : second + "+" + first;
     }
 
-    private static double applyFeedback(double simulatedRate, CrewFeedback feedback) {
-        if (feedback == null || feedback.getBattles() == 0) {
-            return simulatedRate;
-        }
-        double confidence = feedback.getBattles() / (double) (feedback.getBattles() + 5);
-        return simulatedRate * (1.0 - confidence)
-                + feedback.getObservedQuality() * confidence;
-    }
 
     private TrialResult simulatePair(
             CrewCandidate first,

@@ -20,6 +20,7 @@ public final class CoreSelfTest {
         ranksCrewCandidatesDeterministically();
         usesSharedScenarioRandomnessAndWilsonIntervals();
         learnsFromPersonalCrewFeedback();
+        keepsRecommendationRatingSeparateFromWinProbability();
         acceptsPlayedCrewPairOutsideCurrentCandidates();
         rejectsInvalidRatings();
         System.out.println("Core self-tests passed.");
@@ -254,6 +255,23 @@ public final class CoreSelfTest {
                 Collections.singletonMap(BattleSimulator.crewKey("B", "A"), feedback)).get(0);
         require(learned.getEstimatedWinRate() < modelOnly, "losses and low ratings must lower crew estimate");
         require(learned.getPersonalBattles() == 20, "result must expose amount of personal evidence");
+    }
+
+    private static void keepsRecommendationRatingSeparateFromWinProbability() {
+        double prior = 0.65;
+        CrewFeedback lowRating = new CrewFeedback(10, 7, 1.0);
+        CrewFeedback highRating = new CrewFeedback(10, 7, 5.0);
+        require(Math.abs(lowRating.posteriorWinRate(prior) - highRating.posteriorWinRate(prior)) < 1e-12,
+                "recommendation rating must not change posterior win probability");
+        require(lowRating.getRecommendationQuality() == 0.0
+                        && highRating.getRecommendationQuality() == 1.0,
+                "recommendation quality must remain a separate normalized signal");
+        double posterior = lowRating.posteriorWinRate(prior);
+        require(Math.abs(posterior - ((8.0 * prior + 7.0) / 18.0)) < 1e-12,
+                "posterior must use eight model-prior pseudo-battles and actual wins");
+        require(new CrewFeedback(20, 0, 5.0).posteriorWinRate(prior)
+                        < new CrewFeedback(20, 0, 1.0).posteriorWinRate(prior) + 1e-12,
+                "loss-only evidence must lower the posterior regardless of rating");
     }
 
     private static void acceptsPlayedCrewPairOutsideCurrentCandidates() {
