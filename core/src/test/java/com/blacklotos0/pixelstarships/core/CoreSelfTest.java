@@ -234,8 +234,8 @@ public final class CoreSelfTest {
                 65, 60, 55, 50);
         for (SimulationResult a : first) {
             for (SimulationResult b : reordered) {
-                if (BattleSimulator.crewKey(a.getCrew().split(" \+ ")[0], a.getCrew().split(" \+ ")[1])
-                        .equals(BattleSimulator.crewKey(b.getCrew().split(" \+ ")[0], b.getCrew().split(" \+ ")[1]))) {
+                if (BattleSimulator.crewKey(a.getCrew().split(" \\+ ")[0], a.getCrew().split(" \\+ ")[1])
+                        .equals(BattleSimulator.crewKey(b.getCrew().split(" \\+ ")[0], b.getCrew().split(" \\+ ")[1]))) {
                     require(a.getSimulationLowerBound() == b.getSimulationLowerBound()
                                     && a.getSimulationUpperBound() == b.getSimulationUpperBound(),
                             "same pair must receive same simulation interval regardless of candidate order");
