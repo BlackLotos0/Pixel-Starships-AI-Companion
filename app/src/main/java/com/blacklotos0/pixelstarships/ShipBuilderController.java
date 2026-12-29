@@ -249,7 +249,10 @@ void openShipBuilder() {
                         grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
                         builderStatus.setText("Добавлен " + placement.optString("name")
                                 + " (" + dimensions[0] + "×" + dimensions[1] + ") в клетку "
-                                + column + "," + row + ".");
+                                + column + "," + row + "."
+                                + (hasUnknownPlacementFootprint(placements[0])
+                                ? " В макете есть старые отсеки с неизвестным размером: проверка пересечений для них ограничена их сохранённой клеткой. Проверьте расположение вручную."
+                                : ""));
                     } catch (JSONException error) {
                         builderStatus.setText("Не удалось добавить отсек: " + error.getMessage());
                     }
@@ -584,6 +587,15 @@ private static String normalizedProfile(String value) {
                 return profile.isEmpty() ? "Мой профиль" : profile.substring(0, Math.min(60, profile.length()));
     }
 
+private static boolean hasUnknownPlacementFootprint(JSONArray rooms) {
+                 for (int i = 0; i < rooms.length(); i++) {
+                     JSONObject room = rooms.optJSONObject(i);
+                     if (room != null && (room.optInt("width", 0) <= 0
+                             || room.optInt("height", 0) <= 0)) return true;
+                 }
+                 return false;
+     }
+
 private static boolean placementsOverlap(
                     JSONArray rooms,
                     int x,
@@ -603,8 +615,13 @@ private static boolean placementsOverlap(
                     int roomWidth = room.optInt("width", 0);
                     int roomHeight = room.optInt("height", 0);
                     if (roomWidth <= 0 || roomHeight <= 0) {
-                        // Unknown legacy footprint: conservatively block placement until it is removed.
-                        return true;
+                        // Legacy records have no verified footprint. Keep their saved anchor
+                        // occupied, but do not block every other cell in the entire layout.
+                        if (x <= room.optInt("x") && x + width > room.optInt("x")
+                                && y <= room.optInt("y") && y + height > room.optInt("y")) {
+                            return true;
+                        }
+                        continue;
                     }
                     boolean overlaps = x < room.optInt("x") + roomWidth
                             && x + width > room.optInt("x")
