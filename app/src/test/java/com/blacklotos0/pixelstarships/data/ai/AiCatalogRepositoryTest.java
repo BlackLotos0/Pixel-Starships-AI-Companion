@@ -29,6 +29,16 @@ public class AiCatalogRepositoryTest {
         assertEquals("None — Нет", snapshot.getConditionLabels().get(0));
     }
 
+    @Test public void rejectsCatalogueForAnotherGame() throws Exception {
+        String invalid = VALID.replace("\"game\":\"PSS1\"", "\"game\":\"PSS2\"");
+        try {
+            load(invalid);
+            fail("catalogue for another game must be rejected");
+        } catch (org.json.JSONException expected) {
+            assertTrue(expected.getMessage().contains("PSS1"));
+        }
+    }
+
     @Test public void rejectsDeclaredCountMismatch() throws Exception {
         String invalid = VALID.replace("\"conditions\":2", "\"conditions\":3");
         try {

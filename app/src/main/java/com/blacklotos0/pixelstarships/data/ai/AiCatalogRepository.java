@@ -26,6 +26,9 @@ public final class AiCatalogRepository {
         if (input == null) throw new IllegalArgumentException("Catalogue input is required");
         byte[] data = readBounded(input);
         JSONObject root = new JSONObject(new String(data, StandardCharsets.UTF_8));
+        if (!"PSS1".equals(root.optString("game", ""))) {
+            throw new JSONException("AI catalogue is not marked for PSS1");
+        }
         JSONArray commands = root.getJSONArray("commands");
 
         List<JSONObject> conditionRows = new ArrayList<>();
