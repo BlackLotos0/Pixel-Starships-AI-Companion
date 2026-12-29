@@ -153,10 +153,12 @@ final class SimulatorController {
             Double enemyShieldPercent = battlePercent(enemyShieldPercentInput);
             Boolean ownShieldActive = ownShieldPercent == null ? battleTriState(ownShieldStateInput) : ownShieldPercent > 0;
             Boolean enemyShieldActive = enemyShieldPercent == null ? battleTriState(enemyShieldStateInput) : enemyShieldPercent > 0;
+            Boolean ownCloakActive = battleTriState(ownCloakStateInput);
+            Boolean enemyCloakActive = battleTriState(enemyCloakStateInput);
             com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags ownFlags =
                     new com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags(
-                            battleTriState(specialPowerStateInput), ownShieldActive, battleTriState(ownCloakStateInput),
-                            enemyShieldActive, battleTriState(enemyCloakStateInput), ownShieldPercent, enemyShieldPercent,
+                            battleTriState(specialPowerStateInput), ownShieldActive, ownCloakActive,
+                            enemyShieldActive, enemyCloakActive, ownShieldPercent, enemyShieldPercent,
                             armorFormulaInput != null && armorFormulaInput.getSelectedItemPosition() == 1,
                             battleTriState(ownHasCloakInput), battleTriState(enemyHasCloakInput));
             Double ownHullHp = optionalPositiveNumber(ownHullHpInput);
@@ -165,7 +167,7 @@ final class SimulatorController {
             com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags enemyFlags =
                     new com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags(
                             null, enemyShieldActive, enemyCloakActive, ownShieldActive,
-                            battleTriState(ownCloakStateInput), enemyShieldPercent, ownShieldPercent,
+                            ownCloakActive, enemyShieldPercent, ownShieldPercent,
                             armorFormulaInput != null && armorFormulaInput.getSelectedItemPosition() == 1,
                             battleTriState(enemyHasCloakInput), battleTriState(ownHasCloakInput));
             BattleSnapshotMapper.Result second = mapper.map(opponentShips.get(selected), "ship-B", null, enemyFlags, enemyHullHp);
