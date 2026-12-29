@@ -14,7 +14,7 @@
 - `app/src/test/java/com/blacklotos0/pixelstarships/BattleHistoryMigrationTest.java`
 - `app/build.gradle`
 
-The task's allowed source/test paths were respected. An initial out-of-scope addition to `CoreSelfTest` was identified during the final scope check, removed, and replaced with the explicitly permitted `BattleContextContractTest.java`. No UI navigation, Research Engine, network synchronization, or catalog files were changed.
+The task's allowed source/test paths were respected, including the later maintainer-approved `.github/workflows/android.yml` extension for app unit-test execution. An initial out-of-scope addition to `CoreSelfTest` was identified during the final scope check, removed, and replaced with the explicitly permitted `BattleContextContractTest.java`. No UI navigation, Research Engine, network synchronization, or catalog files were changed.
 
 ## Changes made
 
@@ -82,7 +82,7 @@ The task's allowed source/test paths were respected. An initial out-of-scope add
 **Severity:** High (verification gap)  
 **Evidence:** The current `.github/workflows/android.yml` runs `:core:selfTest :app:assembleDebug`; it has no `:app:testDebugUnitTest` step. The seven tests in `BattleHistoryMigrationTest` therefore compile only if Gradle's assemble task happens to include test compilation (it does not establish execution), and their assertions are not run by this workflow.  
 **Impact:** The task's migration behavior remains unverified by CI even if the Android build succeeds. A green Android CI result alone cannot be reported as proof that the seven regression tests pass.  
-**Action:** Open. Requesting maintainer approval to add `.github/workflows/android.yml` to the allowed paths and add an explicit `:app:testDebugUnitTest` CI step. Until that approval and a successful run, the seven migration tests remain unverified.
+**Action:** Addressed after explicit maintainer approval on 2026-12-29. Added `.github/workflows/android.yml` to the active claim's allowed paths and changed the Android CI Gradle invocation to run `:core:selfTest :app:testDebugUnitTest :app:assembleDebug`. Execution remains pending until the new CI run completes successfully.
 
 ## Verification
 
@@ -93,11 +93,11 @@ The task's allowed source/test paths were respected. An initial out-of-scope add
 - A local `git clone` was attempted earlier but failed because this execution environment could not resolve `github.com`; source and test execution therefore rely on GitHub Actions.
 - GitHub Actions Coordination Guard run [#52587631427](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52587631427) **passed** before the scope extension. The refreshed Coordination Guard run is pending/needs confirmation.
 - Android CI on earlier source commit `226201578c35aa839906d6f4f696334012fbd558` passed `:core:selfTest :app:assembleDebug`, APK metadata/signature verification, and debug artifact publication. That earlier run did not include the newly added app migration tests.
-- Fresh Android CI run [#52589652544](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52589652544) for PR #24 head `172e8ba538d8159a4018ef4e8e8732657448e6e6` is queued. **The seven new JVM migration tests have not yet been confirmed as passing; no app-test success is claimed.**
+- The Android CI workflow now explicitly invokes `:app:testDebugUnitTest` between Core self-tests and APK assembly. A fresh run after this workflow change is required; **the seven new JVM migration tests have not yet been confirmed as passing; no app-test success is claimed.**
 - No merge has been performed. PR #24 remains a draft targeting `feature/chat-coordination-layer`.
 
 ## Remaining work
 
-1. Obtain approval to update `.github/workflows/android.yml` so Android CI explicitly runs `:app:testDebugUnitTest`; then confirm the seven app JVM migration tests and Core self-test, fixing any failures and rerunning.
+1. Confirm the new Android CI run executes and passes `:app:testDebugUnitTest`, `:core:selfTest`, and APK assembly; fix any failures and rerun.
 2. Confirm the coordination guard on the refreshed shared-board claim.
 3. Review the final diff and fresh PR CI on [PR #24](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/pull/24). Do not merge.
