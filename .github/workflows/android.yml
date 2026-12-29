@@ -30,6 +30,23 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Test core and build debug APK
         run: bash ./gradlew :core:selfTest :app:assembleDebug
+      - name: Install and launch APK on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          script: |
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell am start -W -n com.blacklotos0.pixelstarships/.MainActivity
+            sleep 8
+            adb shell pidof com.blacklotos0.pixelstarships
+            adb logcat -d > /tmp/pixel-starships-logcat.txt
+            if grep -q "FATAL EXCEPTION" /tmp/pixel-starships-logcat.txt; then
+              grep -A 30 "FATAL EXCEPTION" /tmp/pixel-starships-logcat.txt
+              exit 1
+            fi
       - name: Publish debug APK
         uses: actions/upload-artifact@v4
         with:
