@@ -1,0 +1,20 @@
+{
+  "analysis_schema_version": 1,
+  "records_valid": 0,
+  "records_invalid": 0,
+  "records_with_prediction": 0,
+  "overall_wins": 0,
+  "overall_losses": 0,
+  "overall_observed_win_rate": null,
+  "brier_score": null,
+  "calibration_buckets": [],
+  "crew_rule_combinations": [],
+  "surprising_outcomes": [],
+  "invalid_records": [],
+  "limitations": [
+    "Aggregates describe only uploaded records; they do not establish causation.",
+    "Crew combinations with small sample counts are descriptive, not reliable rankings.",
+    "Missing model probabilities are not inferred or reconstructed.",
+    "No room, ship, equipment or battle mechanics are inferred from absent fields."
+  ]
+}
