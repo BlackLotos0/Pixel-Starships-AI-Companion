@@ -129,6 +129,20 @@ void openShipBuilder() {
                 Button loadButton = host.addButton(content, "Загрузить сохранённый макет");
                 Button saveButton = host.addButton(content, "Сохранить макет в профиль");
                 Button deleteButton = host.addButton(content, "Удалить выбранное сохранение");
+                Button copyButton = host.addButton(content, "Сохранить копию макета под новым именем");
+                copyButton.setOnClickListener(view -> {
+                    EditText copyName = new EditText(activity);
+                    copyName.setSingleLine(true);
+                    copyName.setText(shipName.getText().toString().trim() + " — копия");
+                    new AlertDialog.Builder(activity).setTitle("Название копии").setView(copyName)
+                            .setNegativeButton("Отмена", null)
+                            .setPositiveButton("Сохранить копию", (dialogInterface, which) -> {
+                                String name = copyName.getText().toString().trim();
+                                if (name.isEmpty()) { builderStatus.setText("Введите название копии."); return; }
+                                shipName.setText(name);
+                                saveButton.performClick();
+                            }).show();
+                });
                 dialog.setView(scroll);
                 dialog.show();
                 dialog.getWindow().setLayout(
