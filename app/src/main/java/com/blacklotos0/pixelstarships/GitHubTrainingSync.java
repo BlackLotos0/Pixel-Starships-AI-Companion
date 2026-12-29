@@ -183,8 +183,15 @@ final class GitHubTrainingSync {
 
     private JSONArray readQueue() {
         if (!queueFile.isFile()) return new JSONArray();
-        try { return new JSONArray(new String(readFile(queueFile), StandardCharsets.UTF_8)); }
-        catch (Exception ignored) { return new JSONArray(); }
+        try {
+            return new JSONArray(new String(readFile(queueFile), StandardCharsets.UTF_8));
+        } catch (Exception error) {
+            // Never turn a corrupt outbox into an empty queue: the next sync would
+            // otherwise overwrite the only remaining copy of pending records.
+            throw new IllegalStateException(
+                    "Локальная очередь GitHub повреждена; исходный файл сохранён без изменений. Не очищайте данные приложения.",
+                    error);
+        }
     }
     private static String sha256(String value) throws Exception {
         byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
