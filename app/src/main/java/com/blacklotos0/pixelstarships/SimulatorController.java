@@ -239,7 +239,6 @@ final class SimulatorController {
             output.append("\nИспользованы только пары с ≥5 загруженными боями и участниками, найденными в текущем профиле. Оценки взяты из профиля. Это гипотезы, не доказательство причинного эффекта и не прогноз реального боя.");
             resultSink.accept(output.toString());
         } catch (IllegalArgumentException error) { resultSink.accept(error.getMessage()); }
-        catch (JSONException error) { resultSink.accept("Ошибка структуры отчёта GitHub: " + error.getMessage()); }
     }
 
     private static boolean validRating(int value) { return value >= 0 && value <= 100; }
