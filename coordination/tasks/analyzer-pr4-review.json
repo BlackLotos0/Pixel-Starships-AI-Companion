@@ -1,0 +1,42 @@
+{
+  "task_id": "analyzer-pr4-review",
+  "title": "Independent technical review of analyzer implementation PR #4",
+  "goal": "Produce an evidence-based review of the proposed full-catalog analyzer and Android integration before any merge decision.",
+  "context": [
+    "PR: https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/pull/4",
+    "Head branch: feature/analyzer-core-rework",
+    "The PR changes 49 files, including StrategyAnalyzer, AiRuleCatalog, Android analysis service, OCR, crew catalog, MainActivity, tests and CI.",
+    "The current PR is draft and GitHub reports mergeable=false. Do not assume its code is ready to merge."
+  ],
+  "allowed_paths": [
+    "coordination/reports/analyzer-pr4-review.md"
+  ],
+  "forbidden_paths": [
+    "main",
+    "core/**",
+    "app/**",
+    ".github/workflows/**"
+  ],
+  "dependencies": [
+    "Wait until the coordination protocol PR #6 is merged or follow its shared-board instructions on the designated coordination branch."
+  ],
+  "acceptance_criteria": [
+    "Review the StrategyAnalyzer and AiRuleCatalog API and diagnostic logic.",
+    "Verify unknown-code handling, duplicate-pair vs repeated-condition behavior, row ordering, null/malformed rows, research metadata, Skip Next notices, and battle-history scoping.",
+    "Review AiCatalogRepository validation, duplicate/ambiguous labels, source provenance and catalogue counts.",
+    "Review AiScriptAnalysisService JSON report schema and history matching.",
+    "Review tests and distinguish actual automated CI evidence from claims in PR text.",
+    "Identify any merge conflicts, compatibility risks, regressions, unsupported gameplay claims, and missing tests.",
+    "Do not modify application source or merge the PR."
+  ],
+  "verification": [
+    "Read the exact PR #4 patches for StrategyAnalyzer, AiRuleCatalog, AiCatalogRepository, AiScriptAnalysisService, MainActivity and their tests.",
+    "Inspect GitHub Actions runs for the exact PR head SHA.",
+    "If CI is unavailable, state that execution was not verified; do not infer success."
+  ],
+  "deliverables": [
+    "coordination/reports/analyzer-pr4-review.md",
+    "A prioritized blocker/high/medium/low finding list with file and line references"
+  ],
+  "status": "ready"
+}
