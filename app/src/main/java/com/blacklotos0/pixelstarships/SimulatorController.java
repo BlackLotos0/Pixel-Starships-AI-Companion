@@ -29,6 +29,8 @@ final class SimulatorController {
     private final BattleHistoryController historyController;
     private final AppPreferencesStore preferences;
     private final Supplier<String> rulesKeySupplier;
+    private final Supplier<JSONObject> shipSnapshotSupplier;
+    private final Supplier<JSONArray> aiScriptSupplier;
     private EditText crewInput;
     private EditText newCrewMemberInput;
     private LinearLayout rosterContainer;
@@ -41,10 +43,13 @@ final class SimulatorController {
 
     SimulatorController(MainActivity host, AppPreferencesStore preferences,
                         BattleHistoryController historyController, Consumer<String> resultSink,
-                        Supplier<String> rulesKeySupplier) {
+                        Supplier<String> rulesKeySupplier, Supplier<JSONObject> shipSnapshotSupplier,
+                        Supplier<JSONArray> aiScriptSupplier) {
         this.host = host; this.preferences = preferences;
         this.historyController = historyController; this.resultSink = resultSink;
         this.rulesKeySupplier = rulesKeySupplier;
+        this.shipSnapshotSupplier = shipSnapshotSupplier;
+        this.aiScriptSupplier = aiScriptSupplier;
     }
 
     void addCandidateField(LinearLayout page) {
@@ -322,6 +327,11 @@ private void simulate() {
             int defense = readRating(defenseInput);
             int enemyAttack = readRating(enemyAttackInput);
             int enemyDefense = readRating(enemyDefenseInput);
+            JSONObject shipSnapshot = shipSnapshotSupplier == null ? null : shipSnapshotSupplier.get();
+            JSONArray aiSnapshot = aiScriptSupplier == null ? new JSONArray() : aiScriptSupplier.get();
+            int installedRooms = shipSnapshot == null ? 0 : shipSnapshot.optJSONArray("rooms") == null
+                    ? 0 : shipSnapshot.optJSONArray("rooms").length();
+            int aiCommands = aiSnapshot == null ? 0 : aiSnapshot.length();
             List<SimulationResult> results = new BattleSimulator().compareCrew(
                     crew, attack, defense, enemyAttack, enemyDefense,
                     historyController.getFeedbackByCrew()
@@ -372,7 +382,12 @@ private void simulate() {
                 }
                 text.append("Показатели описывают результаты боёв с участием персонажа, а не его отдельный причинный вклад.\n");
             }
-            text.append("\nЭто условная оценка для сравнения введённых вариантов, не прогноз реального боя.");
+            text.append("\nДанные активного профиля: ");
+            if (shipSnapshot == null) text.append("сохранённый макет корабля не найден; ");
+            else text.append("корабль «").append(shipSnapshot.optString("name", "Без названия"))
+                    .append("», отсеков: ").append(installedRooms).append("; ");
+            text.append("команд активного AI: ").append(aiCommands).append(".");
+            text.append("\nМодель экипажа пока не исполняет боевые команды и не рассчитывает урон отсеков; данные корабля и AI подключены как контекст профиля, а не как полноценная боевая физика.");
             resultSink.accept(text.toString());
         } catch (IllegalArgumentException error) {
             resultSink.accept(error.getMessage());

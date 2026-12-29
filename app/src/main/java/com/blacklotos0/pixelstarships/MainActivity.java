@@ -147,7 +147,20 @@ public final class MainActivity extends Activity {
                 }, this::onTrainingRecordSaved);
         simulatorController = new SimulatorController(this, preferences, historyController, message -> {
             if (resultView != null) resultView.setText(message);
-        }, () -> aiEditor.currentScriptKey());
+        }, () -> aiEditor.currentScriptKey(), () -> {
+            String profileName = preferences.getString("user_ship_profiles", "active_profile", "Мой профиль");
+            String rawShips = preferences.getString("user_ship_profiles",
+                    preferences.profileKey(profileName, "ships"), "[]");
+            try {
+                JSONArray ships = new JSONArray(rawShips);
+                JSONObject latest = null;
+                for (int i = 0; i < ships.length(); i++) {
+                    JSONObject candidate = ships.optJSONObject(i);
+                    if (candidate != null && (latest == null || candidate.optLong("updated_at", 0) > latest.optLong("updated_at", 0))) latest = candidate;
+                }
+                return latest == null ? null : new JSONObject(latest.toString());
+            } catch (JSONException ignored) { return null; }
+        }, () -> aiEditor.currentScriptSnapshot());
 
         aiPage.addView(aiEditor.createView());
         historyController.addScenarioComparison(aiPage, aiEditor::scenarioDescriptors);

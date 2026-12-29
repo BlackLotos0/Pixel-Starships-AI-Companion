@@ -130,6 +130,11 @@ final class AiEditorController {
     String activeScenarioIdForHistory() { return activeScenarioId; }
     String activeProfileForHistory() { return activeProfile(); }
 
+    JSONArray currentScriptSnapshot() {
+        try { return new JSONArray(currentScript.toString()); }
+        catch (JSONException error) { return new JSONArray(); }
+    }
+
     String currentScriptKey() {
         return "default".equals(activeScenarioId)
                 ? StrategyAnalyzer.scenarioKey(getRules())
