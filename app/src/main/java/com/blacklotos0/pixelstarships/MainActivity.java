@@ -1,5 +1,9 @@
 package com.blacklotos0.pixelstarships;
 
+import com.blacklotos0.pixelstarships.core.CrewCatalog;
+import com.blacklotos0.pixelstarships.data.crew.CrewCatalogRepository;
+import com.blacklotos0.pixelstarships.ui.crew.CrewCatalogController;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -51,6 +55,7 @@ public final class MainActivity extends Activity {
     private ShipBuilderController shipBuilderController;
     private PixyShipCatalogRepository pixyShipCatalogRepository;
     private SimulatorController simulatorController;
+    private CrewCatalogController officialCrewCatalogController;
     private BattleHistoryController historyController;
     private TextView resultView;
     private static final int REQUEST_EXPORT_BACKUP = 7101;
@@ -108,6 +113,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (officialCrewCatalogController != null) officialCrewCatalogController.close();
         executor.shutdown();
         super.onDestroy();
     }
@@ -224,6 +230,7 @@ public final class MainActivity extends Activity {
             });
         });
         historyController.addTrainingControls(crewPage);
+        addButton(crewPage, "Открыть официальный каталог экипажа").setOnClickListener(view -> openOfficialCrewCatalog());
 
         addText(shipPage, "Конструктор сохраняет корабли отдельно в профилях. Черновик восстанавливается автоматически.");
         Button shipBuilderButton = addButton(shipPage, "Открыть конструктор корабля");
@@ -478,6 +485,38 @@ public final class MainActivity extends Activity {
                 }
             } catch (Exception error) {
                 runOnUiThread(() -> { if (resultView != null) resultView.setText("Не удалось подготовить синхронизацию; локальная история боя сохранена. " + error.getMessage()); });
+            }
+        });
+    }
+
+    private void openOfficialCrewCatalog() {
+        if (officialCrewCatalogController != null) {
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                    .setTitle("Официальный каталог экипажа")
+                    .setView(officialCrewCatalogController.createView())
+                    .setPositiveButton("Закрыть", null)
+                    .create();
+            dialog.show();
+            return;
+        }
+        if (resultView != null) resultView.setText("Загружаю локальный каталог экипажа…");
+        executor.execute(() -> {
+            try {
+                CrewCatalog catalog = new CrewCatalogRepository(this).loadLocalOrBundled();
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    officialCrewCatalogController = new CrewCatalogController(this, catalog);
+                    AlertDialog dialog = new AlertDialog.Builder(this)
+                            .setTitle("Официальный каталог экипажа")
+                            .setView(officialCrewCatalogController.createView())
+                            .setPositiveButton("Закрыть", null)
+                            .create();
+                    dialog.show();
+                });
+            } catch (Exception failure) {
+                runOnUiThread(() -> {
+                    if (resultView != null) resultView.setText("Не удалось открыть каталог экипажа: " + failure.getMessage());
+                });
             }
         });
     }
