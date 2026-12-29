@@ -18,6 +18,7 @@ public final class CoreSelfTest {
         matchesProfilelessLegacyBattlesConsistently();
         validatesVersionedBattleContext();
         ranksCrewCandidatesDeterministically();
+        runsCrewExperimentsInIsolatedContexts();
         usesSharedScenarioRandomnessAndWilsonIntervals();
         learnsFromPersonalCrewFeedback();
         keepsRecommendationRatingSeparateFromWinProbability();
@@ -218,6 +219,33 @@ public final class CoreSelfTest {
         require(first.size() == 3, "expected every two-person crew pair");
         require(first.get(0).getEstimatedWinRate() >= first.get(1).getEstimatedWinRate(), "results must be ordered by estimated win rate");
         require(first.get(0).getEstimatedWinRate() == second.get(0).getEstimatedWinRate(), "simulations must be repeatable");
+    }
+
+    private static void runsCrewExperimentsInIsolatedContexts() {
+        List<CrewCandidate> crew = Arrays.asList(
+                new CrewCandidate("Medic", 72), new CrewCandidate("Gunner", 80),
+                new CrewCandidate("Engineer", 75));
+        BattleContext firstContext = new BattleContext(65, 60, 55, 50, 0.61);
+        BattleContext secondContext = new BattleContext(40, 85, 90, 30, 0.27);
+        List<CrewExperimentRunner.ExperimentResult> results = new CrewExperimentRunner().run(Arrays.asList(
+                new CrewExperimentRunner.Experiment(firstContext, crew),
+                new CrewExperimentRunner.Experiment(secondContext, crew)));
+        require(results.size() == 2, "each hypothesis must produce a separate result");
+        require(results.get(0).getContext() == firstContext && results.get(1).getContext() == secondContext,
+                "results must retain their exact source contexts and order");
+        require(results.get(0).getCrewResults().size() == 3 && results.get(1).getCrewResults().size() == 3,
+                "each context must compare all candidate pairs independently");
+        require(results.get(0).getModelBaselineProbability() == 0.61
+                        && results.get(1).getModelBaselineProbability() == 0.27,
+                "model baseline must remain separate from simulated crew estimates");
+        try {
+            results.get(0).getCrewResults().clear();
+            throw new AssertionError("experiment results must be immutable");
+        } catch (UnsupportedOperationException expected) { }
+        try {
+            new CrewExperimentRunner().run(Collections.emptyList());
+            throw new AssertionError("empty experiment batches must be rejected");
+        } catch (IllegalArgumentException expected) { }
     }
 
     private static void usesSharedScenarioRandomnessAndWilsonIntervals() {
