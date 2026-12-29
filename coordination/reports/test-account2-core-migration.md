@@ -56,6 +56,12 @@ The task's allowed source/test paths were respected. No UI navigation, Research 
 **Impact:** A conventional JUnit migration test cannot be compiled/run without changing the Gradle dependency configuration, which is outside Issue #15's listed allowed paths.  
 **Action:** The Core schema policy has coverage in `CoreSelfTest`. Full app migration test coverage remains open; request an explicit scope extension for the app test dependency or an approved existing test harness before adding JUnit-based tests.
 
+### F-06 — Missing per-record prediction could fall back to a false neutral value
+**Severity:** Medium  
+**Evidence:** `getLearningModel()` previously fell back to `ctx.model_win_probability` when the outer `predicted` field was absent, while the current v2 context contract stores `base_probability`.  
+**Impact:** A partial v2 record could be treated as a 0.5 prediction even when a valid base probability was stored, distorting learning inputs.  
+**Action:** Addressed: learning now falls back to `ctx.base_probability` first, and a present but malformed outer `predicted` value produces a diagnostic and is excluded from learning.
+
 ## Verification
 
 - Source and coordination instructions were inspected through the GitHub repository API.
