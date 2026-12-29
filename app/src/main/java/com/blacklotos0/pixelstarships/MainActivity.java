@@ -95,12 +95,15 @@ public final class MainActivity extends Activity {
         page.addView(aiEditor.createView());
         roomCatalogController = new RoomCatalogController(this, executor, preferences);
         pixyShipCatalogRepository = new PixyShipCatalogRepository(this, executor);
-        shipBuilderController = new ShipBuilderController(this, this, roomCatalogController, pixyShipCatalogRepository, preferences, () -> aiEditor.onProfileChanged());
+        shipBuilderController = new ShipBuilderController(this, this, roomCatalogController, pixyShipCatalogRepository, preferences, () -> {
+            aiEditor.onProfileChanged();
+            if (simulatorController != null) simulatorController.onProfileChanged();
+        });
         historyController = new BattleHistoryController(this, this, preferences, () -> aiEditor.currentScriptKey(),
                 () -> simulatorController.getCandidates(), message -> {
                     if (resultView != null) resultView.setText(message);
                 });
-        simulatorController = new SimulatorController(this, historyController, message -> {
+        simulatorController = new SimulatorController(this, preferences, historyController, message -> {
             if (resultView != null) resultView.setText(message);
         });
         simulatorController.addCandidateField(page);

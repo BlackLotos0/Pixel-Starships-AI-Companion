@@ -1,17 +1,22 @@
 package com.blacklotos0.pixelstarships;
 
 import android.widget.EditText;
+import android.widget.Button;
 import android.widget.LinearLayout;
 
 import com.blacklotos0.pixelstarships.core.BattleSimulator;
 import com.blacklotos0.pixelstarships.core.CrewCandidate;
 import com.blacklotos0.pixelstarships.core.SimulationResult;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import org.json.JSONException;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /** Owns the crew comparison form and simulation invocation. */
@@ -19,18 +24,137 @@ final class SimulatorController {
     private final MainActivity host;
     private final Consumer<String> resultSink;
     private final BattleHistoryController historyController;
+    private final AppPreferencesStore preferences;
     private EditText crewInput;
+    private EditText newCrewMemberInput;
+    private LinearLayout rosterContainer;
+    private final List<CrewCandidate> savedRoster = new ArrayList<>();
+    private final Set<String> selectedRosterNames = new HashSet<>();
     private EditText attackInput;
     private EditText defenseInput;
     private EditText enemyAttackInput;
     private EditText enemyDefenseInput;
 
-    SimulatorController(MainActivity host, BattleHistoryController historyController, Consumer<String> resultSink) {
-        this.host = host; this.historyController = historyController; this.resultSink = resultSink;
+    SimulatorController(MainActivity host, AppPreferencesStore preferences,
+                        BattleHistoryController historyController, Consumer<String> resultSink) {
+        this.host = host; this.preferences = preferences;
+        this.historyController = historyController; this.resultSink = resultSink;
     }
 
     void addCandidateField(LinearLayout page) {
         crewInput = host.addField(page, "Кандидаты экипажа (Имя=оценка 0–100)", "Medic=72\nGunner=80\nEngineer=75");
+        host.addHeading(page, "Сохранённый экипаж профиля");
+        newCrewMemberInput = host.addField(page, "Добавить одного члена (Имя=оценка)", "");
+        host.addButton(page, "Добавить в список экипажа").setOnClickListener(view -> addCrewMember());
+        rosterContainer = new LinearLayout(host);
+        rosterContainer.setOrientation(LinearLayout.VERTICAL);
+        page.addView(rosterContainer);
+        loadRoster();
+        renderRoster();
+    }
+
+    void onProfileChanged() {
+        selectedRosterNames.clear();
+        loadRoster();
+        renderRoster();
+    }
+
+    private String activeProfile() {
+        return preferences.getString("user_ship_profiles", "active_profile", "Мой профиль");
+    }
+
+    private void loadRoster() {
+        savedRoster.clear();
+        String raw = preferences.getString("user_ship_profiles",
+                preferences.profileKey(activeProfile(), "crew_roster"), "[]");
+        try {
+            JSONArray array = new JSONArray(raw);
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject item = array.optJSONObject(i);
+                if (item == null) continue;
+                try { savedRoster.add(new CrewCandidate(item.optString("name"), item.optInt("rating"))); }
+                catch (IllegalArgumentException ignored) { /* Skip invalid legacy row without losing other members. */ }
+            }
+        } catch (JSONException error) {
+            resultSink.accept("Не удалось прочитать сохранённый экипаж: " + error.getMessage());
+        }
+    }
+
+    private void persistRoster() {
+        JSONArray array = new JSONArray();
+        for (CrewCandidate candidate : savedRoster) {
+            JSONObject item = new JSONObject();
+            try { item.put("name", candidate.getName()); item.put("rating", candidate.getRating()); array.put(item); }
+            catch (JSONException error) { resultSink.accept("Не удалось сохранить экипаж: " + error.getMessage()); return; }
+        }
+        preferences.putString("user_ship_profiles",
+                preferences.profileKey(activeProfile(), "crew_roster"), array.toString());
+    }
+
+    private void addCrewMember() {
+        try {
+            List<CrewCandidate> parsed = parseCandidates(newCrewMemberInput.getText().toString());
+            if (parsed.size() != 1) { resultSink.accept("Добавляйте по одному члену экипажа за раз."); return; }
+            CrewCandidate incoming = parsed.get(0);
+            for (int i = 0; i < savedRoster.size(); i++) {
+                if (savedRoster.get(i).getName().equalsIgnoreCase(incoming.getName())) {
+                    savedRoster.set(i, incoming); persistRoster(); renderRoster();
+                    newCrewMemberInput.setText("");
+                    resultSink.accept("Оценка члена экипажа обновлена."); return;
+                }
+            }
+            savedRoster.add(incoming);
+            persistRoster(); renderRoster(); newCrewMemberInput.setText("");
+            resultSink.accept("Член экипажа добавлен в профиль «" + activeProfile() + "».");
+        } catch (IllegalArgumentException error) { resultSink.accept(error.getMessage()); }
+    }
+
+    private void renderRoster() {
+        if (rosterContainer == null) return;
+        rosterContainer.removeAllViews();
+        for (CrewCandidate candidate : savedRoster) {
+            LinearLayout row = new LinearLayout(host);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            String key = candidate.getName().toLowerCase(Locale.ROOT);
+            Button select = new Button(host);
+            select.setText((selectedRosterNames.contains(key) ? "✓ " : "")
+                    + candidate.getName() + " — " + candidate.getRating());
+            select.setOnClickListener(view -> toggleRosterSelection(candidate));
+            row.addView(select, new LinearLayout.LayoutParams(0, -2, 1f));
+            Button remove = new Button(host);
+            remove.setText("×");
+            remove.setOnClickListener(view -> {
+                savedRoster.remove(candidate); selectedRosterNames.remove(key);
+                persistRoster(); renderRoster();
+            });
+            row.addView(remove, new LinearLayout.LayoutParams(host.dp(52), -2));
+            rosterContainer.addView(row);
+        }
+        if (savedRoster.isEmpty()) {
+            android.widget.TextView empty = new android.widget.TextView(host);
+            empty.setText("Список пуст. Добавьте участников по одному.");
+            rosterContainer.addView(empty);
+        }
+    }
+
+    private void toggleRosterSelection(CrewCandidate candidate) {
+        String key = candidate.getName().toLowerCase(Locale.ROOT);
+        if (selectedRosterNames.contains(key)) selectedRosterNames.remove(key);
+        else {
+            if (selectedRosterNames.size() >= 2) selectedRosterNames.clear();
+            selectedRosterNames.add(key);
+        }
+        StringBuilder chosen = new StringBuilder();
+        for (CrewCandidate member : savedRoster) {
+            if (selectedRosterNames.contains(member.getName().toLowerCase(Locale.ROOT))) {
+                if (chosen.length() > 0) chosen.append('\n');
+                chosen.append(member.getName()).append('=').append(member.getRating());
+            }
+        }
+        if (chosen.length() > 0) crewInput.setText(chosen.toString());
+        renderRoster();
+        resultSink.accept(selectedRosterNames.size() == 2
+                ? "Выбрана пара экипажа для сравнения." : "Выбрано: " + selectedRosterNames.size() + " из 2.");
     }
 
     void addComparisonFields(LinearLayout page) {
