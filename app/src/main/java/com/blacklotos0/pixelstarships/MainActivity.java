@@ -146,6 +146,17 @@ public final class MainActivity extends Activity {
         historyController.addCrewField(crewPage);
         simulatorController.addComparisonFields(crewPage);
         simulatorController.addCompareButton(crewPage);
+        addButton(crewPage, "Загрузить гипотезы из GitHub и проверить симулятор").setOnClickListener(view -> {
+            if (resultView != null) resultView.setText("Загружаю отчёт анализа из GitHub…");
+            executor.execute(() -> {
+                try {
+                    JSONObject report = new TrainingAnalysisClient().fetchLatest();
+                    runOnUiThread(() -> simulatorController.runTrainingHypotheses(report, aiEditor.currentScriptKey()));
+                } catch (Exception error) {
+                    runOnUiThread(() -> { if (resultView != null) resultView.setText("Не удалось загрузить гипотезы GitHub: " + error.getMessage()); });
+                }
+            });
+        });
         historyController.addTrainingControls(crewPage);
 
         addText(shipPage, "Конструктор сохраняет корабли отдельно в профилях. Черновик восстанавливается автоматически.");

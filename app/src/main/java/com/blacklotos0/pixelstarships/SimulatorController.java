@@ -8,6 +8,7 @@ import com.blacklotos0.pixelstarships.core.BattleSimulator;
 import com.blacklotos0.pixelstarships.core.BattleContext;
 import com.blacklotos0.pixelstarships.core.CrewCandidate;
 import com.blacklotos0.pixelstarships.core.SimulationResult;
+import com.blacklotos0.pixelstarships.core.BattleSimulator.CrewPair;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -170,6 +171,79 @@ final class SimulatorController {
     }
 
     List<CrewCandidate> getCandidates() { return parseCandidates(crewInput.getText().toString()); }
+
+    void runTrainingHypotheses(JSONObject report, String currentRules) {
+        try {
+            if (report == null || report.optInt("analysis_schema_version", -1) != 1)
+                throw new IllegalArgumentException("Отчёт анализа имеет неподдерживаемый формат.");
+            if (currentRules == null || currentRules.trim().isEmpty())
+                throw new IllegalArgumentException("Не удалось определить активную версию сценария ИИ.");
+            JSONArray tests = report.optJSONArray("candidate_simulator_tests");
+            if (tests == null) throw new IllegalArgumentException("В отчёте нет гипотез для симулятора.");
+            java.util.Map<String, CrewCandidate> roster = new java.util.HashMap<>();
+            for (CrewCandidate member : savedRoster) roster.put(member.getName().trim().toLowerCase(Locale.ROOT), member);
+            java.util.Map<String, List<CrewPair>> pairsByContext = new java.util.LinkedHashMap<>();
+            java.util.Map<String, int[]> contexts = new java.util.LinkedHashMap<>();
+            java.util.Set<String> pairKeys = new java.util.HashSet<>();
+            int skippedRules = 0, skippedInsufficient = 0, skippedMissingCrew = 0, matchedHypotheses = 0;
+            for (int i = 0; i < tests.length(); i++) {
+                JSONObject test = tests.optJSONObject(i);
+                if (test == null) continue;
+                if (!currentRules.equals(test.optString("rules", ""))) { skippedRules++; continue; }
+                if (!"enough_data_for_descriptive_comparison".equals(test.optString("status", ""))) { skippedInsufficient++; continue; }
+                JSONObject context = test.optJSONObject("context");
+                JSONArray crews = test.optJSONArray("crew_candidates");
+                JSONObject counts = test.optJSONObject("existing_battles_per_crew");
+                if (context == null || crews == null || counts == null) continue;
+                int a = context.optInt("your_attack", -1), d = context.optInt("your_defense", -1);
+                int ea = context.optInt("enemy_attack", -1), ed = context.optInt("enemy_defense", -1);
+                if (!validRating(a) || !validRating(d) || !validRating(ea) || !validRating(ed)) continue;
+                String contextKey = a + ":" + d + ":" + ea + ":" + ed;
+                int before = pairKeys.size();
+                for (int c = 0; c < crews.length(); c++) {
+                    String label = crews.optString(c, "").trim();
+                    int split = label.indexOf(" + ");
+                    if (split <= 0 || split + 3 >= label.length()) { skippedMissingCrew++; continue; }
+                    String firstName = label.substring(0, split).trim();
+                    String secondName = label.substring(split + 3).trim();
+                    if (counts.optInt(label, 0) < 5) { skippedInsufficient++; continue; }
+                    CrewCandidate first = roster.get(firstName.toLowerCase(Locale.ROOT));
+                    CrewCandidate second = roster.get(secondName.toLowerCase(Locale.ROOT));
+                    if (first == null || second == null) { skippedMissingCrew++; continue; }
+                    String unique = contextKey + ":" + BattleSimulator.crewKey(firstName, secondName);
+                    if (!pairKeys.add(unique)) continue;
+                    if (pairKeys.size() > 50) throw new IllegalArgumentException("В отчёте больше 50 подходящих пар; запуск ограничен для защиты телефона.");
+                    pairsByContext.computeIfAbsent(contextKey, ignored -> new ArrayList<>()).add(new CrewPair(first, second));
+                    contexts.put(contextKey, new int[]{a, d, ea, ed});
+                }
+                if (pairKeys.size() > before) matchedHypotheses++;
+            }
+            if (pairKeys.isEmpty()) {
+                resultSink.accept("Подходящих гипотез нет. Несовпадение сценария: " + skippedRules
+                        + "; недостаточно наблюдений: " + skippedInsufficient
+                        + "; отсутствуют участники в сохранённом экипаже: " + skippedMissingCrew
+                        + ". Оценки из GitHub не подставлялись.");
+                return;
+            }
+            StringBuilder output = new StringBuilder("Гипотезы GitHub — независимые контролируемые симуляции (500 прогонов на пару):\n");
+            output.append("Групп контекста: ").append(pairsByContext.size()).append("; подходящих гипотез: ").append(matchedHypotheses).append("\n");
+            for (java.util.Map.Entry<String, List<CrewPair>> entry : pairsByContext.entrySet()) {
+                int[] c = contexts.get(entry.getKey());
+                List<SimulationResult> results = new BattleSimulator().compareCrewPairs(entry.getValue(), c[0], c[1], c[2], c[3]);
+                output.append("\nКонтекст: атака ").append(c[0]).append(", защита ").append(c[1])
+                        .append(", атака соперника ").append(c[2]).append(", защита соперника ").append(c[3]).append("\n");
+                for (SimulationResult result : results) output.append("• ").append(result.getCrew()).append(" — ")
+                        .append(String.format(Locale.getDefault(), "%.1f%%", result.getEstimatedWinRate() * 100))
+                        .append(" (95% интервал: ").append(String.format(Locale.getDefault(), "%.1f–%.1f%%", result.getSimulationLowerBound() * 100, result.getSimulationUpperBound() * 100)).append(")\n");
+            }
+            output.append("\nИспользованы только пары с ≥5 загруженными боями и участниками, найденными в текущем профиле. Оценки взяты из профиля. Это гипотезы, не доказательство причинного эффекта и не прогноз реального боя.");
+            resultSink.accept(output.toString());
+        } catch (IllegalArgumentException error) { resultSink.accept(error.getMessage()); }
+        catch (JSONException error) { resultSink.accept("Ошибка структуры отчёта GitHub: " + error.getMessage()); }
+    }
+
+    private static boolean validRating(int value) { return value >= 0 && value <= 100; }
+
 
 private void simulate() {
         host.hideKeyboard();

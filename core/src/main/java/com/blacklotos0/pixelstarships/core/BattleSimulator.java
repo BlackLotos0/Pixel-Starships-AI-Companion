@@ -73,6 +73,44 @@ public final class BattleSimulator {
         return results;
     }
 
+    /** Simulates only explicitly requested pairs; it never creates cross-pairs. */
+    public List<SimulationResult> compareCrewPairs(
+            List<CrewPair> pairs, int attack, int defense, int enemyAttack, int enemyDefense
+    ) {
+        validateRating("attack", attack);
+        validateRating("defense", defense);
+        validateRating("enemy attack", enemyAttack);
+        validateRating("enemy defense", enemyDefense);
+        if (pairs == null || pairs.isEmpty()) throw new IllegalArgumentException("At least one crew pair is required.");
+        if (pairs.size() > 50) throw new IllegalArgumentException("Compare at most 50 explicit crew pairs.");
+        long seed = scenarioSeed(attack, defense, enemyAttack, enemyDefense);
+        List<SimulationResult> results = new ArrayList<>();
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        for (CrewPair pair : pairs) {
+            if (pair == null) throw new IllegalArgumentException("Crew pair cannot be null.");
+            String key = crewKey(pair.first.getName(), pair.second.getName());
+            if (!seen.add(key)) continue;
+            TrialResult trial = simulatePair(pair.first, pair.second, attack, defense, enemyAttack, enemyDefense, seed);
+            results.add(new SimulationResult(pair.first.getName() + " + " + pair.second.getName(),
+                    trial.winRate, TRIALS, 0, wilsonLowerBound(trial.wins, TRIALS),
+                    wilsonUpperBound(trial.wins, TRIALS)));
+        }
+        results.sort(Comparator.comparingDouble(SimulationResult::getEstimatedWinRate).reversed());
+        return results;
+    }
+
+    public static final class CrewPair {
+        private final CrewCandidate first;
+        private final CrewCandidate second;
+        public CrewPair(CrewCandidate first, CrewCandidate second) {
+            if (first == null || second == null) throw new IllegalArgumentException("Both crew members are required.");
+            if (first.getName().equalsIgnoreCase(second.getName())) throw new IllegalArgumentException("Crew pair must contain two different members.");
+            this.first = first; this.second = second;
+        }
+        public CrewCandidate getFirst() { return first; }
+        public CrewCandidate getSecond() { return second; }
+    }
+
     public static String crewKey(String firstName, String secondName) {
         String first = firstName.trim().toLowerCase(java.util.Locale.ROOT);
         String second = secondName.trim().toLowerCase(java.util.Locale.ROOT);

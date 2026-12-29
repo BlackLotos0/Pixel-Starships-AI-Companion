@@ -19,6 +19,7 @@ public final class CoreSelfTest {
         validatesVersionedBattleContext();
         ranksCrewCandidatesDeterministically();
         runsCrewExperimentsInIsolatedContexts();
+        simulatesOnlyExplicitCrewPairs();
         usesSharedScenarioRandomnessAndWilsonIntervals();
         learnsFromPersonalCrewFeedback();
         keepsRecommendationRatingSeparateFromWinProbability();
@@ -245,6 +246,28 @@ public final class CoreSelfTest {
         try {
             new CrewExperimentRunner().run(Collections.emptyList());
             throw new AssertionError("empty experiment batches must be rejected");
+        } catch (IllegalArgumentException expected) { }
+    }
+
+    private static void simulatesOnlyExplicitCrewPairs() {
+        BattleSimulator simulator = new BattleSimulator();
+        CrewCandidate a = new CrewCandidate("A", 45);
+        CrewCandidate b = new CrewCandidate("B", 65);
+        CrewCandidate c = new CrewCandidate("C", 85);
+        List<SimulationResult> results = simulator.compareCrewPairs(Arrays.asList(
+                new BattleSimulator.CrewPair(a, b),
+                new BattleSimulator.CrewPair(a, c),
+                new BattleSimulator.CrewPair(a, b)), 60, 55, 50, 45);
+        require(results.size() == 2, "explicit pair simulation must not add unrequested cross-pairs and must deduplicate repeats");
+        require(results.stream().anyMatch(result -> result.getCrew().equals("A + B")), "first requested pair must be present");
+        require(results.stream().anyMatch(result -> result.getCrew().equals("A + C")), "second requested pair must be present");
+        try {
+            simulator.compareCrewPairs(Collections.emptyList(), 60, 55, 50, 45);
+            throw new AssertionError("empty explicit pair list must be rejected");
+        } catch (IllegalArgumentException expected) { }
+        try {
+            new BattleSimulator.CrewPair(a, a);
+            throw new AssertionError("same crew member cannot form a pair with itself");
         } catch (IllegalArgumentException expected) { }
     }
 
