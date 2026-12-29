@@ -199,7 +199,7 @@ public final class MainActivity extends Activity {
                 }, this::onTrainingRecordSaved);
         simulatorController = new SimulatorController(this, preferences, historyController, message -> {
             if (resultView != null) resultView.setText(message);
-        }, () -> aiEditor.currentScriptKey(), () -> shipBuilderController.currentSnapshot(), () -> aiEditor.currentScriptSnapshot(),
+        }, () -> aiEditor.currentScriptKey(), () -> shipBuilderController.currentSnapshot(), () -> aiEditor.currentScriptSnapshot(), () -> aiEditor.availableResearchSnapshot(),
                 () -> historyController.getLearningModelSafe(), () -> shipBuilderController.availableShipSnapshots());
 
         aiPage.addView(aiEditor.createView());

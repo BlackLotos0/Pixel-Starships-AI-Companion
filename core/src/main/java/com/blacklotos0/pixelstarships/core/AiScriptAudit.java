@@ -3,6 +3,7 @@ package com.blacklotos0.pixelstarships.core;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 /** Evidence-gated structural audit. It never infers command semantics from labels. */
 public final class AiScriptAudit {
@@ -32,6 +33,16 @@ public final class AiScriptAudit {
             this.findings = Collections.unmodifiableList(new ArrayList<>(findings));
         }
         public boolean isFullyExecutable() { return totalRows > 0 && executableRows == totalRows && findings.isEmpty(); }
+    }
+
+    public static boolean researchAvailable(String requiredResearch, Set<String> availableResearch) {
+        String required = requiredResearch == null ? "" : requiredResearch.trim();
+        if (required.isEmpty() || "-".equals(required)) return true;
+        if (availableResearch == null) return false;
+        for (String available : availableResearch) {
+            if (available != null && required.equalsIgnoreCase(available.trim())) return true;
+        }
+        return false;
     }
 
     public static Result analyze(List<Row> rows) {

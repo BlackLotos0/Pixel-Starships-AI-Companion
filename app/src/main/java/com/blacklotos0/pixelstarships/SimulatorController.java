@@ -38,6 +38,7 @@ final class SimulatorController {
     private final Supplier<String> rulesKeySupplier;
     private final Supplier<JSONObject> shipSnapshotSupplier;
     private final Supplier<JSONArray> aiScriptSupplier;
+    private final Supplier<Set<String>> availableResearchSupplier;
     private final Supplier<com.blacklotos0.pixelstarships.core.CrewLearningModel> learningModelSupplier;
     private final Supplier<List<JSONObject>> shipSnapshotsSupplier;
     private Spinner opponentShipSpinner;
@@ -59,7 +60,7 @@ final class SimulatorController {
     SimulatorController(MainActivity host, AppPreferencesStore preferences,
                         BattleHistoryController historyController, Consumer<String> resultSink,
                         Supplier<String> rulesKeySupplier, Supplier<JSONObject> shipSnapshotSupplier,
-                        Supplier<JSONArray> aiScriptSupplier,
+                        Supplier<JSONArray> aiScriptSupplier, Supplier<Set<String>> availableResearchSupplier,
                         Supplier<com.blacklotos0.pixelstarships.core.CrewLearningModel> learningModelSupplier,
                         Supplier<List<JSONObject>> shipSnapshotsSupplier) {
         this.host = host; this.preferences = preferences;
@@ -67,6 +68,7 @@ final class SimulatorController {
         this.rulesKeySupplier = rulesKeySupplier;
         this.shipSnapshotSupplier = shipSnapshotSupplier;
         this.aiScriptSupplier = aiScriptSupplier;
+        this.availableResearchSupplier = availableResearchSupplier;
         this.learningModelSupplier = learningModelSupplier;
         this.shipSnapshotsSupplier = shipSnapshotsSupplier;
     }
@@ -568,10 +570,6 @@ final class SimulatorController {
         return "yes".equals(normalized) || "true".equals(normalized) || "verified".equals(normalized);
     }
 
-    private static boolean researchNotRequired(String value) {
-        return value == null || value.trim().isEmpty() || "-".equals(value.trim());
-    }
-
 private void simulate() {
         host.hideKeyboard();
         try {
@@ -585,6 +583,11 @@ private void simulate() {
             int installedRooms = shipSnapshot == null ? 0 : shipSnapshot.optJSONArray("rooms") == null
                     ? 0 : shipSnapshot.optJSONArray("rooms").length();
             int aiCommands = aiSnapshot == null ? 0 : aiSnapshot.length();
+            Set<String> availableResearch = Collections.emptySet();
+            if (availableResearchSupplier != null) {
+                Set<String> profileResearch = availableResearchSupplier.get();
+                if (profileResearch != null) availableResearch = profileResearch;
+            }
             List<AiScriptAudit.Row> aiRows = new ArrayList<>();
             for (int i = 0; aiSnapshot != null && i < aiSnapshot.length(); i++) {
                 JSONObject row = aiSnapshot.optJSONObject(i);
@@ -595,7 +598,8 @@ private void simulate() {
                 aiRows.add(new AiScriptAudit.Row(row.optString("condition_code"), row.optString("action_code"),
                         roomName, verified(row.optString("condition_semantics_verified")),
                         verified(row.optString("action_semantics_verified")),
-                        researchNotRequired(conditionResearch) && researchNotRequired(actionResearch),
+                        AiScriptAudit.researchAvailable(conditionResearch, availableResearch)
+                                && AiScriptAudit.researchAvailable(actionResearch, availableResearch),
                         hasInstalledRoom(shipSnapshot, roomName, row.optInt("room_level", 0))));
             }
             AiScriptAudit.Result aiAudit = AiScriptAudit.analyze(aiRows);

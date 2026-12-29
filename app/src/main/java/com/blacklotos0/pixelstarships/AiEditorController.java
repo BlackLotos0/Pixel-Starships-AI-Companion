@@ -116,6 +116,10 @@ final class AiEditorController {
 
     AiRuleCatalog getCatalog() { return catalog; }
 
+    Set<String> availableResearchSnapshot() {
+        return Collections.unmodifiableSet(new HashSet<>(availableResearch));
+    }
+
     void onProfileChanged() { loadScenarioList(); loadResearchFilter(); updateCommandSuggestions(); loadAiScript(); renderAiScript(); }
 
     List<StrategyAnalyzer.Rule> getRules() {
