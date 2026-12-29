@@ -292,6 +292,15 @@ final class ShipLayoutView extends View {
         String section = room.optString("section", "").toLowerCase(java.util.Locale.ROOT);
         String key = name + " " + type + " " + category + " " + section;
 
+        // Armor plating: neutral steel gray, distinct from powered defense systems.
+        if (containsAny(key, "armor", "armour", "броня", "бронеплит", "бронев")) {
+            return 0xff78838d;
+        }
+        // Lifts: distinct orange for vertical ship infrastructure.
+        if (containsAny(key, "lift", "elevator", "лифт", "подъёмник", "подъемник")) {
+            return 0xffc47735;
+        }
+
         // Weapons and missile systems: red/orange.
         if (containsAny(key, "missile", "rocket", "launcher", "torpedo", "cannon", "laser",
                 "blaster", "phaser", "railgun", "beam", "weapon", "оруд", "пушк", "ракет", "торпед")) {
@@ -302,7 +311,7 @@ final class ShipLayoutView extends View {
             return 0xffbd8738;
         }
         // Shields and defensive systems: blue.
-        if (containsAny(key, "shield", "defen", "armor", "armour", "point defense", "pvo", "щз", "щит", "защит", "брон")) {
+        if (containsAny(key, "shield", "defen", "point defense", "pvo", "щз", "щит", "защит", "брон")) {
             return 0xff397eae;
         }
         // Power generation and storage: yellow.
