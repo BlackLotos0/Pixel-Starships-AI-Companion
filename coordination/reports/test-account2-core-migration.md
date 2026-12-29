@@ -93,7 +93,7 @@ The task's allowed source/test paths were respected, including the later maintai
 - A local `git clone` was attempted earlier but failed because this execution environment could not resolve `github.com`; source and test execution therefore rely on GitHub Actions.
 - GitHub Actions Coordination Guard run [#52587631427](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52587631427) **passed** before the scope extension. The refreshed Coordination Guard run is pending/needs confirmation.
 - Android CI on earlier source commit `226201578c35aa839906d6f4f696334012fbd558` passed `:core:selfTest :app:assembleDebug`, APK metadata/signature verification, and debug artifact publication. That earlier run did not include the newly added app migration tests.
-- The Android CI workflow now explicitly invokes `:app:testDebugUnitTest` between Core self-tests and APK assembly. A test-only documentation comment was committed to the PR head to trigger a fresh pull-request run; the run has not appeared yet. **The seven new JVM migration tests have not yet been confirmed as passing; no app-test success is claimed.**
+- The Android CI workflow now explicitly invokes `:app:testDebugUnitTest` between Core self-tests and APK assembly. A test-only documentation comment was committed to the PR head, and the fresh pull-request run is now present as [Android CI #52590038276](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52590038276), targeting head `0b4cda0a759acdfe64914e8fb2fa9f8399eaf7bf`; at the latest check it remained **queued** with its `build` job queued. **The seven new JVM migration tests have not yet been confirmed as passing; no app-test success is claimed.**
 - No merge has been performed. PR #24 remains a draft targeting `feature/chat-coordination-layer`.
 
 ## Remaining work
@@ -101,3 +101,10 @@ The task's allowed source/test paths were respected, including the later maintai
 1. Confirm the new Android CI run executes and passes `:app:testDebugUnitTest`, `:core:selfTest`, and APK assembly; fix any failures and rerun.
 2. Confirm the coordination guard on the refreshed shared-board claim.
 3. Review the final diff and fresh PR CI on [PR #24](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/pull/24). Do not merge.
+
+
+### Latest CI status — 2026-12-29
+
+- Android CI [run #52590038276](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52590038276) is associated with the current PR head `0b4cda0a759acdfe64914e8fb2fa9f8399eaf7bf`; latest observed status: `queued`, conclusion not yet available.
+- Coordination Guard [push run #52589976718](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52589976718) and [pull-request run #52589984829](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52589984829) both remain `queued`, with no conclusions yet.
+- PR #24 remains open and draft. The migration claim remains `active`; it must not be marked completed until the relevant CI checks finish and their required steps are verified.
