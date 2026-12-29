@@ -11,6 +11,8 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.view.View;
 
+import com.blacklotos0.pixelstarships.core.RoomDimensions;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -417,13 +419,7 @@ private static int[] roomDimensions(JSONObject room) {
                 if (width > 0 && height > 0) {
                     return new int[]{width, height};
                 }
-                java.util.regex.Matcher matcher = java.util.regex.Pattern
-                        .compile("Размер\\s*=\\s*(\\d+)\\s*[x×]\\s*(\\d+)", java.util.regex.Pattern.CASE_INSENSITIVE)
-                        .matcher(room.optString("values", ""));
-                if (matcher.find()) {
-                    return new int[]{Integer.parseInt(matcher.group(1)), Integer.parseInt(matcher.group(2))};
-                }
-                return new int[]{0, 0};
+                return RoomDimensions.parse(room.optString("values", ""));
     }
 
 private static void resolveLegacyPlacementDimensions(JSONArray placements, List<JSONObject> catalog) {
@@ -434,15 +430,22 @@ private static void resolveLegacyPlacementDimensions(JSONArray placements, List<
             }
             String id = placement.optString("id", "");
             String name = placement.optString("name", "");
+            JSONObject match = null;
             for (JSONObject design : catalog) {
-                if (design != null && ((!id.isEmpty() && id.equals(design.optString("id")))
-                        || (id.isEmpty() && !name.isEmpty() && name.equals(design.optString("name"))))) {
-                    int[] dimensions = roomDimensions(design);
-                    if (dimensions[0] > 0 && dimensions[1] > 0) {
-                        try { placement.put("width", dimensions[0]); placement.put("height", dimensions[1]); }
-                        catch (JSONException ignored) { }
-                    }
+                if (design == null) continue;
+                if (!id.isEmpty() && id.equals(design.optString("id"))) {
+                    match = design;
                     break;
+                }
+                if (!name.isEmpty() && name.equals(design.optString("name"))) {
+                    match = design;
+                }
+            }
+            if (match != null) {
+                int[] dimensions = roomDimensions(match);
+                if (dimensions[0] > 0 && dimensions[1] > 0) {
+                    try { placement.put("width", dimensions[0]); placement.put("height", dimensions[1]); }
+                    catch (JSONException ignored) { }
                 }
             }
         }

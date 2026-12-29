@@ -6,6 +6,7 @@ import java.util.List;
 
 public final class CoreSelfTest {
     public static void main(String[] args) {
+        parsesVerifiedRoomDimensions();
         analyzesCatalogCodesWithoutNumericIds();
         detectsRepeatedAndConflictingConditions();
         countsWinsAndLossesForExactScenario();
@@ -13,6 +14,15 @@ public final class CoreSelfTest {
         learnsFromPersonalCrewFeedback();
         rejectsInvalidRatings();
         System.out.println("Core self-tests passed.");
+    }
+
+    private static void parsesVerifiedRoomDimensions() {
+        int[] ascii = RoomDimensions.parse("Уровень=1; Размер = 3 x 2; Энергия=3");
+        require(ascii[0] == 3 && ascii[1] == 2, "ASCII room dimensions must parse");
+        int[] unicode = RoomDimensions.parse("Размер=5×2");
+        require(unicode[0] == 5 && unicode[1] == 2, "multiplication-sign room dimensions must parse");
+        int[] unknown = RoomDimensions.parse("Уровень=1; Энергия=3");
+        require(unknown[0] == 0 && unknown[1] == 0, "unknown room dimensions must not default to 1x1");
     }
 
     private static AiRuleCatalog catalog() {
