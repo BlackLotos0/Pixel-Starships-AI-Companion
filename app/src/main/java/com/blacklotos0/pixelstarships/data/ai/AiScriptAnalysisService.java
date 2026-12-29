@@ -16,6 +16,12 @@ import java.util.List;
 public final class AiScriptAnalysisService {
     public AnalysisReport analyze(AiRuleCatalog catalog, JSONArray script, JSONArray history,
                                   String activeProfile, List<String> selectedCrewIds) {
+        return analyze(catalog, script, history, activeProfile, selectedCrewIds, scriptKey(script));
+    }
+
+    /** Uses the exact key persisted by the current app so pre-existing profile/scenario history remains visible. */
+    public AnalysisReport analyze(AiRuleCatalog catalog, JSONArray script, JSONArray history,
+                                  String activeProfile, List<String> selectedCrewIds, String historyKey) {
         if (catalog == null) throw new IllegalArgumentException("AI catalogue is unavailable.");
         if (script == null || script.length() == 0) {
             throw new IllegalArgumentException("The AI script is empty.");
@@ -60,13 +66,14 @@ public final class AiScriptAnalysisService {
             }
         }
 
-        String scriptKey = scriptKey(script);
+        String matchingHistoryKey = historyKey == null || historyKey.trim().isEmpty()
+                ? scriptKey(script) : historyKey;
         BattleHistoryStats.Summary stats = new BattleHistoryStats().summarize(
-                records, activeProfile, scriptKey, selectedCrewIds);
+                records, activeProfile, matchingHistoryKey, selectedCrewIds);
         List<StrategyAnalyzer.Diagnostic> diagnostics = new StrategyAnalyzer().analyze(
                 catalog, rules, stats.getWins(), stats.getLosses());
         return new AnalysisReport(catalog, rules, diagnostics, stats,
-                activeProfile, scriptKey, selectedCrewIds);
+                activeProfile, matchingHistoryKey, selectedCrewIds);
     }
 
     public static String scriptKey(JSONArray script) {

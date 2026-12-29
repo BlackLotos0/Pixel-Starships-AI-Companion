@@ -31,11 +31,14 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
+import com.blacklotos0.pixelstarships.data.ai.AiCatalogRepository;
+import com.blacklotos0.pixelstarships.data.ai.AiScriptAnalysisService;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -523,35 +526,38 @@ public final class MainActivity extends Activity {
 
     private void diagnose() {
         hideKeyboard();
-        try {
-            List<StrategyAnalyzer.Rule> rules = aiEditor.getRules();
+        try (InputStream input = getAssets().open("ai-command-reference.json")) {
+            AiCatalogRepository.CatalogSnapshot snapshot = new AiCatalogRepository().load(input);
             JSONArray storedHistory = historyController.getHistory();
-            List<StrategyAnalyzer.BattleRecord> history = new ArrayList<>();
-            for (int i = 0; i < storedHistory.length(); i++) {
-                JSONObject item = storedHistory.optJSONObject(i);
-                if (item != null) history.add(new StrategyAnalyzer.BattleRecord(
-                        item.optString("rules"), item.optBoolean("won")));
+            AiScriptAnalysisService.AnalysisReport report = new AiScriptAnalysisService().analyze(
+                    snapshot.getAnalyzerCatalog(), aiEditor.currentScriptSnapshot(), storedHistory,
+                    aiEditor.activeProfileForHistory(), Collections.emptyList(), aiEditor.currentScriptKey());
+            int errors = 0;
+            int warnings = 0;
+            int information = 0;
+            for (StrategyAnalyzer.Diagnostic diagnostic : report.getDiagnostics()) {
+                if (diagnostic.getSeverity() == StrategyAnalyzer.Severity.ERROR) errors++;
+                else if (diagnostic.getSeverity() == StrategyAnalyzer.Severity.WARNING) warnings++;
+                else information++;
             }
-            String legacyKey = aiEditor.activeScenarioIdForHistory().equals("default") ? null
-                    : StrategyAnalyzer.legacyNamedScenarioKey(aiEditor.activeProfileForHistory(),
-                            aiEditor.activeScenarioIdForHistory());
-            StrategyAnalyzer.AnalysisResult result = new StrategyAnalyzer(aiEditor.getCatalog())
-                    .analyze(rules, history, aiEditor.currentScriptKey(), legacyKey);
-            StringBuilder output = new StringBuilder("Проверка:\n")
-                    .append("Команд: ").append(result.getCommandCount())
-                    .append(" из каталога (").append(result.getConditionCount()).append(" условий, ")
-                    .append(result.getActionCount()).append(" действий).\n")
-                    .append("Коды C/A — индексы каталога, не игровые ID. Совместимость команд не доказана.\n");
-            for (String finding : result.getFindings()) output.append("• ").append(finding).append('\n');
-            output.append("\nДля этих же правил в истории: ").append(result.getWins())
-                    .append(" побед, ").append(result.getLosses()).append(" поражений.");
+            com.blacklotos0.pixelstarships.core.BattleHistoryStats.Summary stats = report.getHistoryStats();
+            StringBuilder output = new StringBuilder("Проверка сценария ИИ\n")
+                    .append("Команд: ").append(aiEditor.currentScriptSnapshot().length())
+                    .append(" • Условий: ").append(report.getConditionCount())
+                    .append(" • Действий: ").append(report.getActionCount()).append('\n')
+                    .append("Ошибок: ").append(errors).append(" • Предупреждений: ").append(warnings)
+                    .append(" • Справочных замечаний: ").append(information).append('\n')
+                    .append("Поведение и совместимость команд не симулируются; непроверенная семантика отмечена отдельно.\n");
+            for (String finding : report.getFindings()) output.append("• ").append(finding).append('\n');
+            output.append("\nИстория текущего профиля/сценария: ").append(stats.getWins())
+                    .append(" побед, ").append(stats.getLosses()).append(" поражений.");
             resultView.setText(output.toString());
-        } catch (org.json.JSONException error) {
-            resultView.setText("Не удалось прочитать локальную историю боёв: " + error.getMessage());
+        } catch (Exception error) {
+            resultView.setText("Не удалось выполнить структурный анализ сценария: " + error.getMessage());
         }
     }
 
-                                                                                                                                                                                    EditText addField(LinearLayout page, String label, String value) {
+    EditText addField(LinearLayout page, String label, String value) {
         return addField(page, label, value, false);
     }
 
