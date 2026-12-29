@@ -32,7 +32,9 @@ jobs:
         run: bash ./gradlew :core:selfTest :app:assembleDebug
       - name: Install and launch APK on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
-        timeout-minutes: 10
+        timeout-minutes: 15
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 35
           target: google_apis
@@ -40,15 +42,15 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -no-audio -no-boot-anim -camera-back none
           disable-animations: true
-          emulator-boot-timeout: 300
+          emulator-boot-timeout: 600
           script: |
             adb wait-for-device
-            for attempt in $(seq 1 60); do
+            for attempt in $(seq 1 100); do
               if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
               sleep 3
             done
             if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" != "1" ]; then
-              echo "Android emulator did not finish booting within 180 seconds."
+              echo "Android emulator did not finish booting within 300 seconds."
               adb logcat -d -t 300
               exit 1
             fi
