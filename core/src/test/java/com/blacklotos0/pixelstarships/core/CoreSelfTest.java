@@ -452,6 +452,20 @@ public final class CoreSelfTest {
         CrewLearningModel forecastQuality = CrewLearningModel.train(forecasts, "rules", "profile", now);
         require(Math.abs(forecastQuality.getBrierScore() - 0.29) < 1e-9,
                 "Brier score must use saved predicted field rather than base p0");
+
+        List<CrewLearningModel.Record> withMissingPrediction = new ArrayList<>();
+        for (int i = 0; i < 19; i++) withMissingPrediction.add(new CrewLearningModel.Record(
+                "rules", "profile", "A + B", i % 2 == 0, now, true, true, 0.7, 0.5));
+        withMissingPrediction.add(new CrewLearningModel.Record(
+                "rules", "profile", "A + B", true, now, true, false, 0.5, 0.5));
+        CrewLearningModel incomplete = CrewLearningModel.train(withMissingPrediction, "rules", "profile", now);
+        require(incomplete.getContextualBattles() == 19 && !incomplete.hasCalibrationQuality(),
+                "context without saved prediction must not count toward calibration threshold");
+        withMissingPrediction.add(new CrewLearningModel.Record(
+                "rules", "profile", "A + B", false, now, true, true, 0.7, 0.5));
+        CrewLearningModel complete = CrewLearningModel.train(withMissingPrediction, "rules", "profile", now);
+        require(complete.getContextualBattles() == 20 && complete.hasCalibrationQuality(),
+                "only 20 valid saved predictions may enable calibration quality");
     }
 
     private static void learnsFromPersonalCrewFeedback() {

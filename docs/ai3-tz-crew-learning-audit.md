@@ -42,7 +42,7 @@
 - **Доказательство:** `BattleHistoryController.HistoryMigration.status()` отклоняет `predicted` только если поле присутствует и некорректно; отсутствие поля не является ошибкой. В `getLearningModel()` отсутствующий `predicted` заменяется на `ctx.base_probability`.
 - **Последствие:** запись с контекстом, но без фактически сохранённого прогноза p1, засчитывается как contextual battle и может участвовать в accuracy/Brier; базовый p0 ошибочно выдаётся за сохранённый прогноз до учёта истории. Это также может преждевременно достигнуть порога 20 боёв.
 - **Предлагаемое решение:** отделить `hasContext` от `hasValidPredicted`; использовать такую запись для обучения участников на p0, но исключать её из calibration accuracy/Brier и порога contextual predictions. Не подставлять p0 в поле p1.
-- **Статус:** исправление внесено в отдельной ветке ИИ №3. `getLearningModel()` больше не подменяет отсутствующий `predicted` значением `ctx.base_probability`; для записи отдельно передаются `hasContext` и `hasValidPrediction`. `CrewLearningModel` использует контекст для participant learning, но считает calibration только по записям с сохранённым валидным прогнозом. Добавлены регрессионные тесты для порога 20. Ожидает CI; до его прохождения замечание не закрыто.
+- **Статус:** исправление внесено в отдельной ветке ИИ №3. `getLearningModel()` больше не подменяет отсутствующий `predicted` значением `ctx.base_probability`; для записи отдельно передаются `hasContext` и `hasValidPrediction`. `CrewLearningModel` использует контекст для participant learning, но считает calibration только по записям с сохранённым валидным прогнозом. Добавлены проверки порога 20 в `CoreSelfTest` и тесты миграции v1/v2 в `BattleHistoryMigrationTest`; Android workflow дополнен запуском `:app:testDebugUnitTest`. Ожидает CI; до его прохождения замечание не закрыто.
 
 ### TZ-04 — текущая миграция v1 противоречит требованию не переписывать старые записи
 
@@ -71,7 +71,7 @@
 - GitHub Actions run `52590521546` для раннего head `1613bfdee2e5002eb093d7b023da6cb014b9db3d` успешно выполнил `Test core and build debug APK` и `Verify APK package metadata and signature`; этот run не покрывает последующие изменения.
 - Run `52590652613` для commit `5f4264be29a88e6a19bfa0ec1d56fe6734619b07` также прошёл core self-test и debug APK build; более поздние этапы были отменены как superseded.
 - Run `52591467295` для source commit `405ac2eaaa62039de4a3c7fe5a5582243061cc38`: шаг `Test core/app JVM migration and schema contracts, then build debug APK` — success; проверка package metadata/signature — success; публикация debug APK — success. Android emulator smoke test ещё выполняется; release-only steps на PR пропущены по workflow policy.
-- Для принятия нужны GitHub Actions `./gradlew :core:selfTest :app:assembleDebug` на итоговом commit.
+- Для принятия нужны GitHub Actions `./gradlew :core:selfTest :app:testDebugUnitTest :app:assembleDebug` на итоговом commit.
 - Нужна ручная проверка на Android: поворот вкладки с заполненными полями; переключение профиля; запись боя; изменение прогноза после записи; сброс обучения с сохранением истории.
 - Цели производительности (66 пар ≤2 с, 2000 записей ≤200 мс) пока не измерены.
 
