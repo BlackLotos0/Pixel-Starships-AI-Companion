@@ -10,6 +10,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 public final class BattleHistoryMigrationTest {
+    // Executed by :app:testDebugUnitTest in Android CI.
 
     @Test
     public void migratesVersionOneContextAndPreservesData() throws Exception {
