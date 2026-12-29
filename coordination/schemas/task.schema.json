@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/coordination/schemas/task.schema.json",
+  "title": "Pixel Starships AI Companion coordination task",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "title", "owner", "status", "created_at", "files", "summary", "verification"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^TASK-[0-9]{8}-[a-z0-9][a-z0-9-]*$"},
+    "title": {"type": "string", "minLength": 5},
+    "owner": {"type": "string", "minLength": 1},
+    "status": {"enum": ["queued", "active", "blocked", "completed", "cancelled"]},
+    "created_at": {"type": "string", "format": "date-time"},
+    "files": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+    "summary": {"type": "string", "minLength": 10},
+    "verification": {"type": "array", "items": {"type": "string"}},
+    "notes": {"type": "array", "items": {"type": "string"}}
+  }
+}
