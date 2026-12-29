@@ -37,6 +37,8 @@ final class ShipBuilderController {
     private final PixyShipCatalogRepository pixyShipRepository;
     private final AppPreferencesStore preferences;
     private final Runnable onProfileChanged;
+    private volatile JSONObject activeDraftSnapshot;
+    private volatile String activeDraftProfile = "";
 
     ShipBuilderController(Activity activity, MainActivity host, RoomCatalogController roomCatalog,
                           PixyShipCatalogRepository pixyShipRepository, AppPreferencesStore preferences,
@@ -46,7 +48,21 @@ final class ShipBuilderController {
         this.onProfileChanged = onProfileChanged;
     }
 
-void openShipBuilder() {
+JSONObject currentSnapshot() {
+        JSONObject snapshot = activeDraftSnapshot;
+        if (snapshot != null && activeProfile().equals(activeDraftProfile)) {
+            try { return new JSONObject(snapshot.toString()); }
+            catch (JSONException ignored) { return null; }
+        }
+        String profile = activeProfile();
+        String raw = preferences.getString(PROFILE_PREFERENCES,
+                preferences.profileKey(profile, "ship_draft"), "");
+        if (raw.isEmpty()) return null;
+        try { return new JSONObject(raw); }
+        catch (JSONException ignored) { return null; }
+    }
+
+    void openShipBuilder() {
                 AlertDialog dialog = new AlertDialog.Builder(activity)
                         .setTitle("Мои корабли")
                         .setNegativeButton("Закрыть", (ignored, which) -> ignored.dismiss())
@@ -249,6 +265,8 @@ void openShipBuilder() {
                         draft.put("mask", selectedMask[0]);
                         draft.put("rooms", copyArray(placements[0]));
                         draft.put("updated_at", System.currentTimeMillis());
+                        activeDraftSnapshot = new JSONObject(draft.toString());
+                        activeDraftProfile = draftProfile;
                         preferences.putString(PROFILE_PREFERENCES,
                                 preferences.profileKey(draftProfile, "ship_draft"), draft.toString());
                     } catch (JSONException error) {

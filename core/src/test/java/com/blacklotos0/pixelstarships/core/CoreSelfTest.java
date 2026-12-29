@@ -10,6 +10,7 @@ public final class CoreSelfTest {
         validatesShipPlacementGeometry();
         calculatesOnlyVerifiedEnergyLevels();
         analyzesCatalogCodesWithoutNumericIds();
+        gatesAiExecutionOnVerifiedSemantics();
         detectsRepeatedAndConflictingConditions();
         countsWinsAndLossesForExactScenario();
         diagnosesNamedScenarioByPersistedKey();
@@ -98,6 +99,19 @@ public final class CoreSelfTest {
         require(catalog.condition("33") == null, "numeric IDs must not be accepted");
         require(catalog.conditionCount() == 2 && catalog.actionCount() == 2, "catalog counts must come from entries");
         require("Python 2.0".equals(catalog.condition("C033").getRequiredResearchRu()), "research label must be preserved verbatim");
+    }
+
+    private static void gatesAiExecutionOnVerifiedSemantics() {
+        AiScriptAudit.Result unknown = AiScriptAudit.analyze(Arrays.asList(
+                new AiScriptAudit.Row("C001", "A001", "Shield", false, false, true)));
+        require(unknown.executableRows == 0, "unverified AI semantics must never execute");
+        require(contains(unknown.findings, "исполнение заблокировано"), "unverified row must explain the block");
+        AiScriptAudit.Result verified = AiScriptAudit.analyze(Arrays.asList(
+                new AiScriptAudit.Row("C033", "A006", "Shield", true, true, true)));
+        require(verified.executableRows == 1, "verified row with research and room context may execute");
+        AiScriptAudit.Result overLimit = AiScriptAudit.analyze(Collections.nCopies(51,
+                new AiScriptAudit.Row("C033", "A006", "Shield", true, true, true)));
+        require(contains(overLimit.findings, "51/50"), "AI row limit must be enforced");
     }
 
     private static void detectsRepeatedAndConflictingConditions() {

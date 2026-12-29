@@ -6,6 +6,7 @@ import android.widget.LinearLayout;
 
 import com.blacklotos0.pixelstarships.core.BattleSimulator;
 import com.blacklotos0.pixelstarships.core.BattleContext;
+import com.blacklotos0.pixelstarships.core.AiScriptAudit;
 import com.blacklotos0.pixelstarships.core.CrewCandidate;
 import com.blacklotos0.pixelstarships.core.SimulationResult;
 import com.blacklotos0.pixelstarships.core.BattleSimulator.CrewPair;
@@ -332,6 +333,19 @@ private void simulate() {
             int installedRooms = shipSnapshot == null ? 0 : shipSnapshot.optJSONArray("rooms") == null
                     ? 0 : shipSnapshot.optJSONArray("rooms").length();
             int aiCommands = aiSnapshot == null ? 0 : aiSnapshot.length();
+            List<AiScriptAudit.Row> aiRows = new ArrayList<>();
+            for (int i = 0; aiSnapshot != null && i < aiSnapshot.length(); i++) {
+                JSONObject row = aiSnapshot.optJSONObject(i);
+                if (row == null) { aiRows.add(null); continue; }
+                String conditionResearch = row.optString("condition_research", "").trim();
+                String actionResearch = row.optString("action_research", "").trim();
+                String roomName = row.optString("room_name", row.optString("roomName", "")).trim();
+                aiRows.add(new AiScriptAudit.Row(row.optString("condition_code"), row.optString("action_code"),
+                        roomName, verified(row.optString("condition_semantics_verified")),
+                        verified(row.optString("action_semantics_verified")),
+                        researchNotRequired(conditionResearch) && researchNotRequired(actionResearch)));
+            }
+            AiScriptAudit.Result aiAudit = AiScriptAudit.analyze(aiRows);
             List<SimulationResult> results = new BattleSimulator().compareCrew(
                     crew, attack, defense, enemyAttack, enemyDefense,
                     historyController.getFeedbackByCrew()
@@ -352,7 +366,13 @@ private void simulate() {
             java.util.Map<String, com.blacklotos0.pixelstarships.core.CrewMemberFeedback> memberFeedback =
                     historyController.getFeedbackByMember();
             java.util.Set<String> shownMembers = new java.util.LinkedHashSet<>();
-            StringBuilder text = new StringBuilder("Оценка модели (500 прогонов на вариант):\n");
+            StringBuilder text = new StringBuilder("Снимок корабля: ").append(shipSnapshot == null ? "не выбран" : shipSnapshot.optString("name", "без названия"))
+                    .append("; отсеков: ").append(installedRooms).append("\nAI-строк: ").append(aiAudit.totalRows)
+                    .append("; структурно корректных: ").append(aiAudit.structurallyValidRows)
+                    .append("; допускаемых к исполнению по подтверждённой семантике: ").append(aiAudit.executableRows)
+                    .append("\nAI runtime пока блокирует неподтверждённые команды и строки без привязки к отсеку.\n")
+                    .append("Оценка экипажа (условная модель, 500 прогонов; НЕ симуляция боя кораблей):\n");
+            for (String finding : aiAudit.findings) text.append("• ").append(finding).append("\n");
             for (int i = 0; i < Math.min(5, results.size()); i++) {
                 SimulationResult result = results.get(i);
                 text.append(i + 1).append(". ").append(result.getCrew())
