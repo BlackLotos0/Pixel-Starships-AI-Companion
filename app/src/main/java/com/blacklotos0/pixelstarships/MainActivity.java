@@ -1800,9 +1800,7 @@ public final class MainActivity extends Activity {
     }
 
 
-    private static JSONObject findCatalogEntry(Map<String, JSONObject> entries, String name) {
-        return AiCatalogRepository.findUniqueByName(entries, name);
-    }
+
 
 
     private static JSONObject createAiCommand(JSONObject condition, JSONObject action)
