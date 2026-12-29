@@ -1,9 +1,12 @@
 {
   "id": "gpt6-tz-crew-learning",
-  "title": "ИИ №3 — implement crew-learning specification",
-  "goal": "Implement and verify the applicable requirements from the 2026-12-29 specification: crew learning, uncertainty intervals, quality UI, rotation restoration and regression coverage. Also integrate and verify the supplied crash-protection patch: crash recording, safe startup mode, and transactional preferences restore with rollback.",
+  "title": "ИИ №3 — crew learning, crash recovery and PR6-based feature integration",
+  "goal": "Complete and verify the 2026-12-29 crew-learning specification and crash-protection patch; establish a clean integration branch from PR #6 and selectively port the research-availability and partial-energy diagnostic functionality from PRs #23 and #25 without importing PR #10's duplicate coordination system. Preserve evidence, regression tests, and compatibility with existing source.",
   "paths": [
+    ".github/workflows/android.yml",
     "app/src/main/AndroidManifest.xml",
+    "app/src/main/java/com/blacklotos0/pixelstarships/AiEditorController.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/BattleHistoryController.java",
     "app/src/main/java/com/blacklotos0/pixelstarships/CompanionApplication.java",
     "app/src/main/java/com/blacklotos0/pixelstarships/MainActivity.java",
     "app/src/main/java/com/blacklotos0/pixelstarships/PreferencesBackupManager.java",
@@ -11,6 +14,7 @@
     "coordination/active/gpt6-tz-crew-learning.json",
     "coordination/reports/ai3-tz-crew-learning-audit.md",
     "core/build.gradle",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/AiScriptAudit.java",
     "core/src/main/java/com/blacklotos0/pixelstarships/core/AtomicTextFile.java",
     "core/src/main/java/com/blacklotos0/pixelstarships/core/BattleSimulator.java",
     "core/src/main/java/com/blacklotos0/pixelstarships/core/CrashLog.java",
@@ -18,6 +22,7 @@
     "core/src/main/java/com/blacklotos0/pixelstarships/core/CrewFeedbackAggregator.java",
     "core/src/main/java/com/blacklotos0/pixelstarships/core/CrewLearningModel.java",
     "core/src/main/java/com/blacklotos0/pixelstarships/core/RestoreTransaction.java",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/ShipBattleEngine.java",
     "core/src/main/java/com/blacklotos0/pixelstarships/core/SimulationResult.java",
     "core/src/test/java/com/blacklotos0/pixelstarships/core/CoreSelfTest.java",
     "core/src/test/java/com/blacklotos0/pixelstarships/core/RecoverySelfTest.java"
