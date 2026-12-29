@@ -640,10 +640,10 @@ private void simulate() {
                             .append(String.format(Locale.getDefault(), "%.1f%%", result.getEstimatedWinRate() * 100))
                             .append(" (").append(result.getPersonalBattles()).append(" боёв; итоговый 95% ±")
                             .append(String.format(Locale.getDefault(), "%.1f", result.getPosteriorIntervalHalfWidth()))
-                            .append(" п.п.; симуляция ±")
+                            .append(" п.п.; симуляция p0 ±")
                             .append(String.format(Locale.getDefault(), "%.1f", result.getMonteCarloIntervalHalfWidth())).append(" п.п.)");
                 } else {
-                    text.append("; ваших боёв нет (95% симуляция ±")
+                    text.append("; ваших боёв нет (95% симуляция p0 ±")
                             .append(String.format(Locale.getDefault(), "%.1f", result.getMonteCarloIntervalHalfWidth())).append(" п.п.)");
                 }
                 text.append("; прогонов: ").append(result.getTrials()).append("\n");

@@ -51,6 +51,7 @@ public final class SimulationResult {
     public double getSimulationUpperBound() { return posteriorUpperBound; }
     public double getPosteriorLowerBound() { return posteriorLowerBound; }
     public double getPosteriorUpperBound() { return posteriorUpperBound; }
+    /** Wilson 95% bounds for raw Monte Carlo p0, before participant/history adjustments. */
     public double getMonteCarloLowerBound() { return monteCarloLowerBound; }
     public double getMonteCarloUpperBound() { return monteCarloUpperBound; }
     public double getRecommendationQuality() { return recommendationQuality; }
