@@ -12,5 +12,6 @@
     "docs/room-catalog-sources.md"
   ],
   "exclusive_actions": [],
-  "status": "active"
+  "status": "blocked",
+  "blocked_by": "Owner authorization required to add ShipBuilderController.java and app/src/test/ to the allowed paths; decide whether a bundled hull snapshot asset is required."
 }
