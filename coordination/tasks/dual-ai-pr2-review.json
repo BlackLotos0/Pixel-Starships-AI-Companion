@@ -1,0 +1,37 @@
+{
+  "task_id": "dual-ai-pr2-review",
+  "title": "Security and workflow review of DeepSeek plus GPT orchestrator PR #2",
+  "goal": "Verify that the dual-model review workflow is bounded, secret-safe, non-destructive and compatible with the intended ChatGPT coordination model.",
+  "context": [
+    "PR: https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/pull/2",
+    "The PR adds a GitHub Actions workflow, Python API runner, task JSON and architecture documentation.",
+    "The PR description says the first version is report-only and requires DEEPSEEK_API_KEY and OPENAI_API_KEY.",
+    "An OpenAI API model call is not the same as invoking this live ChatGPT conversation."
+  ],
+  "allowed_paths": [
+    "coordination/reports/dual-ai-orchestrator-review.md"
+  ],
+  "forbidden_paths": [
+    "main",
+    "orchestrator/**",
+    ".github/workflows/**"
+  ],
+  "dependencies": [],
+  "acceptance_criteria": [
+    "Review API key handling, error paths, response logging, task input limits and untrusted model output handling.",
+    "Verify that model output is never executed as code or shell commands.",
+    "Verify that the workflow does not edit source, create PRs, merge code or deploy.",
+    "Check GitHub Actions permissions, trigger paths, concurrency and artifact retention.",
+    "Explain clearly what can and cannot be automated between GitHub Actions and a live ChatGPT chat.",
+    "Do not modify the orchestrator or repository secrets."
+  ],
+  "verification": [
+    "Read all files changed by PR #2.",
+    "Inspect CI status for the exact PR head SHA.",
+    "Report any finding with file and line reference."
+  ],
+  "deliverables": [
+    "coordination/reports/dual-ai-orchestrator-review.md"
+  ],
+  "status": "ready"
+}
