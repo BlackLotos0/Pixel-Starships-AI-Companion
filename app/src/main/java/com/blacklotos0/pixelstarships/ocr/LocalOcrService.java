@@ -226,6 +226,6 @@ public final class LocalOcrService implements AutoCloseable {
         public int getConfidence() { return confidence; }
         public int getWidth() { return width; }
         public int getHeight() { return height; }
-        public String getLanguage() { return LANGUAGE; }
+        public String getLanguage() { return LANGUAGES; }
     }
 }
