@@ -25,10 +25,12 @@ final class ShipBuilderController {
     private final Activity activity;
     private final MainActivity host;
     private final RoomCatalogController roomCatalog;
+    private final PixyShipCatalogRepository pixyShipRepository;
     private final Runnable onProfileChanged;
 
-    ShipBuilderController(Activity activity, MainActivity host, RoomCatalogController roomCatalog, Runnable onProfileChanged) {
-        this.activity = activity; this.host = host; this.roomCatalog = roomCatalog; this.onProfileChanged = onProfileChanged;
+    ShipBuilderController(Activity activity, MainActivity host, RoomCatalogController roomCatalog, PixyShipCatalogRepository pixyShipRepository, Runnable onProfileChanged) {
+        this.activity = activity; this.host = host; this.roomCatalog = roomCatalog;
+        this.pixyShipRepository = pixyShipRepository; this.onProfileChanged = onProfileChanged;
     }
 
 void openShipBuilder() {
@@ -105,7 +107,7 @@ void openShipBuilder() {
                 } catch (JSONException ignored) {
                 }
                 hullItems.add(customHull);
-                JSONArray savedHulls = host.readShipCatalogCache();
+                JSONArray savedHulls = pixyShipRepository.readShipCatalogCache();
                 if (savedHulls != null) {
                     for (int i = 0; i < savedHulls.length(); i++) {
                         JSONObject hull = savedHulls.optJSONObject(i);
@@ -376,7 +378,7 @@ void openShipBuilder() {
                     updateSavedShips.run();
                     builderStatus.setText("Сохранение удалено из профиля «" + profileName + "».");
                 });
-                host.fetchShipCatalog(hullsSpinner, hullItems, hullLabels, builderStatus);
+                pixyShipRepository.fetchShipCatalog(hullsSpinner, hullItems, hullLabels, builderStatus);
     }
 
 private String activeProfile() {
