@@ -439,7 +439,7 @@ public final class MainActivity extends Activity {
         return addField(page, label, value, false);
     }
 
-    private EditText addField(LinearLayout page, String label, String value, boolean numeric) {
+    EditText addField(LinearLayout page, String label, String value, boolean numeric) {
         TextView caption = new TextView(this);
         caption.setText(label);
         caption.setTextSize(14);
