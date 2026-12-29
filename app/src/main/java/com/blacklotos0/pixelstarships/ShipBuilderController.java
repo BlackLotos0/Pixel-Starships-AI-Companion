@@ -163,10 +163,7 @@ void openShipBuilder() {
                         if (hull == null) {
                             continue;
                         }
-                        hullItems.add(hull);
-                        hullLabels.add(hull.optString("name", "Корпус")
-                                + " • ур. " + hull.optInt("level", 1)
-                                + " • ID " + hull.optString("id"));
+                        upsertHull(hullItems, hullLabels, hull);
                     }
                 }
                 hullsSpinner.setAdapter(new ArrayAdapter<>(

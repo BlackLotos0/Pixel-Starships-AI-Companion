@@ -58,12 +58,7 @@ void fetchShipCatalog(
                         activity.runOnUiThread(() -> {
                             for (int i = 0; i < ships.length(); i++) {
                                 JSONObject hull = ships.optJSONObject(i);
-                                if (hull != null && !hullItems.contains(hull)) {
-                                    hullItems.add(hull);
-                                    hullLabels.add(hull.optString("name", "Корпус")
-                                            + " • ур. " + hull.optInt("level", 1)
-                                            + " • ID " + hull.optString("id"));
-                                }
+                                if (hull != null) upsertHull(hullItems, hullLabels, hull);
                             }
                             spinner.setAdapter(new ArrayAdapter<>(
                                     activity, android.R.layout.simple_spinner_dropdown_item, hullLabels
