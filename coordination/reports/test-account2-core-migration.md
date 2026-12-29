@@ -72,6 +72,12 @@ The task's allowed source/test paths were respected. No UI navigation, Research 
 **Impact:** A successfully converted legacy record would have remained excluded from learning and displayed as conflicted.
 **Action:** Addressed: successful conversion now removes `model_context` from the copied record only after all required legacy values validate. A dedicated regression assertion verifies the legacy field is removed; failed/partial conversions remain byte-for-byte represented in the stored JSON.
 
+### F-08 — Legacy context migration could discard unknown metadata
+**Severity:** Medium  
+**Evidence:** Review of the extracted legacy conversion showed it constructed a new context from a fixed set of fields, so additional properties stored in `model_context` would not be copied into the normalized context.
+**Impact:** Historical metadata not currently understood by this app version could be lost during an otherwise successful migration.
+**Action:** Addressed: conversion now starts from a deep JSON copy of the complete legacy context and overwrites only normalized schema/contract fields. The legacy conversion test asserts that an unrecognized `legacy_note` survives.
+
 ## Verification
 
 - Source and coordination instructions were inspected through the GitHub repository API; all live claims on the shared board were reviewed before the scope extension.
