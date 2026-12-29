@@ -19,7 +19,7 @@ public final class StrategyAnalyzer {
 
         List<String> findings = new ArrayList<>();
         List<Rule> safeRules = rules == null ? new ArrayList<>() : rules;
-        Map<String, String> firstActionByCondition = new HashMap<>();
+        Map<String, Set<String>> actionsByCondition = new HashMap<>();
         Set<String> exactPairs = new HashSet<>();
         boolean hasUnverifiedSemantics = false;
 
@@ -71,10 +71,23 @@ public final class StrategyAnalyzer {
                         + "это повтор, но не доказанная ошибка.");
             }
 
-            String previousAction = firstActionByCondition.putIfAbsent(condition.getId(), action.getId());
-            if (previousAction != null && !previousAction.equals(action.getId())) {
+            Set<String> actionsForCondition = actionsByCondition.computeIfAbsent(condition.getId(), key -> new HashSet<>());
+            if (!actionsForCondition.isEmpty() && !actionsForCondition.contains(action.getId())) {
                 findings.add("Строка " + line + ": это условие уже использовалось с другим действием. "
-                        + "Порядок строк сохранён; приоритет и поведение движка игры не подтверждены.");
+                        + "Порядок строк сохранён; несколько действий для одного условия не являются доказанной ошибкой, "
+                        + "а приоритет и поведение движка игры не подтверждены.");
+            }
+            actionsForCondition.add(action.getId());
+
+            if (action.getNameEn().startsWith("Skip Next ")) {
+                if (i + 1 < safeRules.size()) {
+                    findings.add("Строка " + line + ": название действия каталога указывает на Skip Next; "
+                            + "следующая строка " + (line + 1) + " может быть связана с ним. "
+                            + "Семантика этой записи не подтверждена; это не доказательство фактического пропуска.");
+                } else {
+                    findings.add("Строка " + line + ": действие Skip Next стоит последним; следующей строки в сценарии нет. "
+                            + "Фактическое поведение не подтверждено.");
+                }
             }
         }
 
@@ -83,6 +96,10 @@ public final class StrategyAnalyzer {
         if (hasUnverifiedSemantics) {
             findings.add("Семантика одной или нескольких использованных записей каталога не подтверждена в текущей версии игры; "
                     + "совместимость и фактическое выполнение команд не симулируются.");
+        }
+        if (!safeRules.isEmpty()) {
+            findings.add("Циклы и переходы между строками не подтверждаются: в локальном каталоге нет проверенной модели control-flow. "
+                    + "Анализатор не объявляет цикл только по повторению условия или действия.");
         }
         if (wins + losses >= 5 && losses > wins) {
             findings.add("В сохранённой истории поражений больше, чем побед ("

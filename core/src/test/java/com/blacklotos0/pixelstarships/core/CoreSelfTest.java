@@ -13,6 +13,7 @@ public final class CoreSelfTest {
         detectsCatalogAndSavedNameProblems();
         reportsScriptLimitAndBattleHistory();
         rejectsInvalidBattleCounts();
+        detectsPotentialSkipNextInteractionWithoutClaimingExecution();
         ranksCrewCandidatesDeterministically();
         learnsFromPersonalCrewFeedback();
         rejectsInvalidRatings();
@@ -109,6 +110,29 @@ public final class CoreSelfTest {
         } catch (IllegalArgumentException expected) {
             require(expected.getMessage().contains("negative"), "unexpected battle-count validation message");
         }
+    }
+
+
+    private static void detectsPotentialSkipNextInteractionWithoutClaimingExecution() {
+        AiRuleCatalog catalog = new AiRuleCatalog(
+                Collections.singletonList(entry("C001", "None", "Нет", "-", true)),
+                Arrays.asList(
+                        new AiRuleCatalog.Entry("A060", "Skip Next Ammo Action",
+                                "Пропустить следующее действие с боеприпасами", "Квантовое программирование",
+                                "", false, "DOCX row-order mapping", "THIRD_PARTY_CATALOGUE", ""),
+                        entry("A001", "Set No Target", "Не устанавливать цель", "-", true)
+                )
+        );
+        List<String> findings = new StrategyAnalyzer().diagnose(catalog, Arrays.asList(
+                new StrategyAnalyzer.Rule("C001", "A060", "None", "Skip Next Ammo Action"),
+                new StrategyAnalyzer.Rule("C001", "A001", "None", "Set No Target")
+        ), 0, 0);
+        require(contains(findings, "следующая строка 2 может быть связана"),
+                "skip-next label should surface a potential adjacent-row interaction");
+        require(contains(findings, "не доказательство фактического пропуска"),
+                "an unverified skip-next label must not be treated as confirmed runtime behavior");
+        require(contains(findings, "Циклы и переходы не подтверждаются"),
+                "the analyzer must state when cycle/control-flow semantics are unavailable");
     }
 
     private static void ranksCrewCandidatesDeterministically() {
