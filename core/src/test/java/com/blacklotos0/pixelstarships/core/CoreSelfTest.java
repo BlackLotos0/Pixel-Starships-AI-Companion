@@ -3,6 +3,7 @@ package com.blacklotos0.pixelstarships.core;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 public final class CoreSelfTest {
     public static void main(String[] args) {
@@ -15,6 +16,9 @@ public final class CoreSelfTest {
         ranksCrewCandidatesDeterministically();
         learnsFromPersonalCrewFeedback();
         rejectsInvalidRatings();
+        ranksOfficialCrewByVerifiedStats();
+        comparesOfficialCrewStatTotalsWithoutSimulatingGameEffects();
+        rejectsBrokenOfficialCrewReferences();
         System.out.println("Core self-tests passed.");
     }
 
@@ -142,6 +146,62 @@ public final class CoreSelfTest {
                 Collections.singletonMap(BattleSimulator.crewKey("B", "A"), feedback)).get(0);
         require(learned.getEstimatedWinRate() < modelOnly, "losses and low ratings must lower the crew estimate");
         require(learned.getPersonalBattles() == 20, "the result must expose the amount of personal evidence");
+    }
+
+
+    private static Map<String, Double> crewStats(double pilot) {
+        java.util.Map<String, Double> stats = new java.util.LinkedHashMap<>();
+        for (CrewStat stat : CrewStat.values()) stats.put(stat.getApiKey(), stat == CrewStat.PILOT ? pilot : 1.0);
+        return stats;
+    }
+
+    private static CrewDesign crewDesign(String id, String name, double pilot) {
+        return new CrewDesign(id, name, name, "", "", "Special", "Unknown", "Unknown", "1",
+                "None", "0", "0", "1", 1, 40, crewStats(pilot), crewStats(pilot),
+                Collections.singletonList(new CrewPart("1", "Head", "Head", "1", "0")));
+    }
+
+    private static CrewCatalog sampleCrewCatalog() {
+        CrewCollection collection = new CrewCollection("1", "Set", "Набор", "", "",
+                Collections.singletonMap("enhancementType", "RefreshAbility"));
+        CrewSprite sprite = new CrewSprite("1", "1", "head", 0, 0, 32, 48,
+                "https://pixelstarships.s3.amazonaws.com/1.png");
+        CrewFile file = new CrewFile("1", "1.png", "1.png", 1024);
+        return new CrewCatalog(Collections.singletonMap("characterDesignVersion", "1377"),
+                Arrays.asList(crewDesign("1", "Первый", 10), crewDesign("2", "Второй", 20)),
+                Collections.singletonList(collection), Collections.singletonList(sprite), Collections.singletonList(file));
+    }
+
+    private static void ranksOfficialCrewByVerifiedStats() {
+        CrewCatalog catalog = sampleCrewCatalog();
+        List<CrewDesign> ranked = new CrewStatAnalyzer().rankByFinalStat(catalog.getCharacters(), CrewStat.PILOT);
+        require(ranked.get(0).getId().equals("2"), "crew ranking must use official final stat values");
+        require(ranked.get(0).getDisplayName().equals("Второй"), "Russian official name must be preferred for display");
+    }
+
+    private static void comparesOfficialCrewStatTotalsWithoutSimulatingGameEffects() {
+        CrewCatalog catalog = sampleCrewCatalog();
+        CrewStatAnalyzer.PairComparison comparison = new CrewStatAnalyzer().comparePair(
+                catalog.getCharacter("1"), catalog.getCharacter("2"), CrewStat.PILOT);
+        require(comparison.getFirstValue() == 10.0 && comparison.getSecondValue() == 20.0,
+                "pair comparison must retain each official stat value");
+        require(comparison.getSum() == 30.0, "pair comparison must report the transparent arithmetic sum");
+    }
+
+    private static void rejectsBrokenOfficialCrewReferences() {
+        try {
+            CrewDesign broken = new CrewDesign("9", "Broken", "Broken", "", "", "Special", "Unknown", "Unknown",
+                    "99", "None", "0", "0", "1", 1, 40, crewStats(1), crewStats(1),
+                    Collections.singletonList(new CrewPart("1", "Head", "Head", "1", "0")));
+            CrewCatalog valid = sampleCrewCatalog();
+            new CrewCatalog(Collections.emptyMap(), Collections.singletonList(broken), valid.getCollections(),
+                    Collections.singletonList(new CrewSprite("1", "1", "head", 0, 0, 32, 48,
+                            "https://pixelstarships.s3.amazonaws.com/1.png")),
+                    Collections.singletonList(new CrewFile("1", "1.png", "1.png", 1024)));
+            throw new AssertionError("catalog must reject an unknown collection reference");
+        } catch (IllegalArgumentException expected) {
+            require(expected.getMessage().contains("missing collection"), "unexpected catalog reference error");
+        }
     }
 
     private static boolean contains(List<String> values, String fragment) {

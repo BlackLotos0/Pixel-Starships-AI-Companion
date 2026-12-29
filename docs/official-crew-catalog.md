@@ -19,7 +19,7 @@ This is the complete unfiltered `CharacterDesigns` response from the API version
 
 The API's base/final stats and ability parameters are source data. They do not by themselves define how a crew member's stats scale at every level, how two crew members combine in a room, or how collection effects interact in battle. Those calculations require separately verified game mechanics. No win-rate or battle outcome is inferred from these fields alone.
 
-Sprite IDs are joined to the official `FileService/ListSprites2` and `FileService/ListFiles4` catalogs. The snapshot stores each referenced sprite's image-file ID, crop rectangle (`x`, `y`, `width`, `height`), AWS filename, and verified HTTPS image URL. The official CharacterInfo page uses the same `pixelstarships.s3.amazonaws.com` image host and exposes the sprite crop attributes. The app should use the stored URL and crop metadata, cache image sheets on demand, and never guess a filename from a character ID.
+Sprite IDs are joined to the official `FileService/ListSprites2` and `FileService/ListFiles4` catalogs. The snapshot stores each referenced sprite's image-file ID, crop rectangle (`x`, `y`, `width`, `height`), AWS filename, and verified HTTPS image URL. The official CharacterInfo page uses the same `pixelstarships.s3.amazonaws.com` image host and exposes the sprite crop attributes. The Android crew detail view uses the stored URL and crop metadata to load official head/body/leg sprites on demand. Sprite sheets are cached in app-private storage after the first successful download, so previously viewed portraits remain available offline. Filenames are never guessed from character IDs.
 
 ## Updating the snapshot
 
@@ -45,3 +45,9 @@ python3 scripts/sync_official_crew_catalog.py --check
 ```
 
 The offline validator checks IDs, bilingual fields, stats, sprite-part records, collection links, API provenance, and snapshot metadata. Unit tests exercise XML parsing, localization joins, and invalid-reference rejection. CI runs these checks without depending on the live game API.
+
+## Android integration
+
+The Android app loads the bundled snapshot through CrewCatalogRepository, validates the design/collection/sprite/file references, and prefers a valid app-private cached snapshot when one exists. CrewCatalogController provides search by ID/name/description, rarity and collection filters, sorting by an official final stat, character details, and comparison of two selected crew members. The displayed pair total is explicitly labelled as arithmetic over API values; it is not converted into room speed, battle damage, or win probability.
+
+The former manual-rating Monte Carlo UI has been removed. Its old core classes are deprecated and are not connected to the current crew screen.

@@ -1,5 +1,7 @@
 package com.blacklotos0.pixelstarships.core;
 
+/** Legacy manual-rating model retained only for old self-tests; not an official crew record. */
+@Deprecated
 public final class CrewCandidate {
     private final String name;
     private final int rating;

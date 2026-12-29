@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
+/** Legacy synthetic Monte Carlo demo. It is not a Pixel Starships battle simulator and is no longer exposed by the Android UI. */
+@Deprecated
 public final class BattleSimulator {
     private static final int MAX_CANDIDATES = 12;
     private static final int TRIALS = 500;

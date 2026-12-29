@@ -1,0 +1,479 @@
+package com.blacklotos0.pixelstarships.ui.crew;
+
+import android.content.Context;
+import android.graphics.Typeface;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.Spinner;
+import android.widget.TextView;
+
+import com.blacklotos0.pixelstarships.core.CrewCatalog;
+import com.blacklotos0.pixelstarships.core.CrewCollection;
+import com.blacklotos0.pixelstarships.core.CrewDesign;
+import com.blacklotos0.pixelstarships.core.CrewStat;
+import com.blacklotos0.pixelstarships.core.CrewStatAnalyzer;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/** Owns the official crew catalog screen and its filtering/selection state. */
+public final class CrewCatalogController implements AutoCloseable {
+    private final Context context;
+    private final CrewCatalog catalog;
+    private final CrewStatAnalyzer analyzer = new CrewStatAnalyzer();
+    private final CrewPortraitLoader portraitLoader;
+    private final List<CrewDesign> filtered = new ArrayList<>();
+    private final List<CrewDesign> selectedForComparison = new ArrayList<>(2);
+
+    private EditText searchInput;
+    private Spinner raritySpinner;
+    private Spinner collectionSpinner;
+    private Spinner statSpinner;
+    private TextView countView;
+    private TextView detailView;
+    private TextView comparisonView;
+    private TextView portraitStatus;
+    private LinearLayout portraitParts;
+    private Button compareButton;
+    private CrewListAdapter adapter;
+    private CrewDesign currentSelection;
+    private volatile boolean closed;
+
+    private final List<String> rarityValues = new ArrayList<>();
+    private final List<CollectionOption> collectionOptions = new ArrayList<>();
+
+    public CrewCatalogController(Context context, CrewCatalog catalog) {
+        if (context == null || catalog == null) throw new IllegalArgumentException("Context and crew catalog are required");
+        this.context = context;
+        this.catalog = catalog;
+        this.portraitLoader = new CrewPortraitLoader(context, catalog);
+        buildFilterValues();
+    }
+
+    public View createView() {
+        LinearLayout root = new LinearLayout(context);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(0, dp(10), 0, dp(12));
+
+        TextView heading = new TextView(context);
+        heading.setText("Официальный каталог экипажа");
+        heading.setTextSize(20);
+        heading.setTypeface(null, Typeface.BOLD);
+        root.addView(heading);
+
+        String versions = "Версии API: персонажи " + catalog.getMetadata().get("characterDesignVersion")
+                + ", коллекции " + catalog.getMetadata().get("collectionDesignVersion")
+                + ", спрайты " + catalog.getMetadata().get("spriteVersion")
+                + ", файлы " + catalog.getMetadata().get("fileVersion");
+        TextView source = text("Снимок официального API: " + catalog.getCharacterCount() + " персонажей, "
+                + catalog.getCollectionCount() + " коллекций. Данные доступны офлайн. Каталог не фильтрует персонажей по доступности найма.\n"
+                + versions + "\nПолучено: " + catalog.getMetadata().get("retrievedAt"));
+        root.addView(source);
+
+        searchInput = new EditText(context);
+        searchInput.setSingleLine(true);
+        searchInput.setHint("Поиск по имени, ID или описанию");
+        root.addView(searchInput, matchWrap());
+
+        raritySpinner = spinner(rarityLabels());
+        collectionSpinner = spinner(collectionLabels());
+        statSpinner = spinner(statLabels());
+        statSpinner.setSelection(1); // Pilot is a useful initial sort; the user can choose any official stat.
+        root.addView(label("Редкость"));
+        root.addView(raritySpinner, matchWrap());
+        root.addView(label("Коллекция"));
+        root.addView(collectionSpinner, matchWrap());
+        root.addView(label("Сортировать по финальной характеристике"));
+        root.addView(statSpinner, matchWrap());
+
+        countView = text("");
+        countView.setTypeface(null, Typeface.BOLD);
+        root.addView(countView);
+
+        ListView listView = new ListView(context);
+        listView.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
+        listView.setDividerHeight(dp(1));
+        listView.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(280)));
+        adapter = new CrewListAdapter();
+        listView.setAdapter(adapter);
+        root.addView(listView);
+        listView.setOnItemClickListener((parent, view, position, id) -> selectCurrent(filtered.get(position)));
+
+        compareButton = new Button(context);
+        compareButton.setText("Добавить выбранного в сравнение");
+        compareButton.setOnClickListener(view -> toggleComparisonSelection());
+        root.addView(compareButton, matchWrap());
+
+        Button clearComparison = new Button(context);
+        clearComparison.setText("Очистить выбранную пару");
+        clearComparison.setOnClickListener(view -> {
+            selectedForComparison.clear();
+            renderComparison();
+            updateCompareButton();
+        });
+        root.addView(clearComparison, matchWrap());
+
+        comparisonView = text("Выберите до двух персонажей для сравнения официальных характеристик.");
+        root.addView(comparisonView);
+
+        TextView detailHeading = label("Карточка персонажа");
+        detailHeading.setTypeface(null, Typeface.BOLD);
+        root.addView(detailHeading);
+        portraitStatus = text("Изображения загружаются по запросу и сохраняются локально.");
+        root.addView(portraitStatus);
+        portraitParts = new LinearLayout(context);
+        portraitParts.setOrientation(LinearLayout.HORIZONTAL);
+        portraitParts.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        root.addView(portraitParts);
+        detailView = text("Выберите персонажа в списке.");
+        root.addView(detailView);
+
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { refreshList(); }
+            @Override public void afterTextChanged(Editable s) { }
+        });
+        raritySpinner.setOnItemSelectedListener(filterListener());
+        collectionSpinner.setOnItemSelectedListener(filterListener());
+        statSpinner.setOnItemSelectedListener(filterListener());
+
+        refreshList();
+        updateCompareButton();
+        return root;
+    }
+
+    private void buildFilterValues() {
+        Set<String> rarities = new LinkedHashSet<>();
+        for (CrewDesign character : catalog.getCharacters()) if (!character.getRarity().isEmpty()) rarities.add(character.getRarity());
+        rarityValues.add("");
+        List<String> sortedRarities = new ArrayList<>(rarities);
+        Collections.sort(sortedRarities, String.CASE_INSENSITIVE_ORDER);
+        rarityValues.addAll(sortedRarities);
+
+        collectionOptions.add(new CollectionOption("", "Все коллекции"));
+        collectionOptions.add(new CollectionOption("0", "Без коллекции"));
+        List<CrewCollection> collections = new ArrayList<>(catalog.getCollections());
+        collections.sort(Comparator.comparing(CrewCollection::getDisplayName, String.CASE_INSENSITIVE_ORDER));
+        for (CrewCollection collection : collections) {
+            collectionOptions.add(new CollectionOption(collection.getId(), collection.getDisplayName()));
+        }
+    }
+
+    private AdapterView.OnItemSelectedListener filterListener() {
+        return new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) { refreshList(); }
+            @Override public void onNothingSelected(AdapterView<?> parent) { refreshList(); }
+        };
+    }
+
+    private void refreshList() {
+        if (adapter == null) return;
+        String query = searchInput == null ? "" : searchInput.getText().toString().trim().toLowerCase(Locale.ROOT);
+        String rarity = raritySpinner == null || raritySpinner.getSelectedItemPosition() < 0
+                ? "" : rarityValues.get(raritySpinner.getSelectedItemPosition());
+        String collectionId = collectionSpinner == null || collectionSpinner.getSelectedItemPosition() < 0
+                ? "" : collectionOptions.get(collectionSpinner.getSelectedItemPosition()).id;
+        CrewStat stat = selectedStat();
+
+        List<CrewDesign> matches = new ArrayList<>();
+        for (CrewDesign character : catalog.getCharacters()) {
+            if (!rarity.isEmpty() && !rarity.equals(character.getRarity())) continue;
+            if (!collectionId.isEmpty() && !collectionId.equals(character.getCollectionId())) continue;
+            if (!query.isEmpty() && !matchesQuery(character, query)) continue;
+            matches.add(character);
+        }
+        filtered.clear();
+        filtered.addAll(analyzer.rankByFinalStat(matches, stat));
+        adapter.notifyDataSetChanged();
+        countView.setText("Найдено: " + filtered.size() + " / " + catalog.getCharacterCount());
+        if (comparisonView != null) renderComparison();
+    }
+
+    private boolean matchesQuery(CrewDesign character, String query) {
+        if (contains(character.getId(), query) || contains(character.getNameEn(), query)
+                || contains(character.getNameRu(), query) || contains(character.getDescriptionEn(), query)
+                || contains(character.getDescriptionRu(), query)) return true;
+        CrewCollection collection = catalog.getCollection(character.getCollectionId());
+        return collection != null && (contains(collection.getNameEn(), query) || contains(collection.getNameRu(), query));
+    }
+
+    private static boolean contains(String value, String query) {
+        return value != null && value.toLowerCase(Locale.ROOT).contains(query);
+    }
+
+    private CrewStat selectedStat() {
+        int position = statSpinner == null ? 1 : Math.max(0, statSpinner.getSelectedItemPosition());
+        return CrewStat.values()[Math.min(position, CrewStat.values().length - 1)];
+    }
+
+    private void selectCurrent(CrewDesign design) {
+        currentSelection = design;
+        detailView.setText(renderDetails(design));
+        loadPortrait(design);
+        updateCompareButton();
+    }
+
+    private void toggleComparisonSelection() {
+        if (currentSelection == null) {
+            comparisonView.setText("Сначала выберите персонажа в списке.");
+            return;
+        }
+        int existing = indexOfSelected(currentSelection.getId());
+        if (existing >= 0) {
+            selectedForComparison.remove(existing);
+        } else if (selectedForComparison.size() < 2) {
+            selectedForComparison.add(currentSelection);
+        } else {
+            comparisonView.setText("В паре уже два персонажа. Удалите одного или очистите пару.");
+            return;
+        }
+        renderComparison();
+        updateCompareButton();
+    }
+
+    private int indexOfSelected(String id) {
+        for (int i = 0; i < selectedForComparison.size(); i++) {
+            if (selectedForComparison.get(i).getId().equals(id)) return i;
+        }
+        return -1;
+    }
+
+    private void renderComparison() {
+        if (selectedForComparison.isEmpty()) {
+            comparisonView.setText("Выберите до двух персонажей для сравнения официальных характеристик.");
+        } else if (selectedForComparison.size() == 1) {
+            comparisonView.setText("Выбран: " + selectedForComparison.get(0).getDisplayName()
+                    + " (#" + selectedForComparison.get(0).getId() + "). Добавьте второго персонажа.");
+        } else {
+            CrewStat stat = selectedStat();
+            CrewStatAnalyzer.PairComparison result = analyzer.comparePair(
+                    selectedForComparison.get(0), selectedForComparison.get(1), stat);
+            comparisonView.setText("Сумма финальной характеристики «" + stat.getDisplayName() + "»: "
+                    + format(result.getFirstValue()) + " + " + format(result.getSecondValue())
+                    + " = " + format(result.getSum()) + ".\nЭто только арифметическая сумма официальных значений API; "
+                    + "она не является формулой скорости отсека или прогнозом боя.");
+        }
+    }
+
+    private void updateCompareButton() {
+        if (compareButton == null) return;
+        if (currentSelection == null) compareButton.setText("Добавить выбранного в сравнение");
+        else if (indexOfSelected(currentSelection.getId()) >= 0) compareButton.setText("Убрать из сравнения: " + currentSelection.getDisplayName());
+        else compareButton.setText("Добавить в сравнение: " + currentSelection.getDisplayName());
+    }
+
+    private String renderDetails(CrewDesign design) {
+        StringBuilder text = new StringBuilder();
+        text.append(design.getDisplayName()).append(" (#").append(design.getId()).append(")\n");
+        text.append("Редкость: ").append(emptyAsDash(design.getRarity()))
+                .append(" · Раса: ").append(emptyAsDash(design.getRace()))
+                .append(" · Пол: ").append(emptyAsDash(design.getGender())).append("\n");
+        text.append("Уровень корабля от: ").append(design.getMinShipLevel())
+                .append(" · Максимальный уровень персонажа: ").append(design.getMaxLevel()).append("\n\n");
+        if (!design.getDisplayDescription().isEmpty()) text.append(design.getDisplayDescription()).append("\n\n");
+        text.append("Характеристики: базовая → финальная\n");
+        for (CrewStat stat : CrewStat.values()) {
+            text.append(stat.getDisplayName()).append(": ")
+                    .append(format(design.getBaseStat(stat))).append(" → ")
+                    .append(format(design.getFinalStat(stat))).append("\n");
+        }
+        text.append("\nСпособность: ").append(emptyAsDash(design.getAbility()));
+        if (!design.getAbilityArgument().isEmpty() && !"0".equals(design.getAbilityArgument())) {
+            text.append(" · аргумент: ").append(design.getAbilityArgument());
+        }
+        if (!design.getAbilityFinalArgument().isEmpty() && !"0".equals(design.getAbilityFinalArgument())) {
+            text.append(" · финальный аргумент: ").append(design.getAbilityFinalArgument());
+        }
+        CrewCollection collection = catalog.getCollection(design.getCollectionId());
+        text.append("\n\nКоллекция: ");
+        if (collection == null) {
+            text.append("нет");
+        } else {
+            text.append(collection.getDisplayName()).append(" (#").append(collection.getId()).append(")");
+            if (!collection.getDisplayDescription().isEmpty()) text.append("\n").append(collection.getDisplayDescription());
+            appendCollectionField(text, collection, "enhancementType", "Тип бонуса");
+            appendCollectionField(text, collection, "minCombo", "Минимум в наборе");
+            appendCollectionField(text, collection, "maxCombo", "Максимум в наборе");
+            appendCollectionField(text, collection, "baseEnhancementValue", "Базовое значение");
+            appendCollectionField(text, collection, "stepEnhancementValue", "Шаг значения");
+            appendCollectionField(text, collection, "triggerType", "Тип срабатывания");
+            appendCollectionField(text, collection, "baseChance", "Базовый шанс");
+            appendCollectionField(text, collection, "cooldownTime", "Перезарядка");
+        }
+        text.append("\n\nОфициальные спрайты: ").append(design.getParts().size()).append(" частей.");
+        return text.toString();
+    }
+
+    private static void appendCollectionField(StringBuilder text, CrewCollection collection, String key, String label) {
+        String value = collection.getSourceField(key);
+        if (value != null && !value.isEmpty() && !"0".equals(value)) text.append("\n").append(label).append(": ").append(value);
+    }
+
+    private void loadPortrait(CrewDesign design) {
+        portraitParts.removeAllViews();
+        portraitStatus.setText("Загрузка официальных частей спрайта…");
+        portraitLoader.loadParts(design, (parts, errors) -> {
+            if (closed || currentSelection == null || !currentSelection.getId().equals(design.getId())) return;
+            portraitParts.removeAllViews();
+            List<CrewPortraitLoader.LoadedPart> ordered = new ArrayList<>(parts);
+            ordered.sort(Comparator.comparingInt(part -> partOrder(part.getType())));
+            for (CrewPortraitLoader.LoadedPart part : ordered) {
+                ImageView image = new ImageView(context);
+                image.setImageBitmap(part.getBitmap());
+                image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                image.setAdjustViewBounds(true);
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                        dp(part.getSourceWidth() * CrewPortraitLoader.getDisplayScale()),
+                        dp(part.getSourceHeight() * CrewPortraitLoader.getDisplayScale()));
+                params.setMargins(dp(3), dp(4), dp(3), dp(4));
+                portraitParts.addView(image, params);
+            }
+            if (!parts.isEmpty()) {
+                portraitStatus.setText(errors.isEmpty()
+                        ? "Официальные части персонажа загружены и сохранены для офлайн-просмотра."
+                        : "Часть спрайтов загружена; некоторые элементы недоступны: " + errors.get(0));
+            } else {
+                portraitStatus.setText("Изображение пока не сохранено. Подключитесь к сети, чтобы загрузить официальные спрайты.");
+            }
+        });
+    }
+
+    private static int partOrder(String type) {
+        if ("Head".equalsIgnoreCase(type)) return 0;
+        if ("Body".equalsIgnoreCase(type)) return 1;
+        if ("Leg".equalsIgnoreCase(type) || "Legs".equalsIgnoreCase(type)) return 2;
+        return 3;
+    }
+
+    public List<CrewDesign> getSelectedCrew() {
+        return Collections.unmodifiableList(new ArrayList<>(selectedForComparison));
+    }
+
+    public List<String> getSelectedCrewIds() {
+        List<String> ids = new ArrayList<>();
+        for (CrewDesign design : selectedForComparison) ids.add(design.getId());
+        return Collections.unmodifiableList(ids);
+    }
+
+    public String getSelectedCrewSummary() {
+        List<String> names = new ArrayList<>();
+        for (CrewDesign design : selectedForComparison) names.add(design.getDisplayName() + " (#" + design.getId() + ")");
+        return String.join(" + ", names);
+    }
+
+    public void selectCrewIds(List<String> ids) {
+        if (ids == null || ids.size() > 2) throw new IllegalArgumentException("Select no more than two official crew IDs");
+        selectedForComparison.clear();
+        for (String id : ids) {
+            CrewDesign design = catalog.getCharacter(id);
+            if (design == null) throw new IllegalArgumentException("Character ID not found in official catalog: " + id);
+            if (indexOfSelected(id) < 0) selectedForComparison.add(design);
+        }
+        if (!selectedForComparison.isEmpty()) selectCurrent(selectedForComparison.get(selectedForComparison.size() - 1));
+        renderComparison();
+        updateCompareButton();
+    }
+
+    public CrewCatalog getCatalog() { return catalog; }
+
+    @Override
+    public void close() {
+        closed = true;
+        portraitLoader.close();
+    }
+
+    private List<String> rarityLabels() {
+        List<String> labels = new ArrayList<>();
+        labels.add("Все редкости");
+        for (String value : rarityValues) if (!value.isEmpty()) labels.add(value);
+        return labels;
+    }
+
+    private List<String> collectionLabels() {
+        List<String> labels = new ArrayList<>();
+        for (CollectionOption option : collectionOptions) labels.add(option.label);
+        return labels;
+    }
+
+    private List<String> statLabels() {
+        List<String> labels = new ArrayList<>();
+        for (CrewStat stat : CrewStat.values()) labels.add(stat.getDisplayName());
+        return labels;
+    }
+
+    private Spinner spinner(List<String> labels) {
+        Spinner spinner = new Spinner(context);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(context, android.R.layout.simple_spinner_item, labels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+        return spinner;
+    }
+
+    private TextView text(String value) {
+        TextView view = new TextView(context);
+        view.setText(value);
+        view.setTextSize(14);
+        view.setPadding(0, dp(5), 0, dp(5));
+        return view;
+    }
+
+    private TextView label(String value) {
+        TextView view = text(value);
+        view.setTypeface(null, Typeface.BOLD);
+        return view;
+    }
+
+    private LinearLayout.LayoutParams matchWrap() {
+        return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    private int dp(int value) {
+        return Math.round(value * context.getResources().getDisplayMetrics().density);
+    }
+
+    private static String format(double value) {
+        if (Math.abs(value - Math.rint(value)) < 0.000001) return String.format(Locale.US, "%.0f", value);
+        return String.format(Locale.US, "%.2f", value);
+    }
+
+    private static String emptyAsDash(String value) { return value == null || value.isEmpty() ? "—" : value; }
+
+    private final class CrewListAdapter extends ArrayAdapter<CrewDesign> {
+        CrewListAdapter() { super(context, android.R.layout.simple_list_item_2, android.R.id.text1, filtered); }
+        @Override public View getView(int position, View convertView, ViewGroup parent) {
+            View view = convertView == null
+                    ? android.view.LayoutInflater.from(context).inflate(android.R.layout.simple_list_item_2, parent, false)
+                    : convertView;
+            CrewDesign design = getItem(position);
+            TextView title = view.findViewById(android.R.id.text1);
+            TextView subtitle = view.findViewById(android.R.id.text2);
+            title.setText(design.getDisplayName() + "  (#" + design.getId() + ")");
+            CrewCollection collection = catalog.getCollection(design.getCollectionId());
+            String collectionName = collection == null ? "без коллекции" : collection.getDisplayName();
+            CrewStat stat = selectedStat();
+            subtitle.setText(design.getRarity() + " · " + collectionName + " · " + stat.getDisplayName()
+                    + " " + format(design.getFinalStat(stat)));
+            return view;
+        }
+    }
+
+    private static final class CollectionOption {
+        final String id;
+        final String label;
+        CollectionOption(String id, String label) { this.id = id; this.label = label; }
+    }
+}
