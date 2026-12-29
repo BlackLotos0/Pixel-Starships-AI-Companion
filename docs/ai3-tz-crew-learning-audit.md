@@ -56,11 +56,14 @@
 - **Доказательство:** `BattleSimulator.runTrials()` вычисляет Wilson interval для остановки Monte Carlo, но `SimulationResult` получает lower/upper от `CrewFeedback.posteriorLower95/Upper95`; UI показывает только эти Beta posterior bounds.
 - **Последствие:** пользователь видит интервал итогового байесовского прогноза, но не видит точность самого Monte Carlo p0. Это может быть верно для строки «с вашими боями», однако в ТЗ одновременно описаны интервал симулятора и Beta credible interval.
 - **Предлагаемое решение:** сохранить оба интервала с разными именами и явно показывать Beta credible interval как неопределённость итогового p; Monte Carlo half-width использовать как диагностический показатель точности p0. Не смешивать их в одном поле.
-- **Статус:** исправление внесено в коммите `818d963e0baef86f71a5aa3745cf4ced7457a12c`: `TrialResult` передаёт Wilson bounds; `SimulationResult` отдельно хранит posterior и Monte Carlo bounds, сохраняя старые getters как совместимые aliases; UI подписывает оба интервала; `CoreSelfTest` проверяет раздельность и критерий ≤2 п.п. CI итогового commit ещё не завершён.
+- **Статус:** исправление внесено коммитами `818d963e0baef86f71a5aa3745cf4ced7457a12c`, `b9cf86a5ce951ce72a3d482e353affbee89a65fb`, `6b8fdab133e7bf7f2640c0f8b540c46f7d63d3d7` и `405ac2eaaa62039de4a3c7fe5a5582243061cc38`: `TrialResult` передаёт Wilson bounds; `SimulationResult` отдельно хранит posterior и Monte Carlo p0 bounds, сохраняя старые getters как совместимые aliases; UI явно подписывает оба интервала; `CoreSelfTest` проверяет раздельность и критерий ≤2 п.п. CI для финального кода ещё не завершён.
 
 ## Непроверенные критерии
 
-- На удалённой рабочей среде отсутствуют `java`, `javac` и `gradle`; локально `CoreSelfTest` не запускался. GitHub Actions run `52590521546` для head `1613bfdee2e5002eb093d7b023da6cb014b9db3d` уже успешно выполнил `Test core and build debug APK` и `Verify APK package metadata and signature`; публикация и emulator smoke test ещё выполнялись. Этот run не покрывает follow-up commit `5f4264be29a88e6a19bfa0ec1d56fe6734619b07`.
+- На удалённой рабочей среде отсутствуют `java`, `javac` и `gradle`; локально `CoreSelfTest` не запускался.
+- GitHub Actions run `52590521546` для раннего head `1613bfdee2e5002eb093d7b023da6cb014b9db3d` успешно выполнил `Test core and build debug APK` и `Verify APK package metadata and signature`; этот run не покрывает последующие изменения.
+- Run `52590652613` для commit `5f4264be29a88e6a19bfa0ec1d56fe6734619b07` также прошёл core self-test и debug APK build; более поздние этапы были отменены как superseded.
+- Run `52591467295` для source commit `405ac2eaaa62039de4a3c7fe5a5582243061cc38` был в очереди на момент последней проверки. Более старые queued runs отменены, чтобы оставить проверку финального head.
 - Для принятия нужны GitHub Actions `./gradlew :core:selfTest :app:assembleDebug` на итоговом commit.
 - Нужна ручная проверка на Android: поворот вкладки с заполненными полями; переключение профиля; запись боя; изменение прогноза после записи; сброс обучения с сохранением истории.
 - Цели производительности (66 пар ≤2 с, 2000 записей ≤200 мс) пока не измерены.
