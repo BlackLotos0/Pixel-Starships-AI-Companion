@@ -1,6 +1,7 @@
 package com.blacklotos0.pixelstarships;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.widget.ArrayAdapter;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
@@ -14,6 +15,11 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.Date;
+import java.text.DateFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -31,6 +37,11 @@ final class BattleHistoryController {
     private android.widget.EditText playedCrewInput;
     private android.widget.EditText ratingInput;
     private Spinner outcomeSpinner;
+    private android.widget.EditText battleNoteInput;
+    private android.widget.EditText lossReasonInput;
+    private Spinner historyProfileSpinner;
+    private Spinner historyRecordSpinner;
+    private final List<Integer> visibleHistoryIndices = new ArrayList<>();
 
     BattleHistoryController(Activity activity, MainActivity host, AppPreferencesStore preferences,
                             Supplier<String> rulesKeySupplier, Supplier<List<CrewCandidate>> candidateSupplier,
@@ -50,7 +61,16 @@ final class BattleHistoryController {
                 new String[]{"Победа", "Поражение"}));
         page.addView(outcomeSpinner);
         ratingInput = host.addField(page, "Оценка рекомендации (1–5)", "3", true);
+        battleNoteInput = host.addField(page, "Заметка к бою", "");
+        lossReasonInput = host.addField(page, "Причина поражения (если проигрыш)", "");
         host.addButton(page, "Сохранить результат боя").setOnClickListener(view -> saveBattle());
+        host.addHeading(page, "История боёв");
+        historyProfileSpinner = new Spinner(activity);
+        page.addView(historyProfileSpinner);
+        historyRecordSpinner = new Spinner(activity);
+        page.addView(historyRecordSpinner);
+        host.addButton(page, "Удалить выбранную запись").setOnClickListener(view -> deleteSelectedBattle());
+        refreshHistoryViews();
     }
 
 private void saveBattle() {
@@ -71,19 +91,90 @@ private void saveBattle() {
             validatePlayedCrew(playedCrew, candidateSupplier.get());
             JSONArray history = getHistory();
             JSONObject entry = new JSONObject();
+            String lossReason = lossReasonInput.getText().toString().trim();
+            if (!won && lossReason.isEmpty()) {
+                resultSink.accept("Для поражения укажите причину или напишите «неизвестно».");
+                return;
+            }
             entry.put("rules", rulesKeySupplier.get());
+            entry.put("profile", preferences.getString("user_ship_profiles", "active_profile", "Мой профиль"));
             entry.put("crew", playedCrew);
             entry.put("won", won);
             entry.put("rating", rating);
+            entry.put("note", battleNoteInput.getText().toString().trim());
+            entry.put("loss_reason", won ? "" : lossReason);
             entry.put("timestamp", System.currentTimeMillis());
             history.put(entry);
             preferences.putString(PREFERENCES, "history", history.toString());
+            refreshHistoryViews();
             resultSink.accept("Результат сохранён локально. Диагностика сможет учитывать историю для этих правил.");
         } catch (org.json.JSONException error) {
             resultSink.accept("Не удалось сохранить результат: " + error.getMessage());
         } catch (IllegalArgumentException error) {
             resultSink.accept(error.getMessage());
         }
+    }
+
+private void refreshHistoryViews() {
+        if (historyProfileSpinner == null || historyRecordSpinner == null) return;
+        try {
+            String selected = historyProfileSpinner.getSelectedItem() == null ? "Все профили" : historyProfileSpinner.getSelectedItem().toString();
+            Set<String> profiles = new LinkedHashSet<>(); profiles.add("Все профили");
+            JSONArray history = getHistory();
+            for (int i = 0; i < history.length(); i++) {
+                JSONObject item = history.optJSONObject(i);
+                if (item != null) profiles.add(item.optString("profile", "Старые записи без профиля"));
+            }
+            List<String> profileLabels = new ArrayList<>(profiles);
+            historyProfileSpinner.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, profileLabels));
+            historyProfileSpinner.setSelection(Math.max(0, profileLabels.indexOf(selected)));
+            historyProfileSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+                @Override public void onItemSelected(android.widget.AdapterView<?> parent, android.view.View view, int position, long id) { refreshHistoryRecords(); }
+                @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+            });
+            refreshHistoryRecords();
+        } catch (JSONException error) { resultSink.accept("Не удалось обновить историю: " + error.getMessage()); }
+    }
+
+    private void refreshHistoryRecords() {
+        if (historyRecordSpinner == null) return;
+        visibleHistoryIndices.clear(); List<String> labels = new ArrayList<>();
+        try {
+            String filter = historyProfileSpinner.getSelectedItem() == null ? "Все профили" : historyProfileSpinner.getSelectedItem().toString();
+            JSONArray history = getHistory();
+            for (int i = 0; i < history.length(); i++) {
+                JSONObject item = history.optJSONObject(i); if (item == null) continue;
+                String profile = item.optString("profile", "Старые записи без профиля");
+                if (!"Все профили".equals(filter) && !filter.equals(profile)) continue;
+                visibleHistoryIndices.add(i);
+                String outcome = item.optBoolean("won") ? "Победа" : "Поражение";
+                String when = DateFormat.getDateTimeInstance().format(new Date(item.optLong("timestamp", 0)));
+                String label = when + " • " + outcome + " • " + item.optString("crew", "Экипаж не указан") + " • " + profile;
+                String note = item.optString("note", ""); String reason = item.optString("loss_reason", "");
+                if (!note.isEmpty()) label += " • " + note;
+                if (!reason.isEmpty()) label += " • Причина: " + reason;
+                labels.add(label);
+            }
+        } catch (JSONException error) { resultSink.accept("Не удалось прочитать историю: " + error.getMessage()); }
+        if (labels.isEmpty()) labels.add("Нет записей для выбранного профиля");
+        historyRecordSpinner.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, labels));
+    }
+
+    private void deleteSelectedBattle() {
+        int selected = historyRecordSpinner == null ? -1 : historyRecordSpinner.getSelectedItemPosition();
+        if (selected < 0 || selected >= visibleHistoryIndices.size()) { resultSink.accept("Выберите запись боя для удаления."); return; }
+        final int historyIndex = visibleHistoryIndices.get(selected);
+        new AlertDialog.Builder(activity).setTitle("Удалить запись боя?")
+                .setMessage("Эта запись будет удалена из локальной истории.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Удалить", (dialog, which) -> {
+                    try {
+                        JSONArray old = getHistory(); JSONArray updated = new JSONArray();
+                        for (int i = 0; i < old.length(); i++) if (i != historyIndex) updated.put(old.get(i));
+                        preferences.putString(PREFERENCES, "history", updated.toString());
+                        refreshHistoryViews(); resultSink.accept("Запись боя удалена.");
+                    } catch (JSONException error) { resultSink.accept("Не удалось удалить запись: " + error.getMessage()); }
+                }).show();
     }
 
 JSONArray getHistory() throws org.json.JSONException {
@@ -95,11 +186,16 @@ Map<String, com.blacklotos0.pixelstarships.core.CrewFeedback> getFeedbackByCrew(
             throws org.json.JSONException {
         Map<String, int[]> totals = new HashMap<>();
         JSONArray history = getHistory();
+        String currentRules = rulesKeySupplier.get();
+        String currentProfile = preferences.getString("user_ship_profiles", "active_profile", "Мой профиль");
         for (int i = 0; i < history.length(); i++) {
             JSONObject item = history.optJSONObject(i);
             if (item == null) {
                 continue;
             }
+            if (!currentRules.equals(item.optString("rules", ""))) continue;
+            String savedProfile = item.optString("profile", "");
+            if (!savedProfile.isEmpty() && !currentProfile.equals(savedProfile)) continue;
             String playedCrew = item.optString("crew", "");
             if (playedCrew.isEmpty()) {
                 continue;
