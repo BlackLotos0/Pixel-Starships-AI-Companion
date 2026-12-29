@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 
 import org.json.JSONArray;
@@ -34,11 +35,37 @@ final class ShipLayoutView extends View {
     private float downX;
     private float downY;
     private boolean moved;
+    private boolean panning;
+    private boolean panned;
+    private boolean pinching;
+    private float panStartOffsetX;
+    private float panStartOffsetY;
+    private float scaleFactor = 1f;
+    private float offsetX;
+    private float offsetY;
+    private final ScaleGestureDetector scaleDetector;
 
     ShipLayoutView(Context context) {
         super(context);
         setMinimumHeight((int) (300 * getResources().getDisplayMetrics().density));
         setBackgroundColor(0xff101923);
+        scaleDetector = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override public boolean onScale(ScaleGestureDetector detector) {
+                float oldCell = cellSize();
+                float focusX = detector.getFocusX();
+                float focusY = detector.getFocusY();
+                float oldLeft = (getWidth() - columns * oldCell) / 2f + offsetX;
+                float oldTop = (getHeight() - rows * oldCell) / 2f + offsetY;
+                float contentX = (focusX - oldLeft) / oldCell;
+                float contentY = (focusY - oldTop) / oldCell;
+                scaleFactor = Math.max(0.55f, Math.min(3f, scaleFactor * detector.getScaleFactor()));
+                float newCell = cellSize();
+                offsetX = focusX - contentX * newCell - (getWidth() - columns * newCell) / 2f;
+                offsetY = focusY - contentY * newCell - (getHeight() - rows * newCell) / 2f;
+                invalidate();
+                return true;
+            }
+        });
     }
 
     void setLayout(int columns, int rows, String hullMask, JSONArray rooms) {
@@ -61,8 +88,8 @@ final class ShipLayoutView extends View {
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         float cell = cellSize();
-        float left = (getWidth() - columns * cell) / 2f;
-        float top = (getHeight() - rows * cell) / 2f;
+        float left = (getWidth() - columns * cell) / 2f + offsetX;
+        float top = (getHeight() - rows * cell) / 2f + offsetY;
 
         paint.setColor(0xff263746);
         paint.setStyle(Paint.Style.FILL);
@@ -117,21 +144,37 @@ final class ShipLayoutView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        scaleDetector.onTouchEvent(event);
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_POINTER_DOWN || event.getPointerCount() > 1 || scaleDetector.isInProgress()) {
+            pinching = true;
+            draggedRoom = -1;
+            panning = false;
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) pinching = false;
+            invalidate();
+            return true;
+        }
+        if (pinching) {
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) pinching = false;
+            return true;
+        }
         float cell = cellSize();
-        float left = (getWidth() - columns * cell) / 2f;
-        float top = (getHeight() - rows * cell) / 2f;
+        float left = (getWidth() - columns * cell) / 2f + offsetX;
+        float top = (getHeight() - rows * cell) / 2f + offsetY;
         int column = (int) ((event.getX() - left) / cell);
         int row = (int) ((event.getY() - top) / cell);
-        switch (event.getActionMasked()) {
+        switch (action) {
             case MotionEvent.ACTION_DOWN:
                 downX = event.getX();
                 downY = event.getY();
                 draggedRoom = roomAt(column, row);
                 moved = false;
+                panned = false;
+                panning = draggedRoom < 0;
+                panStartOffsetX = offsetX;
+                panStartOffsetY = offsetY;
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 if (draggedRoom >= 0) {
-                    if (getParent() != null) {
-                        getParent().requestDisallowInterceptTouchEvent(true);
-                    }
                     JSONObject room = rooms.optJSONObject(draggedRoom);
                     grabOffsetX = column - room.optInt("x");
                     grabOffsetY = row - room.optInt("y");
@@ -140,9 +183,9 @@ final class ShipLayoutView extends View {
                 }
                 return true;
             case MotionEvent.ACTION_MOVE:
+                float dragThreshold = 6 * getResources().getDisplayMetrics().density;
                 if (draggedRoom >= 0) {
                     JSONObject room = rooms.optJSONObject(draggedRoom);
-                    float dragThreshold = 6 * getResources().getDisplayMetrics().density;
                     if (room != null && (Math.abs(event.getX() - downX) > dragThreshold
                             || Math.abs(event.getY() - downY) > dragThreshold)) {
                         previewX = column - grabOffsetX;
@@ -150,37 +193,36 @@ final class ShipLayoutView extends View {
                         moved = moved || previewX != room.optInt("x") || previewY != room.optInt("y");
                         invalidate();
                     }
+                } else if (panning && (Math.abs(event.getX() - downX) > dragThreshold
+                        || Math.abs(event.getY() - downY) > dragThreshold)) {
+                    offsetX = panStartOffsetX + event.getX() - downX;
+                    offsetY = panStartOffsetY + event.getY() - downY;
+                    panned = true;
+                    invalidate();
                 }
                 return true;
             case MotionEvent.ACTION_UP:
                 if (draggedRoom >= 0) {
                     int movedRoom = draggedRoom;
-                    if (moved && moveListener != null) {
-                        moveListener.onRoomMoved(movedRoom, previewX, previewY);
-                    } else if (listener != null && column >= 0 && column < columns
-                            && row >= 0 && row < rows) {
+                    if (moved && moveListener != null) moveListener.onRoomMoved(movedRoom, previewX, previewY);
+                    else if (listener != null && column >= 0 && column < columns && row >= 0 && row < rows) {
                         listener.onCellTapped(column, row);
                     }
                     draggedRoom = -1;
-                    if (getParent() != null) {
-                        getParent().requestDisallowInterceptTouchEvent(false);
-                    }
-                    invalidate();
-                    return true;
-                }
-                if (listener != null && column >= 0 && column < columns
-                        && row >= 0 && row < rows) {
+                } else if (!panned && listener != null && column >= 0 && column < columns && row >= 0 && row < rows) {
                     int index = row * columns + column;
                     if (hullMask.length() != columns * rows || hullMask.charAt(index) == '1') {
                         listener.onCellTapped(column, row);
                     }
                 }
+                panning = false;
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                invalidate();
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 draggedRoom = -1;
-                if (getParent() != null) {
-                    getParent().requestDisallowInterceptTouchEvent(false);
-                }
+                panning = false;
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 invalidate();
                 return true;
             default:
@@ -245,6 +287,6 @@ final class ShipLayoutView extends View {
     private float cellSize() {
         float horizontal = getWidth() / (float) Math.max(1, columns);
         float vertical = getHeight() / (float) Math.max(1, rows);
-        return Math.max(1, Math.min(horizontal, vertical));
+        return Math.max(1, Math.min(horizontal, vertical)) * scaleFactor;
     }
 }
