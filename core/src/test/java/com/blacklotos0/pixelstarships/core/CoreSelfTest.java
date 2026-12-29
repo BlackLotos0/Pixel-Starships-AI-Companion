@@ -14,6 +14,7 @@ public final class CoreSelfTest {
         calculatesOnlyVerifiedEnergyLevels();
         analyzesCatalogCodesWithoutNumericIds();
         gatesAiExecutionOnVerifiedSemantics();
+        checksResearchAvailabilityAgainstProfile();
         detectsRepeatedAndConflictingConditions();
         countsWinsAndLossesForExactScenario();
         diagnosesNamedScenarioByPersistedKey();
@@ -143,6 +144,22 @@ public final class CoreSelfTest {
         AiScriptAudit.Result overLimit = AiScriptAudit.analyze(Collections.nCopies(51,
                 new AiScriptAudit.Row("C033", "A006", "Shield", true, true, true)));
         require(contains(overLimit.findings, "51/50"), "AI row limit must be enforced");
+    }
+
+    private static void checksResearchAvailabilityAgainstProfile() {
+        java.util.Set<String> completed = new java.util.HashSet<>(Arrays.asList("Python 2.0", "Quantum Programming"));
+        require(AiScriptAudit.researchAvailable("Python 2.0", completed),
+                "research listed in the active profile must be available");
+        require(AiScriptAudit.researchAvailable("python 2.0", completed),
+                "research matching must ignore case and surrounding whitespace");
+        require(!AiScriptAudit.researchAvailable("Python 3.x", completed),
+                "required research absent from the active profile must remain unavailable");
+        require(AiScriptAudit.researchAvailable("-", completed),
+                "a command with no research requirement must be available");
+        require(AiScriptAudit.researchAvailable("", completed),
+                "an empty research requirement must be available");
+        require(!AiScriptAudit.researchAvailable("Python 2.0", null),
+                "missing profile research data must not be assumed available");
     }
 
     private static void detectsRepeatedAndConflictingConditions() {
