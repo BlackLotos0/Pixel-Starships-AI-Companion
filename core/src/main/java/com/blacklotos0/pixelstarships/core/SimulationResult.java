@@ -54,7 +54,11 @@ public final class SimulationResult {
     public double getMonteCarloLowerBound() { return monteCarloLowerBound; }
     public double getMonteCarloUpperBound() { return monteCarloUpperBound; }
     public double getRecommendationQuality() { return recommendationQuality; }
-    public double getIntervalHalfWidth() { return Math.max(0.0, (posteriorUpperBound-posteriorLowerBound)*50.0); }
+    /** Legacy alias for the Bayesian posterior interval half-width. */
+    public double getIntervalHalfWidth() { return getPosteriorIntervalHalfWidth(); }
+    public double getPosteriorIntervalHalfWidth() {
+        return Math.max(0.0, (posteriorUpperBound-posteriorLowerBound)*50.0);
+    }
     public double getMonteCarloIntervalHalfWidth() {
         return Double.isNaN(monteCarloLowerBound) || Double.isNaN(monteCarloUpperBound)
                 ? Double.NaN : Math.max(0.0, (monteCarloUpperBound-monteCarloLowerBound)*50.0);
