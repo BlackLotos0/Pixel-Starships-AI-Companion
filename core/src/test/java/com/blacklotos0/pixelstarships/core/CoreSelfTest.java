@@ -853,7 +853,7 @@ public final class CoreSelfTest {
         StringBuilder eventDump = new StringBuilder();
         for (ShipBattleEngine.Event event : absorbed.events) eventDump.append(event.type).append(": ").append(event.message).append(" | ");
         require(absorbed.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.SHIELD_DAMAGE
-                        && e.message.contains("Shield HP 3.0")),
+                        && e.message.contains("shield HP 3.0")),
                 "active shield must absorb exact supplied shield damage. Events: " + eventDump);
         require(absorbed.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED
                         && e.message.contains("System damage")),
