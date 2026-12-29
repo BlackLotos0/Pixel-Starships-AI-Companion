@@ -133,6 +133,38 @@ void openShipBuilder() {
                 final JSONObject[] selectedHull = {hullItems.get(0)};
                 final String[] selectedMask = {""};
                 final int[] gridSize = {10, 8};
+                Runnable saveDraft = () -> {
+                    try {
+                        String draftProfile = normalizedProfile(profile.getText().toString());
+                        JSONObject draft = new JSONObject();
+                        draft.put("name", shipName.getText().toString());
+                        draft.put("hull_key", selectedHull[0] == null ? "custom" : selectedHull[0].optString("id", "custom"));
+                        draft.put("columns", gridSize[0]);
+                        draft.put("rows", gridSize[1]);
+                        draft.put("mask", selectedMask[0]);
+                        draft.put("rooms", copyArray(placements[0]));
+                        draft.put("updated_at", System.currentTimeMillis());
+                        preferences.putString(PROFILE_PREFERENCES,
+                                preferences.profileKey(draftProfile, "ship_draft"), draft.toString());
+                    } catch (JSONException error) {
+                        builderStatus.setText("Не удалось сохранить черновик: " + error.getMessage());
+                    }
+                };
+                JSONObject restoredDraft = null;
+                try {
+                    String rawDraft = preferences.getString(PROFILE_PREFERENCES,
+                            preferences.profileKey(normalizedProfile(profile.getText().toString()), "ship_draft"), "");
+                    if (!rawDraft.isEmpty()) restoredDraft = new JSONObject(rawDraft);
+                } catch (JSONException error) {
+                    builderStatus.setText("Черновик повреждён и не загружен: " + error.getMessage());
+                }
+                if (restoredDraft != null) {
+                    shipName.setText(restoredDraft.optString("name", ""));
+                    columns.setText(String.valueOf(restoredDraft.optInt("columns", 10)));
+                    rows.setText(String.valueOf(restoredDraft.optInt("rows", 8)));
+                    placements[0] = copyArray(restoredDraft.optJSONArray("rooms"));
+                }
+                final JSONObject draftToRestore = restoredDraft;
                 Runnable updateGrid = () -> {
                     int hullPosition = hullsSpinner.getSelectedItemPosition();
                     selectedHull[0] = hullPosition >= 0 && hullPosition < hullItems.size()
@@ -161,6 +193,7 @@ void openShipBuilder() {
                         hullNote.setText("Без доступных данных корпуса используется свободная прямоугольная сетка.");
                     }
                     grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
+                    saveDraft.run();
                 };
                 hullsSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
                     @Override
@@ -190,7 +223,18 @@ void openShipBuilder() {
                 };
                 columns.addTextChangedListener(customSizeWatcher);
                 rows.addTextChangedListener(customSizeWatcher);
+                if (draftToRestore != null) {
+                    hullsSpinner.setSelection(findHullPositionByKey(hullItems, draftToRestore.optString("hull_key", "custom")));
+                    String draftMask = draftToRestore.optString("mask", "");
+                    if (isUsableHullMask(draftMask, gridSize[0], gridSize[1])) selectedMask[0] = draftMask;
+                }
                 updateGrid.run();
+                shipName.addTextChangedListener(new android.text.TextWatcher() {
+                    @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
+                    @Override public void onTextChanged(CharSequence value, int start, int before, int count) { saveDraft.run(); }
+                    @Override public void afterTextChanged(android.text.Editable value) { }
+                });
+                dialog.setOnDismissListener(ignored -> saveDraft.run());
 
                 grid.setCellListener((column, row) -> {
                     int existingIndex = roomAtCell(placements[0], column, row);
@@ -207,6 +251,7 @@ void openShipBuilder() {
                                     }
                                     placements[0] = updated;
                                     grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
+                                    saveDraft.run();
                                 })
                                 .show();
                         return;
@@ -247,6 +292,7 @@ void openShipBuilder() {
                         placement.put("color", 0xff41677f | (design.optString("name").hashCode() & 0x001f1f1f));
                         placements[0].put(placement);
                         grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
+                        saveDraft.run();
                         builderStatus.setText("Добавлен " + placement.optString("name")
                                 + " (" + dimensions[0] + "×" + dimensions[1] + ") в клетку "
                                 + column + "," + row + "."
@@ -285,6 +331,7 @@ void openShipBuilder() {
                 room.put("x", column);
                 room.put("y", row);
                 grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
+                saveDraft.run();
                 builderStatus.setText("Отсек «" + room.optString("name")
                         + "» перемещён. Сохраните макет, чтобы закрепить изменение.");
             } catch (JSONException error) {
@@ -312,6 +359,7 @@ void openShipBuilder() {
                     @Override
                     public void onTextChanged(CharSequence value, int start, int before, int count) {
                         updateSavedShips.run();
+                        saveDraft.run();
                     }
 
                     @Override
@@ -340,6 +388,7 @@ void openShipBuilder() {
                     selectedMask[0] = isUsableHullMask(savedMask, gridSize[0], gridSize[1])
                             ? savedMask : "";
                     grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
+                    saveDraft.run();
                     builderStatus.setText("Загружен макет из профиля «" + profileName + "».");
                 });
                 saveButton.setOnClickListener(view -> {
@@ -558,6 +607,14 @@ private static void upsertHull(List<JSONObject> hulls, List<String> labels, JSON
  private static String hullLabel(JSONObject hull) {
                  return hull.optString("name", "Корпус") + " • ур. " + hull.optInt("level", 1)
                          + " • ID " + hull.optString("id");
+     }
+
+private static int findHullPositionByKey(List<JSONObject> hulls, String key) {
+                 for (int i = 0; i < hulls.size(); i++) {
+                     JSONObject hull = hulls.get(i);
+                     if (hull != null && key.equals(hull.optString("id", "custom"))) return i;
+                 }
+                 return 0;
      }
 
 private static int findHullPosition(List<JSONObject> hulls, int id) {
