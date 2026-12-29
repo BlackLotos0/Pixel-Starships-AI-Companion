@@ -240,7 +240,7 @@ public final class MainActivity extends Activity {
                 if (item != null) history.add(new StrategyAnalyzer.BattleRecord(
                         item.optString("rules"), item.optBoolean("won")));
             }
-            StrategyAnalyzer.AnalysisResult result = new StrategyAnalyzer(aiEditor.getCatalog()).analyze(rules, history);
+            StrategyAnalyzer.AnalysisResult result = new StrategyAnalyzer(aiEditor.getCatalog()).analyze(rules, history, aiEditor.currentScriptKey());
             StringBuilder output = new StringBuilder("Проверка:\n")
                     .append("Команд: ").append(result.getCommandCount())
                     .append(" из каталога (").append(result.getConditionCount()).append(" условий, ")

@@ -17,6 +17,11 @@ public final class StrategyAnalyzer {
     }
 
     public AnalysisResult analyze(List<Rule> rules, List<BattleRecord> history) {
+        return analyze(rules, history, scenarioKey(rules));
+    }
+
+    /** Uses the exact persistence key attached to the active scenario's battle records. */
+    public AnalysisResult analyze(List<Rule> rules, List<BattleRecord> history, String historyKey) {
         List<Rule> safeRules = rules == null ? new ArrayList<>() : rules;
         List<BattleRecord> safeHistory = history == null ? new ArrayList<>() : history;
         List<String> findings = new ArrayList<>();
@@ -50,9 +55,9 @@ public final class StrategyAnalyzer {
         }
         int wins = 0;
         int losses = 0;
-        String scenarioKey = scenarioKey(safeRules);
+        String matchingKey = historyKey == null ? scenarioKey(safeRules) : historyKey;
         for (BattleRecord battle : safeHistory) {
-            if (battle != null && scenarioKey.equals(battle.rulesKey)) {
+            if (battle != null && matchingKey.equals(battle.rulesKey)) {
                 if (battle.won) wins++; else losses++;
             }
         }

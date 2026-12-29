@@ -12,6 +12,7 @@ public final class CoreSelfTest {
         analyzesCatalogCodesWithoutNumericIds();
         detectsRepeatedAndConflictingConditions();
         countsWinsAndLossesForExactScenario();
+        diagnosesNamedScenarioByPersistedKey();
         ranksCrewCandidatesDeterministically();
         learnsFromPersonalCrewFeedback();
         rejectsInvalidRatings();
@@ -115,6 +116,21 @@ public final class CoreSelfTest {
         StrategyAnalyzer.AnalysisResult result = new StrategyAnalyzer(catalog()).analyze(rules, history);
         require(result.getWins() == 1 && result.getLosses() == 4, "statistics must be scoped to the exact scenario");
         require(contains(result.getFindings(), "больше поражений"), "expected scenario loss warning");
+    }
+
+    private static void diagnosesNamedScenarioByPersistedKey() {
+        List<StrategyAnalyzer.Rule> rules = Collections.singletonList(
+                new StrategyAnalyzer.Rule("C033", "Room HP", "A006", "Target shield"));
+        String namedScenarioKey = "profile:My profile:scenario:scenario-123";
+        String contentKey = StrategyAnalyzer.scenarioKey(rules);
+        List<StrategyAnalyzer.BattleRecord> history = Arrays.asList(
+                new StrategyAnalyzer.BattleRecord(namedScenarioKey, true),
+                new StrategyAnalyzer.BattleRecord(namedScenarioKey, false),
+                new StrategyAnalyzer.BattleRecord(contentKey, false));
+        StrategyAnalyzer.AnalysisResult result = new StrategyAnalyzer(catalog())
+                .analyze(rules, history, namedScenarioKey);
+        require(result.getWins() == 1 && result.getLosses() == 1,
+                "named scenario diagnostics must use the exact persisted scenario key");
     }
 
     private static void ranksCrewCandidatesDeterministically() {
