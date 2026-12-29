@@ -1538,11 +1538,13 @@ public final class MainActivity extends Activity {
                     if (!crewId.isEmpty()) crewIds.add(crewId);
                 }
             }
+            Object rawOutcome = item.opt("won");
+            Boolean won = rawOutcome instanceof Boolean ? (Boolean) rawOutcome : null;
             records.add(new BattleHistoryStats.Record(
                     item.optString("profile", ""),
                     item.optString("rules", ""),
                     crewIds,
-                    item.optBoolean("won")
+                    won
             ));
         }
         List<String> selectedCrewIds = new ArrayList<>();
@@ -1602,6 +1604,11 @@ public final class MainActivity extends Activity {
                 text.append("\nЗаписей без официальной пары ID экипажа: ")
                         .append(historyStats.getUnscopedCrewRecords())
                         .append(". Они не включены в статистику экипажа.");
+            }
+            if (historyStats.getInvalidOutcomeRecords() > 0) {
+                text.append("\nЗаписей с отсутствующим или некорректным результатом: ")
+                        .append(historyStats.getInvalidOutcomeRecords())
+                        .append(". Они не засчитаны как поражения.");
             }
             resultView.setText(text.toString());
         } catch (IllegalArgumentException error) {

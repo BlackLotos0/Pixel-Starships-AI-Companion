@@ -127,7 +127,8 @@ public final class CoreSelfTest {
                 new BattleHistoryStats.Record("Alt ship", "C001->A001\n", Arrays.asList("1", "2"), true),
                 new BattleHistoryStats.Record("Main ship", "C001->A006\n", Arrays.asList("1", "2"), true),
                 new BattleHistoryStats.Record("", "C001->A001\n", Arrays.asList("1", "2"), true),
-                new BattleHistoryStats.Record("Main ship", "C001->A001\n", Collections.emptyList(), true)
+                new BattleHistoryStats.Record("Main ship", "C001->A001\n", Collections.emptyList(), true),
+                new BattleHistoryStats.Record("Main ship", "C001->A001\n", Arrays.asList("1", "2"), null)
         );
         BattleHistoryStats.Summary summary = new BattleHistoryStats().summarize(
                 records, "Main ship", "C001->A001\n", Arrays.asList("1", "2"));
@@ -137,6 +138,8 @@ public final class CoreSelfTest {
                 "legacy records without a profile must be reported separately, not assigned by guess");
         require(summary.getUnscopedCrewRecords() == 1,
                 "records without official crew IDs must not be assigned to a pair");
+        require(summary.getInvalidOutcomeRecords() == 1,
+                "missing or malformed outcomes must not be counted as losses");
         BattleHistoryStats.Summary aggregate = new BattleHistoryStats().summarize(
                 records, "Main ship", "C001->A001\n", Collections.emptyList());
         require(aggregate.getWins() == 2 && aggregate.getLosses() == 1

@@ -23,6 +23,7 @@ public final class BattleHistoryStats {
         int losses = 0;
         int unscopedLegacyRecords = 0;
         int unscopedCrewRecords = 0;
+        int invalidOutcomeRecords = 0;
         Set<String> crewPairs = new HashSet<>();
 
         List<Record> safeRecords = records == null ? Collections.emptyList() : records;
@@ -41,11 +42,15 @@ public final class BattleHistoryStats {
             }
             crewPairs.add(pair);
             if (filterByCrew && !selectedPair.equals(pair)) continue;
+            if (!record.hasOutcome()) {
+                invalidOutcomeRecords++;
+                continue;
+            }
             if (record.isWon()) wins++;
             else losses++;
         }
         return new Summary(wins, losses, unscopedLegacyRecords, unscopedCrewRecords,
-                crewPairs.size(), filterByCrew);
+                invalidOutcomeRecords, crewPairs.size(), filterByCrew);
     }
 
     private static String canonicalPair(List<String> ids) {
@@ -68,9 +73,9 @@ public final class BattleHistoryStats {
         private final String profile;
         private final String scriptKey;
         private final List<String> crewIds;
-        private final boolean won;
+        private final Boolean won;
 
-        public Record(String profile, String scriptKey, List<String> crewIds, boolean won) {
+        public Record(String profile, String scriptKey, List<String> crewIds, Boolean won) {
             this.profile = profile == null ? "" : profile.trim();
             this.scriptKey = scriptKey == null ? "" : scriptKey;
             this.crewIds = crewIds == null ? Collections.emptyList()
@@ -80,7 +85,8 @@ public final class BattleHistoryStats {
         public String getProfile() { return profile; }
         public String getScriptKey() { return scriptKey; }
         public List<String> getCrewIds() { return crewIds; }
-        public boolean isWon() { return won; }
+        public boolean hasOutcome() { return won != null; }
+        public boolean isWon() { return Boolean.TRUE.equals(won); }
     }
 
     public static final class Summary {
@@ -88,15 +94,17 @@ public final class BattleHistoryStats {
         private final int losses;
         private final int unscopedLegacyRecords;
         private final int unscopedCrewRecords;
+        private final int invalidOutcomeRecords;
         private final int distinctCrewPairCount;
         private final boolean filteredByCrewPair;
 
         Summary(int wins, int losses, int unscopedLegacyRecords, int unscopedCrewRecords,
-                int distinctCrewPairCount, boolean filteredByCrewPair) {
+                int invalidOutcomeRecords, int distinctCrewPairCount, boolean filteredByCrewPair) {
             this.wins = wins;
             this.losses = losses;
             this.unscopedLegacyRecords = unscopedLegacyRecords;
             this.unscopedCrewRecords = unscopedCrewRecords;
+            this.invalidOutcomeRecords = invalidOutcomeRecords;
             this.distinctCrewPairCount = distinctCrewPairCount;
             this.filteredByCrewPair = filteredByCrewPair;
         }
@@ -104,6 +112,7 @@ public final class BattleHistoryStats {
         public int getLosses() { return losses; }
         public int getUnscopedLegacyRecords() { return unscopedLegacyRecords; }
         public int getUnscopedCrewRecords() { return unscopedCrewRecords; }
+        public int getInvalidOutcomeRecords() { return invalidOutcomeRecords; }
         public int getDistinctCrewPairCount() { return distinctCrewPairCount; }
         public boolean isFilteredByCrewPair() { return filteredByCrewPair; }
         public int getScopedTotal() { return wins + losses; }
