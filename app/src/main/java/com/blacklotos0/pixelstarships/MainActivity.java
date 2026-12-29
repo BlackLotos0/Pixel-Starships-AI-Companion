@@ -151,7 +151,7 @@ public final class MainActivity extends Activity {
             executor.execute(() -> {
                 try {
                     JSONObject report = new TrainingAnalysisClient().fetchLatest();
-                    runOnUiThread(() -> simulatorController.runTrainingHypotheses(report, aiEditor.currentScriptKey()));
+                    runOnUiThread(() -> simulatorController.runTrainingHypotheses(report, aiEditor.currentScriptKey(), executor));
                 } catch (Exception error) {
                     runOnUiThread(() -> { if (resultView != null) resultView.setText("Не удалось загрузить гипотезы GitHub: " + error.getMessage()); });
                 }

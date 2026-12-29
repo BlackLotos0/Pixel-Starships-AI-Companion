@@ -172,7 +172,19 @@ final class SimulatorController {
 
     List<CrewCandidate> getCandidates() { return parseCandidates(crewInput.getText().toString()); }
 
-    void runTrainingHypotheses(JSONObject report, String currentRules) {
+    void runTrainingHypotheses(JSONObject report, String currentRules, java.util.concurrent.Executor executor) {
+        if (executor == null) { resultSink.accept("Не удалось запустить фоновый расчёт симулятора."); return; }
+        final List<CrewCandidate> rosterSnapshot = new ArrayList<>(savedRoster);
+        final String rulesSnapshot = currentRules;
+        host.runOnUiThread(() -> resultSink.accept("Отчёт загружен. Выполняю гипотезы в фоновом потоке…"));
+        executor.execute(() -> {
+            String message = buildTrainingHypothesesResult(report, rulesSnapshot, rosterSnapshot);
+            host.runOnUiThread(() -> resultSink.accept(message));
+        });
+    }
+
+    private String buildTrainingHypothesesResult(JSONObject report, String currentRules,
+                                                  List<CrewCandidate> rosterSnapshot) {
         try {
             if (report == null || report.optInt("analysis_schema_version", -1) != 1)
                 throw new IllegalArgumentException("Отчёт анализа имеет неподдерживаемый формат.");
@@ -181,7 +193,7 @@ final class SimulatorController {
             JSONArray tests = report.optJSONArray("candidate_simulator_tests");
             if (tests == null) throw new IllegalArgumentException("В отчёте нет гипотез для симулятора.");
             java.util.Map<String, CrewCandidate> roster = new java.util.HashMap<>();
-            for (CrewCandidate member : savedRoster) roster.put(member.getName().trim().toLowerCase(Locale.ROOT), member);
+            for (CrewCandidate member : rosterSnapshot) roster.put(member.getName().trim().toLowerCase(Locale.ROOT), member);
             java.util.Map<String, List<CrewPair>> pairsByContext = new java.util.LinkedHashMap<>();
             java.util.Map<String, int[]> contexts = new java.util.LinkedHashMap<>();
             java.util.Set<String> pairKeys = new java.util.HashSet<>();
@@ -219,11 +231,10 @@ final class SimulatorController {
                 if (pairKeys.size() > before) matchedHypotheses++;
             }
             if (pairKeys.isEmpty()) {
-                resultSink.accept("Подходящих гипотез нет. Несовпадение сценария: " + skippedRules
+                return "Подходящих гипотез нет. Несовпадение сценария: " + skippedRules
                         + "; недостаточно наблюдений: " + skippedInsufficient
                         + "; отсутствуют участники в сохранённом экипаже: " + skippedMissingCrew
-                        + ". Оценки из GitHub не подставлялись.");
-                return;
+                        + ". Оценки из GitHub не подставлялись.";
             }
             StringBuilder output = new StringBuilder("Гипотезы GitHub — независимые контролируемые симуляции (500 прогонов на пару):\n");
             output.append("Групп контекста: ").append(pairsByContext.size()).append("; подходящих гипотез: ").append(matchedHypotheses).append("\n");
@@ -237,8 +248,9 @@ final class SimulatorController {
                         .append(" (95% интервал: ").append(String.format(Locale.getDefault(), "%.1f–%.1f%%", result.getSimulationLowerBound() * 100, result.getSimulationUpperBound() * 100)).append(")\n");
             }
             output.append("\nИспользованы только пары с ≥5 загруженными боями и участниками, найденными в текущем профиле. Оценки взяты из профиля. Это гипотезы, не доказательство причинного эффекта и не прогноз реального боя.");
-            resultSink.accept(output.toString());
-        } catch (IllegalArgumentException error) { resultSink.accept(error.getMessage()); }
+            return output.toString();
+        } catch (IllegalArgumentException error) { return error.getMessage(); }
+    
     }
 
     private static boolean validRating(int value) { return value >= 0 && value <= 100; }
