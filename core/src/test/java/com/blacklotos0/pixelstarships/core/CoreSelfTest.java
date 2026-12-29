@@ -39,7 +39,8 @@ public final class CoreSelfTest {
         runsDeterministicTwoShipBattleTicks();
         refusesDamageWithoutExactCombatStats();
         executesVerifiedAiRowsInsideBattleTicks();
-        blocksEnergyAllocationWhenRoomPowerIsUnknown();
+        keepsKnownEnergyDiagnosticsWhenRoomPowerIsUnknown();
+        reportsUnknownEnergyPriorityWithoutBlockingKnownDiagnostics();
         allocatesEnergyByPriorityAndBlocksAmbiguousTies();
         executesUniqueEnemyRoomTargetAction();
         evaluatesShieldPercentageAiConditions();
@@ -577,23 +578,59 @@ public final class CoreSelfTest {
         require(result.events.stream().anyMatch(e -> e.message.contains("Power 2 → 0")), "second AI row must power down the room");
     }
 
-    private static void blocksEnergyAllocationWhenRoomPowerIsUnknown() {
+    private static void keepsKnownEnergyDiagnosticsWhenRoomPowerIsUnknown() {
         BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(
                 new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1,
                         -1, 1, 10, null, "", null),
                 new BattleShipModel.Room("gun", "Bolter", "Weapon", 5, 1, 0, 1, 1,
                         1, 1, null, null, 3, "target", new BattleShipModel.Weapon(1, 0, 1.0, 0, 1.0, "kinetic", 1)),
                 new BattleShipModel.Room("unknown", "Unknown Room", "", 1, 2, 0, 1, 1,
-                        -1, 0, null, null, "", null)));
+                        -1, 2, null, null, "", null)));
         BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(
                 new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1,
                         -1, 1, 10, 10, "", null)));
         ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 5, 50);
         require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.UNSUPPORTED_MECHANIC
-                        && e.message.contains("Energy allocation stopped")),
-                "unknown room energy must stop allocation rather than over-allocate known consumers");
+                        && e.roomId.equals("unknown") && e.message.contains("Power unknown")
+                        && !e.message.contains("Priority unknown")),
+                "unknown Power with known Priority must be reported precisely");
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_UNCERTAIN
+                        && e.roomId.equals("gun") && e.message.contains("Known-only diagnostic allocation increased to 1")),
+                "known consumer must receive a clearly labelled uncertain diagnostic allocation");
+        require(result.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_ALLOCATED
+                        && e.roomId.equals("gun")),
+                "partial diagnostic allocation must not be presented as confirmed actual allocation");
+        require(result.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_ALLOCATED
+                        && e.roomId.equals("unknown")),
+                "unresolved consumer must never receive an invented allocation");
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_UNCERTAIN
+                        && e.message.contains("Partial known-only energy allocation")),
+                "known-only allocation must be clearly labelled as partial and uncertain");
         require(result.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.WEAPON_FIRED),
-                "weapon must not fire when ship energy balance is incomplete");
+                "weapon must not fire when an unresolved consumer can change actual energy allocation");
+    }
+
+    private static void reportsUnknownEnergyPriorityWithoutBlockingKnownDiagnostics() {
+        BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(
+                new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1,
+                        -1, 1, 10, null, "", null),
+                new BattleShipModel.Room("gun", "Bolter", "Weapon", 5, 1, 0, 1, 1,
+                        1, 1, null, null, 3, "target", new BattleShipModel.Weapon(1, 0, 1.0, 0, 1.0, "kinetic", 1)),
+                new BattleShipModel.Room("unknown-priority", "Unknown Priority Room", "Support", 1, 2, 0, 1, 1,
+                        2, 0, null, null, 3, "", null)));
+        BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(
+                new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1,
+                        -1, 1, 10, 10, "", null)));
+        ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 2, 50);
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.UNSUPPORTED_MECHANIC
+                        && e.roomId.equals("unknown-priority") && e.message.contains("Priority unknown")
+                        && !e.message.contains("Power unknown")),
+                "known Power with unknown Priority must be reported precisely");
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_UNCERTAIN
+                        && e.roomId.equals("gun") && e.message.contains("Known-only diagnostic allocation")),
+                "known-priority consumer must be included in partial diagnostics without claiming certainty");
+        require(result.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.WEAPON_FIRED),
+                "unknown Priority must keep weapon firing blocked");
     }
 
     private static void allocatesEnergyByPriorityAndBlocksAmbiguousTies() {

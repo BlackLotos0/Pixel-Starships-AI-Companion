@@ -407,10 +407,19 @@ public final class ShipBattleEngine {
         }
     }
 
+    private static String unresolvedEnergyFields(RuntimeRoom room) {
+        List<String> fields=new ArrayList<>();
+        if(room.requestedPower<0) fields.add("Power unknown");
+        if(room.source.priority<1 || room.source.priority>50) fields.add("Priority unknown");
+        if(room.source.maxPower>=0 && room.requestedPower>room.source.maxPower) fields.add("requested Power exceeds known maximum");
+        return fields.isEmpty()?"energy data unresolved":String.join(", ",fields);
+    }
+
     private static void allocateEnergy(RuntimeShip ship,int cap,int tick,List<Event> events,boolean[] unknown) {
         ship.energyStateKnown=true;
         int generation=0; boolean incomplete=false; int allocatedTotal=0;
         List<RuntimeRoom> consumers=new ArrayList<>();
+        List<RuntimeRoom> unresolvedConsumers=new ArrayList<>();
         for (RuntimeRoom room:ship.rooms.values()) {
             if (room.destroyed) {
                 if (room.allocated>0) events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.ENERGY_ALLOCATED,
@@ -420,8 +429,9 @@ public final class ShipBattleEngine {
             if (room.source.generatorOutput!=null) generation+=room.source.generatorOutput;
             else {
                 if (room.requestedPower<0 || room.source.priority<1 || room.source.priority>50
-                        || (room.source.maxPower>=0 && room.requestedPower>room.source.maxPower)) incomplete=true;
-                else {
+                        || (room.source.maxPower>=0 && room.requestedPower>room.source.maxPower)) {
+                    incomplete=true; unresolvedConsumers.add(room);
+                } else {
                     if (room.allocated>room.requestedPower) {
                         int released=room.allocated-room.requestedPower; room.allocated=room.requestedPower;
                         events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.ENERGY_ALLOCATED,
@@ -435,9 +445,9 @@ public final class ShipBattleEngine {
         if (incomplete) {
             ship.energyStateKnown=false;
             unknown[0]=true;
-            events.add(new Event(tick,ship.source.id,"","",EventType.UNSUPPORTED_MECHANIC,
-                    "Energy allocation stopped: unknown room role, Power, Priority or exact maxPower."));
-            return;
+            for(RuntimeRoom room:unresolvedConsumers)
+                events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.UNSUPPORTED_MECHANIC,
+                        "Energy consumer unresolved ("+unresolvedEnergyFields(room)+"); excluded from known-only allocation."));
         }
         int available=Math.min(cap,generation)-allocatedTotal;
         if (available<0) {
@@ -458,13 +468,17 @@ public final class ShipBattleEngine {
                 for(int i=index;i<end;i++) {
                     RuntimeRoom room=consumers.get(i); int add=Math.max(0,room.requestedPower-room.allocated);
                     if(add>0) { room.allocated+=add; available-=add;
-                        events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.ENERGY_ALLOCATED,
-                                "Power allocation increased to "+room.allocated+" at Priority "+priority+".")); }
+                        EventType type=incomplete?EventType.ENERGY_UNCERTAIN:EventType.ENERGY_ALLOCATED;
+                        String message=incomplete?"Known-only diagnostic allocation increased to "+room.allocated+" at Priority "+priority+"; actual allocation remains unresolved."
+                                :"Power allocation increased to "+room.allocated+" at Priority "+priority+".";
+                        events.add(new Event(tick,ship.source.id,room.source.id,"",type,message)); }
                 }
             } else if(end-index==1) {
                 RuntimeRoom room=consumers.get(index); room.allocated+=available;
-                events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.ENERGY_ALLOCATED,
-                        "Partial Power allocation "+room.allocated+"/"+room.requestedPower+" at Priority "+priority+"."));
+                EventType type=incomplete?EventType.ENERGY_UNCERTAIN:EventType.ENERGY_ALLOCATED;
+                String message=incomplete?"Known-only diagnostic partial allocation "+room.allocated+"/"+room.requestedPower+" at Priority "+priority+"; actual allocation remains unresolved."
+                        :"Partial Power allocation "+room.allocated+"/"+room.requestedPower+" at Priority "+priority+".";
+                events.add(new Event(tick,ship.source.id,room.source.id,"",type,message));
                 available=0;
             } else {
                 unknown[0]=true;
@@ -477,6 +491,8 @@ public final class ShipBattleEngine {
         for(RuntimeRoom room:consumers) if(room.allocated<room.requestedPower)
             events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.POWER_STARVED,
                     "Requested "+room.requestedPower+", allocated "+room.allocated+"."));
+        if(incomplete) events.add(new Event(tick,ship.source.id,"","",EventType.ENERGY_UNCERTAIN,
+                "Partial known-only energy allocation completed; unresolved consumers may change actual Priority allocation. Weapon firing remains blocked."));
     }
 
     private static void fireReadyWeapons(RuntimeShip attacker,RuntimeShip defender,int tick,List<Event> events,boolean[] unknown,List<PendingProjectile> projectiles) {
