@@ -63,7 +63,7 @@
 - На удалённой рабочей среде отсутствуют `java`, `javac` и `gradle`; локально `CoreSelfTest` не запускался.
 - GitHub Actions run `52590521546` для раннего head `1613bfdee2e5002eb093d7b023da6cb014b9db3d` успешно выполнил `Test core and build debug APK` и `Verify APK package metadata and signature`; этот run не покрывает последующие изменения.
 - Run `52590652613` для commit `5f4264be29a88e6a19bfa0ec1d56fe6734619b07` также прошёл core self-test и debug APK build; более поздние этапы были отменены как superseded.
-- Run `52591467295` для source commit `405ac2eaaa62039de4a3c7fe5a5582243061cc38` был в очереди на момент последней проверки. Более старые queued runs отменены, чтобы оставить проверку финального head.
+- Run `52591467295` для source commit `405ac2eaaa62039de4a3c7fe5a5582243061cc38`: шаг `Test core/app JVM migration and schema contracts, then build debug APK` — success; проверка package metadata/signature — success; публикация debug APK — success. Android emulator smoke test ещё выполняется; release-only steps на PR пропущены по workflow policy.
 - Для принятия нужны GitHub Actions `./gradlew :core:selfTest :app:assembleDebug` на итоговом commit.
 - Нужна ручная проверка на Android: поворот вкладки с заполненными полями; переключение профиля; запись боя; изменение прогноза после записи; сброс обучения с сохранением истории.
 - Цели производительности (66 пар ≤2 с, 2000 записей ≤200 мс) пока не измерены.
