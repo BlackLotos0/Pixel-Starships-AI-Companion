@@ -79,14 +79,23 @@ public final class ScreenshotTextParser {
     }
 
     private static List<NameMatch> matches(String line, List<NameCandidate> candidates) {
-        Map<String, NameMatch> found = new LinkedHashMap<>();
         String padded = " " + line + " ";
+        Map<String, NameMatch> codeMatches = new LinkedHashMap<>();
         for (NameCandidate candidate : candidates) {
-            if (padded.contains(" " + candidate.normalized + " ")) {
-                found.put(candidate.id, new NameMatch(candidate.id, candidate.displayName));
+            String normalizedCode = normalize(candidate.id);
+            if (!normalizedCode.isEmpty() && padded.contains(" " + normalizedCode + " ")) {
+                codeMatches.put(candidate.id, new NameMatch(candidate.id, candidate.displayName));
             }
         }
-        return new ArrayList<>(found.values());
+        if (!codeMatches.isEmpty()) return new ArrayList<>(codeMatches.values());
+
+        Map<String, NameMatch> nameMatches = new LinkedHashMap<>();
+        for (NameCandidate candidate : candidates) {
+            if (padded.contains(" " + candidate.normalized + " ")) {
+                nameMatches.put(candidate.id, new NameMatch(candidate.id, candidate.displayName));
+            }
+        }
+        return new ArrayList<>(nameMatches.values());
     }
 
     private static JSONArray findCrewCandidates(String text, CrewCatalog catalog,

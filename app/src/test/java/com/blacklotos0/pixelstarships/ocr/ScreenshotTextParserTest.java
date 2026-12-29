@@ -34,6 +34,17 @@ public class ScreenshotTextParserTest {
         assertEquals("Increase Power By 1", command.getString("action_name"));
     }
 
+    @Test public void matchesExactCatalogueCodesWithoutDisplayNames() throws Exception {
+        conditions.put("C003", new JSONObject()
+                .put("id", "C003").put("name_en", "None").put("name_ru", "Нет"));
+        ScreenshotTextParser.ParseResult result = parser.parse(
+                "C003 | A001", conditions, actions, null);
+        assertEquals(1, result.getCommandCount());
+        JSONObject command = result.getFields().getJSONArray("ai_commands").getJSONObject(0);
+        assertEquals("C003", command.getString("condition_code"));
+        assertEquals("A001", command.getString("action_code"));
+    }
+
     @Test public void matchesRussianNamesOnSameLine() throws Exception {
         ScreenshotTextParser.ParseResult result = parser.parse("Нет — Увеличить мощность на 1", conditions, actions, null);
         assertEquals(1, result.getCommandCount());
