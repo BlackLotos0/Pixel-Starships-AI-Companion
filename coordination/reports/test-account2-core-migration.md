@@ -1,7 +1,8 @@
 # Account 2 — Core schema and battle-history migration hardening
 
 **Issue:** [#15](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/issues/15)  
-**Branch:** `feature/chat-coordination-layer`  
+**Implementation branch:** `feature/account2-core-migration-pr`  
+**Coordination branch:** `feature/chat-coordination-layer`  
 **Claim:** `coordination/active/openai-gpt6-core-migration.json`  
 **Implementation status:** In progress; verification is incomplete.
 
@@ -71,7 +72,7 @@ The task's allowed source/test paths were respected. No UI navigation, Research 
 - The preceding guard run [#52587557862](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52587557862) failed because the claim used the invalid path `app/src/test/` with a trailing slash. The claim was corrected to `app/src/test`, and the subsequent run passed.
 - Android CI run [#52587557577](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52587557577) was still in progress at the time of this report update. Its Core self-test and APK build result are not yet confirmed.
 - The app migration test suite is not configured as described in F-05. No claim is made that app migration tests were run.
-- No separate PR has been opened for Issue #15. The work is currently committed to the shared branch that already backs PR #6; this branch/PR coupling needs resolution before a clean task-specific PR can be presented.
+- A separate draft PR [#24](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/pull/24) was opened from `feature/account2-core-migration-pr` into the shared coordination branch `feature/chat-coordination-layer`. It contains only the three implementation/test source files; the report and claim remain on the coordination branch. Do not merge until fresh PR CI completes and the app-test scope gap is resolved.
 
 ## Remaining work
 
