@@ -1,8 +1,9 @@
 {
   "id": "gpt-6-research-audit",
   "title": "Account 1 — Research Engine specification audit",
-  "goal": "Audit Research Engine and API contracts, distinguish verified implementation from UNKNOWN, and publish an evidence-based report without changing production code.",
+  "goal": "Audit existing Research Engine-related data and API contracts, separate verified implementation from UNKNOWN, and publish an evidence-based report without changing production code.",
   "paths": [
+    "coordination/active/gpt-6-research-audit.json",
     "coordination/reports/test-account1-research-audit.md"
   ],
   "exclusive_actions": [],
