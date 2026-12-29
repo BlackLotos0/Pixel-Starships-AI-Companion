@@ -47,6 +47,8 @@ final class AiEditorController {
     private final List<Scenario> scenarios = new ArrayList<>();
     private String activeScenarioId = "default";
     private boolean refreshingScenarioSelector;
+    private Spinner templateSelector;
+    private final List<AiTemplate> templates = buildTemplates();
     private JSONArray currentScript = new JSONArray();
     private AiRuleCatalog catalog = new AiRuleCatalog(Collections.emptyList());
 
@@ -78,6 +80,18 @@ final class AiEditorController {
             @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
         });
         newScenario.setOnClickListener(view -> promptCreateScenario());
+        LinearLayout templateRow = new LinearLayout(activity);
+        templateRow.setOrientation(LinearLayout.HORIZONTAL);
+        page.addView(templateRow);
+        templateSelector = new Spinner(activity);
+        List<String> templateLabels = new ArrayList<>();
+        for (AiTemplate template : templates) templateLabels.add(template.name + " — " + template.room + " Lv" + template.level);
+        templateSelector.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, templateLabels));
+        templateRow.addView(templateSelector, new LinearLayout.LayoutParams(0, -2, 1f));
+        Button applyTemplate = new Button(activity);
+        applyTemplate.setText("Шаблон");
+        templateRow.addView(applyTemplate, new LinearLayout.LayoutParams(-2, -2));
+        applyTemplate.setOnClickListener(view -> applySelectedTemplate());
         conditionSelector = addAutocomplete(page, "Условие из каталога игры");
         actionSelector = addAutocomplete(page, "Действие из каталога игры");
         Button append = addButton(page, "Добавить выбранную команду");
@@ -154,6 +168,86 @@ final class AiEditorController {
         try { currentScript = new JSONArray(serialized); }
         catch (JSONException error) {
             currentScript = new JSONArray(); status.accept("Не удалось прочитать сценарий ИИ профиля «" + profile + "»: " + error.getMessage());
+        }
+    }
+
+    private List<AiTemplate> buildTemplates() {
+        List<AiTemplate> result = new ArrayList<>();
+        // Exact row order transcribed from user-provided in-game screenshots on 2026-12-22.
+        result.add(new AiTemplate("Тактическая ядерная установка", "Tactical Nuke Launcher", 1, new String[][]{
+                {"Current Room Has Friendly Crew", "Set Power To 1"},
+                {"None", "Set Zero Power"},
+                {"Friendly Room Has Enemy Crew", "Target Enemy Teleport Room"},
+                {"Target Room Has No Enemy Crew", "Target Another Room"},
+                {"Enemy Teleport Room HP > 0%", "Target Condition Room"},
+                {"Enemy Hangar HP > 0%", "Target Condition Room"}}));
+        result.add(new AiTemplate("Тактический ангар", "Tactical Hangar", 2, new String[][]{
+                {"None", "Set Maximum Power"},
+                {"None", "Set Cheapest Items"},
+                {"Target Room HP < 100%", "Continue Current Job"},
+                {"None", "Target Enemy Radar"},
+                {"None", "Target Enemy Engine"},
+                {"None", "Target Enemy Medical Room"}}));
+        result.add(new AiTemplate("Фотонный фазер — без отключённой строки", "Photon Phaser", 5, new String[][]{
+                {"None", "Set Maximum Power"},
+                {"Target Room HP < 100%", "Continue Current Job"},
+                {"None", "Target Enemy Radar"},
+                {"None", "Target Enemy Engine"},
+                {"None", "Target Enemy Medical Room"}},
+                "Строка 2 исключена: на исходном скриншоте она помечена INVALID / DISABLED / IGNORED."));
+        result.add(new AiTemplate("Фотонный фазер", "Photon Phaser", 8, new String[][]{
+                {"None", "Increase Power By 1"},
+                {"Enemy Ship no Active Shields", "Set No Target"},
+                {"None", "Target Enemy Cloaking Room"},
+                {"None", "Target Enemy Shield Room"},
+                {"None", "Target Enemy Reactor"}}));
+        return result;
+    }
+
+    private void applySelectedTemplate() {
+        int position = templateSelector == null ? -1 : templateSelector.getSelectedItemPosition();
+        if (position < 0 || position >= templates.size()) return;
+        AiTemplate template = templates.get(position);
+        new AlertDialog.Builder(activity).setTitle("Применить шаблон?")
+                .setMessage("Источник: пользовательская расшифровка игрового скриншота. Шаблон относится только к "
+                        + template.room + " Lv" + template.level + ". Совместимость на других отсеках и уровнях не подтверждена. "
+                        + (template.note.isEmpty() ? "" : template.note + " ")
+                        + "Строки будут добавлены в конец текущего сценария.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Добавить строки", (dialog, which) -> {
+                    JSONArray additions = new JSONArray();
+                    for (String[] row : template.rows) {
+                        JSONObject condition = findCatalogEntry(conditionEntries, row[0]);
+                        JSONObject action = findCatalogEntry(actionEntries, row[1]);
+                        if (condition == null || action == null) {
+                            status.accept("Шаблон не добавлен: команда не найдена в каталоге — "
+                                    + (condition == null ? row[0] : row[1]));
+                            return;
+                        }
+                        try { additions.put(createAiCommand(condition, action)); }
+                        catch (JSONException error) { status.accept("Ошибка шаблона: " + error.getMessage()); return; }
+                    }
+                    for (int i = 0; i < additions.length(); i++) currentScript.put(additions.optJSONObject(i));
+                    persistAiScript(); renderAiScript();
+                    status.accept("Добавлен шаблон «" + template.name + "» для " + template.room + " Lv" + template.level
+                            + ". Это транскрипция скриншота, а не универсальная рекомендация.");
+                }).show();
+    }
+
+    private JSONObject findCatalogEntry(Map<String, JSONObject> entries, String englishName) {
+        for (JSONObject entry : entries.values()) {
+            if (englishName.equals(entry.optString("name_en", "").trim())) return entry;
+        }
+        return null;
+    }
+
+    private static final class AiTemplate {
+        final String name; final String room; final int level; final String[][] rows; final String note;
+        AiTemplate(String name, String room, int level, String[][] rows) {
+            this(name, room, level, rows, "");
+        }
+        AiTemplate(String name, String room, int level, String[][] rows, String note) {
+            this.name = name; this.room = room; this.level = level; this.rows = rows; this.note = note;
         }
     }
 
