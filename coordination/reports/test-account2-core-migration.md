@@ -67,12 +67,11 @@ The task's allowed source/test paths were respected. No UI navigation, Research 
 
 - Source and coordination instructions were inspected through the GitHub repository API.
 - A local `git clone` was attempted but failed because this execution environment could not resolve `github.com` (DNS failure).
-- GitHub Actions Coordination Guard run [#52587631427](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52587631427) **passed** on commit `8d2da749f87e46cd3fdde50ede0b040b3b93707a`: Python compilation, schema JSON parsing, all 12 coordination unit tests, and active-claim validation succeeded.
-- Android CI run [#52587557577](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52587557577) completed the step `Test core and build debug APK` successfully. That step runs `./gradlew :core:selfTest :app:assembleDebug`; APK metadata/signature verification also completed successfully. Remaining workflow steps (artifact/release publication and emulator smoke test) were still in progress at the time of this update.
-- The preceding guard run [#52587557862](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52587557862) failed because the claim used the invalid path `app/src/test/` with a trailing slash. The claim was corrected to `app/src/test`, and the subsequent run passed.
-- Android CI run [#52587557577](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52587557577) was still in progress at the time of this report update. Its Core self-test and APK build result are not yet confirmed.
-- The app migration test suite is not configured as described in F-05. No claim is made that app migration tests were run.
-- A separate draft PR [#24](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/pull/24) was opened from `feature/account2-core-migration-pr` into the shared coordination branch `feature/chat-coordination-layer`. It contains only the three implementation/test source files; the report and claim remain on the coordination branch. Do not merge until fresh PR CI completes and the app-test scope gap is resolved.
+- GitHub Actions Coordination Guard run [#52587631427](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52587631427) **passed**: Python compilation, schema JSON parsing, all 12 coordination unit tests, and active-claim validation succeeded. The claim path was corrected after an earlier run failed on the trailing slash in `app/src/test/`.
+- Android CI run [#52587770173](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52587770173) on source commit `226201578c35aa839906d6f4f696334012fbd558` completed `./gradlew :core:selfTest :app:assembleDebug` successfully. APK metadata/signature verification and debug artifact/release publication also succeeded. Emulator smoke test was still in progress at the time of this report update.
+- A fresh Android CI run for the exact PR #24 head was queued. No result is claimed for that run yet.
+- The app migration test suite remains unconfigured as described in F-05. No app migration test success is claimed.
+- No merge has been performed. Draft PR #24 targets the shared coordination branch so the existing coordination PR #6 remains separate.
 
 ## Remaining work
 
