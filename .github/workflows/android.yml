@@ -30,6 +30,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Test core and build debug APK
         run: bash ./gradlew :core:selfTest :app:assembleDebug
+      - name: Publish debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pixel-starships-companion-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
       - name: Install and launch APK on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         timeout-minutes: 12
@@ -74,12 +80,6 @@ jobs:
               grep -A 30 "FATAL EXCEPTION" /tmp/pixel-starships-logcat.txt
               exit 1
             fi
-      - name: Publish debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: pixel-starships-companion-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
       - name: Decode release keystore
         if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_KEYSTORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != '' }}
         run: |
