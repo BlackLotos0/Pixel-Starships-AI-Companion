@@ -9,6 +9,7 @@ import java.io.OutputStream;
 import java.io.IOException;
 import org.json.JSONException;
 import android.graphics.Typeface;
+import android.text.InputType;
 import android.os.Bundle;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
@@ -33,6 +34,7 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private AppPreferencesStore preferences;
+    private GitHubTrainingSync githubTrainingSync;
 
     private AiEditorController aiEditor;
     private RoomCatalogController roomCatalogController;
@@ -110,6 +112,11 @@ public final class MainActivity extends Activity {
         catalogScroll.setVisibility(View.GONE);
 
         preferences = new AppPreferencesStore(this);
+        githubTrainingSync = new GitHubTrainingSync(this);
+        executor.execute(() -> {
+            try { if (githubTrainingSync.hasToken() && githubTrainingSync.pendingCount() > 0) githubTrainingSync.syncPending(); }
+            catch (Exception ignored) { /* Keep the durable outbox for the next retry. */ }
+        });
         backupManager = new PreferencesBackupManager(this);
         aiEditor = new AiEditorController(this, preferences, message -> {
             if (resultView != null) resultView.setText(message);
@@ -125,7 +132,7 @@ public final class MainActivity extends Activity {
                 () -> aiEditor.currentScriptKey(),
                 () -> simulatorController.getCandidates(), message -> {
                     if (resultView != null) resultView.setText(message);
-                });
+                }, this::onTrainingRecordSaved);
         simulatorController = new SimulatorController(this, preferences, historyController, message -> {
             if (resultView != null) resultView.setText(message);
         });
@@ -164,6 +171,30 @@ public final class MainActivity extends Activity {
             intent.setType("application/json");
             startActivityForResult(intent, REQUEST_IMPORT_BACKUP);
         });
+        addHeading(catalogPage, "GitHub — сбор обучающих примеров");
+        addText(catalogPage, "Показательные результаты боёв будут отправляться в публичный репозиторий BlackLotos0/Pixel-Starships-AI-Companion, в training-data/battles. Неожиданные результаты отбираются по расхождению прогноза и факта; также учитываются оценки 1 и 5. Заметки и название профиля не публикуются.");
+        EditText githubTokenInput = addField(catalogPage, "GitHub Personal Access Token (Contents: Read and write только для этого репозитория)", "", false);
+        githubTokenInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        addButton(catalogPage, "Защитить и сохранить токен на телефоне").setOnClickListener(view -> {
+            String token = githubTokenInput.getText().toString().trim();
+            executor.execute(() -> {
+                try {
+                    githubTrainingSync.saveToken(token);
+                    runOnUiThread(() -> { githubTokenInput.setText(""); if (resultView != null) resultView.setText("Токен зашифрован Android Keystore и сохранён только на этом устройстве."); });
+                } catch (Exception error) {
+                    runOnUiThread(() -> { if (resultView != null) resultView.setText("Не удалось сохранить токен: " + error.getMessage()); });
+                }
+            });
+        });
+        addButton(catalogPage, "Синхронизировать очередь с GitHub").setOnClickListener(view -> executor.execute(() -> {
+            try {
+                String message = githubTrainingSync.syncPending();
+                runOnUiThread(() -> { if (resultView != null) resultView.setText(message); });
+            } catch (Exception error) {
+                runOnUiThread(() -> { if (resultView != null) resultView.setText("Синхронизация не выполнена; записи останутся в очереди. " + error.getMessage()); });
+            }
+        }));
+        addText(catalogPage, "Токен не входит в резервную копию приложения и не записывается в репозиторий. Для публичного репозитория загруженные записи будут видны всем.");
 
         Button aiTab = addTabButton(tabBar, "ИИ");
         Button crewTab = addTabButton(tabBar, "Экипаж");
@@ -225,6 +256,22 @@ public final class MainActivity extends Activity {
                         }
                     }).show();
         }
+    }
+
+    private void onTrainingRecordSaved(JSONObject record) {
+        executor.execute(() -> {
+            try {
+                boolean queued = githubTrainingSync.enqueue(record);
+                if (queued && githubTrainingSync.hasToken()) {
+                    String message = githubTrainingSync.syncPending();
+                    runOnUiThread(() -> { if (resultView != null) resultView.setText("Показательный бой добавлен в очередь. " + message); });
+                } else if (queued) {
+                    runOnUiThread(() -> { if (resultView != null) resultView.setText("Показательный бой сохранён в локальную очередь. Добавьте GitHub-токен и запустите синхронизацию."); });
+                }
+            } catch (Exception error) {
+                runOnUiThread(() -> { if (resultView != null) resultView.setText("Не удалось подготовить синхронизацию; локальная история боя сохранена. " + error.getMessage()); });
+            }
+        });
     }
 
     private void diagnose() {

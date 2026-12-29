@@ -37,6 +37,7 @@ final class BattleHistoryController {
     private final Supplier<String> rulesKeySupplier;
     private final Supplier<List<CrewCandidate>> candidateSupplier;
     private final Consumer<String> resultSink;
+    private final Consumer<JSONObject> trainingRecordSink;
     private android.widget.EditText playedCrewInput;
     private android.widget.EditText ratingInput;
     private Spinner outcomeSpinner;
@@ -51,9 +52,9 @@ final class BattleHistoryController {
 
     BattleHistoryController(Activity activity, MainActivity host, AppPreferencesStore preferences,
                             Supplier<String> rulesKeySupplier, Supplier<List<CrewCandidate>> candidateSupplier,
-                            Consumer<String> resultSink) {
+                            Consumer<String> resultSink, Consumer<JSONObject> trainingRecordSink) {
         this.activity = activity; this.host = host; this.preferences = preferences; this.rulesKeySupplier = rulesKeySupplier;
-        this.candidateSupplier = candidateSupplier; this.resultSink = resultSink;
+        this.candidateSupplier = candidateSupplier; this.resultSink = resultSink; this.trainingRecordSink = trainingRecordSink;
     }
 
     void setLatestModelContexts(Map<String, BattleContext> contexts) {
@@ -132,6 +133,7 @@ private void saveBattle() {
             }
             history.put(entry);
             preferences.putString(PREFERENCES, "history", history.toString());
+            if (trainingRecordSink != null) trainingRecordSink.accept(new JSONObject(entry.toString()));
             refreshHistoryViews();
             refreshScenarioStats();
             resultSink.accept("Результат сохранён локально. Диагностика сможет учитывать историю для этих правил.");
