@@ -72,7 +72,9 @@ jobs:
 
       - name: Install and launch APK on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
-        timeout-minutes: 12
+        timeout-minutes: 15
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 28
           target: google_apis
@@ -80,10 +82,10 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -no-audio -no-boot-anim -camera-back none -no-snapshot -gpu swiftshader_indirect
           disable-animations: true
-          emulator-boot-timeout: 300
+          emulator-boot-timeout: 600
           script: |
             emulator_ready=false
-            for attempt in $(seq 1 120); do
+            for attempt in $(seq 1 300); do
               device_state="$(adb -s emulator-5554 get-state 2>/dev/null || true)"
               if [ "$device_state" = "device" ]; then
                 boot_state="$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
@@ -92,7 +94,7 @@ jobs:
               sleep 2
             done
             if [ "$emulator_ready" != "true" ]; then
-              echo "Android emulator did not become ready within 240 seconds."
+              echo "Android emulator did not become ready within 600 seconds."
               adb devices -l || true
               adb -s emulator-5554 logcat -d -t 300 || true
               exit 1
