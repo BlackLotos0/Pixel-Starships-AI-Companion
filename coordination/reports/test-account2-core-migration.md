@@ -83,6 +83,12 @@ The task's allowed source/test paths were respected, including the later maintai
 **Evidence:** The initial Android workflow update was committed only to the coordination/base branch. The PR head branch still contained the older command `:core:selfTest :app:assembleDebug`; inspection of the workflow on both branches confirmed that PR-triggered runs were therefore not executing `:app:testDebugUnitTest`.  
 **Impact:** The seven migration tests were not being run for PR #24 even though the base-branch workflow had been updated. A green run from the old PR-head workflow could not establish migration-test coverage.  
 **Action:** Addressed at configuration level after explicit maintainer approval. The allowed-path claim includes `.github/workflows/android.yml`; both `feature/chat-coordination-layer` and `feature/account2-core-migration-pr` now invoke `:core:selfTest :app:testDebugUnitTest :app:assembleDebug`. The PR-head workflow fix is commit `0f5363356e2839b3da9f310ebc39a93110c75317`. Execution remains pending a fresh run whose step name/logs confirm `:app:testDebugUnitTest` actually ran successfully.
+### F-10 — BattleContext schema contract checks were compiled but not invoked by the Core self-test task
+**Severity:** Medium (test execution gap)  
+**Evidence:** `core/build.gradle` defines `:core:selfTest` with `CoreSelfTest` as its sole `mainClass`. The newly added `BattleContextContractTest` has its own `main()` method, but `CoreSelfTest` does not call it. Therefore `:core:selfTest` alone compiles the contract class through `testClasses` but does not execute its assertions.  
+**Impact:** The explicit supported/migratable schema predicate checks could remain unexecuted while the Core self-test reports success.  
+**Action:** Addressed at workflow level without widening the source-file scope. Both Android workflow branches now run the compiled `BattleContextContractTest` directly after Gradle: `java -cp "core/build/classes/java/test:core/build/classes/java/main" com.blacklotos0.pixelstarships.core.BattleContextContractTest`. The PR-head workflow fix is commit `f0207731cbc204ef124215cefb289f300d49d122`; CI execution remains pending.
+
 ## Verification
 
 - Final scope review against Issue #15 found and corrected an initial test-path deviation: schema policy assertions now live in the explicitly allowed `BattleContextContractTest.java`; `CoreSelfTest.java` has no task diff.
@@ -104,9 +110,11 @@ The task's allowed source/test paths were respected, including the later maintai
 
 
 
+
+
 ### Latest CI status — 2026-12-29
 
-- PR #24 head is now `0f5363356e2839b3da9f310ebc39a93110c75317`; its Android workflow was fixed to execute `:app:testDebugUnitTest`.
-- Android CI [run #52590652613](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52590652613) started before the PR-head workflow fix. Its step list still showed `Test core and build debug APK`, so it does not verify the seven app migration tests.
-- The next fresh PR run must show the step `Test core and app JVM migration tests, then build debug APK` and complete successfully. The Core self-test, app JVM tests, APK verification/build, and remaining workflow checks must be inspected separately.
-- Coordination Guard runs are still pending confirmation. The migration claim remains `active`; PR #24 remains open and draft. No merge has been performed.
+- PR #24 head workflow now invokes `:core:selfTest`, `:app:testDebugUnitTest`, and `:app:assembleDebug`, then directly executes the compiled `BattleContextContractTest` main class. The corresponding PR-head workflow commit is `f0207731cbc204ef124215cefb289f300d49d122`.
+- The previous Android CI run [#52590652613](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52590652613) predates the PR-head workflow correction and still showed the old step name; it is not evidence for app tests or the explicit schema contract test.
+- A fresh run for the latest PR-head workflow commit is required. Verify its step and log output, and verify the seven JUnit tests and schema contract command both exit successfully.
+- Coordination Guard runs for the updated shared claim/report remain pending confirmation. The migration claim remains `active`; PR #24 remains open and draft. No merge has been performed.
