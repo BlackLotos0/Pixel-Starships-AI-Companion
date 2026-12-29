@@ -23,7 +23,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -49,6 +51,9 @@ final class AiEditorController {
     private boolean refreshingScenarioSelector;
     private Spinner templateSelector;
     private final List<AiTemplate> templates = buildTemplates();
+    private final Set<String> availableResearch = new HashSet<>();
+    private final Set<String> researchOptions = new java.util.TreeSet<>();
+    private boolean researchFilterActive;
     private JSONArray currentScript = new JSONArray();
     private AiRuleCatalog catalog = new AiRuleCatalog(Collections.emptyList());
 
@@ -92,6 +97,8 @@ final class AiEditorController {
         applyTemplate.setText("Шаблон");
         templateRow.addView(applyTemplate, new LinearLayout.LayoutParams(-2, -2));
         applyTemplate.setOnClickListener(view -> applySelectedTemplate());
+        Button researchFilterButton = addButton(page, "Фильтр команд по доступным исследованиям");
+        researchFilterButton.setOnClickListener(view -> openResearchFilterDialog());
         conditionSelector = addAutocomplete(page, "Условие из каталога игры");
         actionSelector = addAutocomplete(page, "Действие из каталога игры");
         Button append = addButton(page, "Добавить выбранную команду");
@@ -107,7 +114,7 @@ final class AiEditorController {
 
     AiRuleCatalog getCatalog() { return catalog; }
 
-    void onProfileChanged() { loadScenarioList(); loadAiScript(); renderAiScript(); }
+    void onProfileChanged() { loadScenarioList(); loadResearchFilter(); updateCommandSuggestions(); loadAiScript(); renderAiScript(); }
 
     List<StrategyAnalyzer.Rule> getRules() {
         List<StrategyAnalyzer.Rule> rules = new ArrayList<>();
@@ -139,7 +146,6 @@ final class AiEditorController {
             byte[] data = readBounded(input, 2 * 1024 * 1024);
             JSONObject root = new JSONObject(new String(data, StandardCharsets.UTF_8));
             JSONArray commands = root.getJSONArray("commands");
-            List<String> conditions = new ArrayList<>(), actions = new ArrayList<>();
             List<AiRuleCatalog.Entry> entries = new ArrayList<>();
             for (int i = 0; i < commands.length(); i++) {
                 JSONObject entry = commands.getJSONObject(i);
@@ -148,17 +154,85 @@ final class AiEditorController {
                 if ((!"condition".equals(kind) && !"action".equals(kind)) || code.isEmpty() || english.isEmpty()) continue;
                 entries.add(new AiRuleCatalog.Entry(code, kind, english, russian, entry.optString("required_research_ru", "-")));
                 String display = code + " | " + english + (russian.isEmpty() || russian.equals(english) ? "" : " — " + russian);
-                if ("condition".equals(kind)) { conditionEntries.put(display, entry); conditions.add(display); }
-                else { actionEntries.put(display, entry); actions.add(display); }
+                String requiredResearch = entry.optString("required_research_ru", "-").trim();
+                if (!requiredResearch.isEmpty() && !"-".equals(requiredResearch)) researchOptions.add(requiredResearch);
+                if ("condition".equals(kind)) conditionEntries.put(display, entry);
+                else actionEntries.put(display, entry);
             }
             catalog = new AiRuleCatalog(entries);
-            conditionSelector.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_dropdown_item_1line, conditions));
-            actionSelector.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_dropdown_item_1line, actions));
+            loadResearchFilter();
+            updateCommandSuggestions();
         } catch (Exception error) {
             catalog = new AiRuleCatalog(Collections.emptyList());
             conditionSelector.setEnabled(false); actionSelector.setEnabled(false);
             rulesSummary.setText("Не удалось загрузить встроенный каталог ИИ: " + error.getMessage());
         }
+    }
+
+    private void loadResearchFilter() {
+        availableResearch.clear();
+        researchFilterActive = "true".equals(preferences.getString(PROFILE_PREFERENCES,
+                preferences.profileKey(activeProfile(), "research_filter_active"), "false"));
+        String raw = preferences.getString(PROFILE_PREFERENCES,
+                preferences.profileKey(activeProfile(), "available_research"), "[]");
+        try {
+            JSONArray array = new JSONArray(raw);
+            for (int i = 0; i < array.length(); i++) availableResearch.add(array.getString(i));
+        } catch (JSONException error) {
+            status.accept("Не удалось прочитать список исследований: " + error.getMessage());
+        }
+    }
+
+    private void updateCommandSuggestions() {
+        List<String> conditions = new ArrayList<>();
+        List<String> actions = new ArrayList<>();
+        for (Map.Entry<String, JSONObject> entry : conditionEntries.entrySet()) {
+            if (isResearchAvailable(entry.getValue())) conditions.add(entry.getKey());
+        }
+        for (Map.Entry<String, JSONObject> entry : actionEntries.entrySet()) {
+            if (isResearchAvailable(entry.getValue())) actions.add(entry.getKey());
+        }
+        if (conditionSelector != null) conditionSelector.setAdapter(new ArrayAdapter<>(activity,
+                android.R.layout.simple_dropdown_item_1line, conditions));
+        if (actionSelector != null) actionSelector.setAdapter(new ArrayAdapter<>(activity,
+                android.R.layout.simple_dropdown_item_1line, actions));
+    }
+
+    private boolean isResearchAvailable(JSONObject entry) {
+        if (!researchFilterActive) return true;
+        String required = entry.optString("required_research_ru", "-").trim();
+        return required.isEmpty() || "-".equals(required) || availableResearch.contains(required);
+    }
+
+    private void openResearchFilterDialog() {
+        if (researchOptions.isEmpty()) { status.accept("В каталоге нет данных о требованиях к исследованиям."); return; }
+        String[] options = researchOptions.toArray(new String[0]);
+        boolean[] checked = new boolean[options.length];
+        for (int i = 0; i < options.length; i++) checked[i] = availableResearch.contains(options[i]);
+        new AlertDialog.Builder(activity).setTitle("Завершённые исследования")
+                .setMultiChoiceItems(options, checked, (dialog, which, isChecked) -> checked[which] = isChecked)
+                .setNegativeButton("Отмена", null)
+                .setNeutralButton("Показывать все", (dialog, which) -> {
+                    researchFilterActive = false;
+                    preferences.putString(PROFILE_PREFERENCES,
+                            preferences.profileKey(activeProfile(), "research_filter_active"), "false");
+                    updateCommandSuggestions();
+                    status.accept("Фильтр исследований отключён.");
+                })
+                .setPositiveButton("Сохранить фильтр", (dialog, which) -> {
+                    availableResearch.clear();
+                    JSONArray saved = new JSONArray();
+                    for (int i = 0; i < options.length; i++) if (checked[i]) {
+                        availableResearch.add(options[i]); saved.put(options[i]);
+                    }
+                    researchFilterActive = true;
+                    preferences.putString(PROFILE_PREFERENCES,
+                            preferences.profileKey(activeProfile(), "available_research"), saved.toString());
+                    preferences.putString(PROFILE_PREFERENCES,
+                            preferences.profileKey(activeProfile(), "research_filter_active"), "true");
+                    updateCommandSuggestions();
+                    status.accept("Фильтр применён: выбрано исследований — " + availableResearch.size() + ".");
+                }).show();
     }
 
     private void loadAiScript() {
