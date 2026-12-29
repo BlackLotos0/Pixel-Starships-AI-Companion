@@ -91,9 +91,9 @@ The task's allowed source/test paths were respected. An initial out-of-scope add
 - Source and coordination instructions were inspected through the GitHub repository API; all live claims on the shared board were reviewed before the scope extension.
 - Maintainer explicitly approved adding the app test dependency on 2026-12-29. The shared claim was refreshed to include `app/build.gradle` and returned to `active`.
 - A local `git clone` was attempted earlier but failed because this execution environment could not resolve `github.com`; source and test execution therefore rely on GitHub Actions.
-- GitHub Actions Coordination Guard run [#52587631427](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52587631427) **passed** before the scope extension. A new run for the refreshed claim is pending/needs confirmation.
+- GitHub Actions Coordination Guard run [#52587631427](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52587631427) **passed** before the scope extension. The refreshed Coordination Guard run is pending/needs confirmation.
 - Android CI on earlier source commit `226201578c35aa839906d6f4f696334012fbd558` passed `:core:selfTest :app:assembleDebug`, APK metadata/signature verification, and debug artifact publication. That earlier run did not include the newly added app migration tests.
-- Fresh Android CI run [#52588586339](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52588586339) for PR #24 head `77f20a0062a4ff28c277204abb5cf0d5ca37ba5d` is queued. **The seven new JVM migration tests have not yet been confirmed as passing; no app-test success is claimed.**
+- Fresh Android CI run [#52589652544](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52589652544) for PR #24 head `172e8ba538d8159a4018ef4e8e8732657448e6e6` is queued. **The seven new JVM migration tests have not yet been confirmed as passing; no app-test success is claimed.**
 - No merge has been performed. PR #24 remains a draft targeting `feature/chat-coordination-layer`.
 
 ## Remaining work
