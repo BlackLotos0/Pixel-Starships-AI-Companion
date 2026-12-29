@@ -1,0 +1,73 @@
+package com.blacklotos0.pixelstarships.data.ai;
+
+import com.blacklotos0.pixelstarships.core.AiRuleCatalog;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+
+import java.util.Arrays;
+import java.util.Collections;
+
+import static org.junit.Assert.*;
+
+public class AiScriptAnalysisServiceTest {
+    private static AiRuleCatalog catalog() {
+        return new AiRuleCatalog(
+                Collections.singletonList(new AiRuleCatalog.Entry(
+                        "C001", "None", "Нет", "-", "", true, "test", "test", "")),
+                Collections.singletonList(new AiRuleCatalog.Entry(
+                        "A001", "Set No Target", "Не выбирать цель", "-", "", true, "test", "test", ""))
+        );
+    }
+
+    @Test public void scopesHistoryByProfileScriptAndSelectedCrewPair() throws Exception {
+        JSONArray script = new JSONArray().put(new JSONObject()
+                .put("condition_code", " C001 ")
+                .put("action_code", " A001 ")
+                .put("condition_name", "None")
+                .put("action_name", "Set No Target"));
+        JSONArray history = new JSONArray()
+                .put(new JSONObject().put("profile", "Main ship").put("rules", "C001->A001\n")
+                        .put("crewIds", new JSONArray().put("2").put("1")).put("won", true))
+                .put(new JSONObject().put("profile", "Alt ship").put("rules", "C001->A001\n")
+                        .put("crewIds", new JSONArray().put("1").put("2")).put("won", false))
+                .put(new JSONObject().put("profile", "Main ship").put("rules", "C001->A001\n")
+                        .put("crewIds", new JSONArray().put("3").put("4")).put("won", false));
+        AiScriptAnalysisService.AnalysisReport report = new AiScriptAnalysisService().analyze(
+                catalog(), script, history, "Main ship", Arrays.asList("1", "2"));
+        assertEquals(1, report.getHistoryStats().getWins());
+        assertEquals(0, report.getHistoryStats().getLosses());
+        assertTrue(report.getHistoryStats().isFilteredByCrewPair());
+    }
+
+    @Test public void malformedOutcomeIsNotCountedAsLoss() throws Exception {
+        JSONArray script = new JSONArray().put(new JSONObject()
+                .put("condition_code", "C001").put("action_code", "A001"));
+        JSONArray history = new JSONArray().put(new JSONObject()
+                .put("profile", "Main ship").put("rules", "C001->A001\n")
+                .put("crewIds", new JSONArray().put("1").put("2")));
+        AiScriptAnalysisService.AnalysisReport report = new AiScriptAnalysisService().analyze(
+                catalog(), script, history, "Main ship", Arrays.asList("1", "2"));
+        assertEquals(0, report.getHistoryStats().getWins());
+        assertEquals(0, report.getHistoryStats().getLosses());
+        assertEquals(1, report.getHistoryStats().getInvalidOutcomeRecords());
+    }
+
+    @Test public void rejectsMissingCatalogAndEmptyScript() throws Exception {
+        try {
+            new AiScriptAnalysisService().analyze(null, new JSONArray().put(new JSONObject()),
+                    new JSONArray(), "Main ship", Collections.emptyList());
+            fail("missing catalogue must be rejected");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("catalogue"));
+        }
+        try {
+            new AiScriptAnalysisService().analyze(catalog(), new JSONArray(),
+                    new JSONArray(), "Main ship", Collections.emptyList());
+            fail("empty script must be rejected");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("empty"));
+        }
+    }
+}

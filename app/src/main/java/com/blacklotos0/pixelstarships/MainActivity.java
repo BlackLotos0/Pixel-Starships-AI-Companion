@@ -3,6 +3,7 @@ package com.blacklotos0.pixelstarships;
 import com.blacklotos0.pixelstarships.core.CrewCatalog;
 import com.blacklotos0.pixelstarships.core.CrewDesign;
 import com.blacklotos0.pixelstarships.data.ai.AiCatalogRepository;
+import com.blacklotos0.pixelstarships.data.ai.AiScriptAnalysisService;
 import com.blacklotos0.pixelstarships.data.crew.CrewCatalogRepository;
 import com.blacklotos0.pixelstarships.ui.crew.CrewCatalogController;
 import com.blacklotos0.pixelstarships.ocr.LocalOcrService;
@@ -32,7 +33,6 @@ import android.widget.Spinner;
 import android.widget.TextView;
 
 import com.blacklotos0.pixelstarships.core.AiRuleCatalog;
-import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
 import com.blacklotos0.pixelstarships.core.BattleHistoryStats;
 
 import org.json.JSONArray;
@@ -323,9 +323,9 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < currentScript.length(); i++) {
             JSONObject command = currentScript.optJSONObject(i);
             if (command != null) {
-                key.append(command.optString("condition_code"))
+                key.append(command.optString("condition_code").trim())
                         .append("->")
-                        .append(command.optString("action_code"))
+                        .append(command.optString("action_code").trim())
                         .append('\n');
             }
         }
@@ -1520,32 +1520,9 @@ public final class MainActivity extends Activity {
         }
 
     private void finishDiagnose(JSONArray history) {
-        String currentRules = currentScriptKey();
         if (currentScript.length() == 0) {
             resultView.setText("Добавьте команды из встроенного каталога условий и действий.");
             return;
-        }
-
-        List<BattleHistoryStats.Record> records = new ArrayList<>();
-        for (int i = 0; i < history.length(); i++) {
-            JSONObject item = history.optJSONObject(i);
-            if (item == null) continue;
-            List<String> crewIds = new ArrayList<>();
-            JSONArray savedCrewIds = item.optJSONArray("crewIds");
-            if (savedCrewIds != null) {
-                for (int crewIndex = 0; crewIndex < savedCrewIds.length(); crewIndex++) {
-                    String crewId = savedCrewIds.optString(crewIndex, "").trim();
-                    if (!crewId.isEmpty()) crewIds.add(crewId);
-                }
-            }
-            Object rawOutcome = item.opt("won");
-            Boolean won = rawOutcome instanceof Boolean ? (Boolean) rawOutcome : null;
-            records.add(new BattleHistoryStats.Record(
-                    item.optString("profile", ""),
-                    item.optString("rules", ""),
-                    crewIds,
-                    won
-            ));
         }
         List<String> selectedCrewIds = new ArrayList<>();
         if (crewCatalogController != null) {
@@ -1553,47 +1530,27 @@ public final class MainActivity extends Activity {
                 selectedCrewIds.add(design.getId());
             }
         }
-        BattleHistoryStats.Summary historyStats = new BattleHistoryStats().summarize(
-                records, activeProfile(), currentRules, selectedCrewIds);
-        int wins = historyStats.getWins();
-        int losses = historyStats.getLosses();
-
         try {
-            if (aiRuleCatalog == null) {
-                throw new IllegalArgumentException("Каталог ИИ не прошёл проверку при загрузке.");
-            }
-            AiRuleCatalog catalog = aiRuleCatalog;
-            List<StrategyAnalyzer.Rule> rules = new ArrayList<>();
-            for (int i = 0; i < currentScript.length(); i++) {
-                JSONObject command = currentScript.optJSONObject(i);
-                if (command == null) {
-                    rules.add(null);
-                    continue;
-                }
-                rules.add(new StrategyAnalyzer.Rule(
-                        command.optString("condition_code", ""),
-                        command.optString("action_code", ""),
-                        command.optString("condition_name", ""),
-                        command.optString("action_name", "")
-                ));
-            }
-
-            List<String> findings = new StrategyAnalyzer().diagnose(catalog, rules, wins, losses);
+            AiScriptAnalysisService.AnalysisReport report = new AiScriptAnalysisService().analyze(
+                    aiRuleCatalog, currentScript, history, activeProfile(), selectedCrewIds);
+            BattleHistoryStats.Summary historyStats = report.getHistoryStats();
             StringBuilder text = new StringBuilder("Проверка профиля «")
                     .append(activeProfile()).append("»:\n")
-                    .append("Каталог загружен: ").append(catalog.conditionCount()).append(" условий, ")
-                    .append(catalog.actionCount()).append(" действий.\n")
+                    .append("Каталог загружен: ").append(report.getConditionCount()).append(" условий, ")
+                    .append(report.getActionCount()).append(" действий.\n")
                     .append("Коды C/A — внутренние индексы справочника, не игровые ID.\n");
-            for (String finding : findings) {
+            for (String finding : report.getFindings()) {
                 text.append("• ").append(finding).append('\n');
             }
             text.append("\nДля этого профиля и этих же правил в истории: ")
-                    .append(wins).append(" побед, ").append(losses).append(" поражений.");
+                    .append(historyStats.getWins()).append(" побед, ")
+                    .append(historyStats.getLosses()).append(" поражений.");
             if (historyStats.isFilteredByCrewPair()) {
                 text.append("\nСтатистика отфильтрована по выбранной паре экипажа.");
-            } else if (historyStats.getDistinctCrewPairCount() > 1) {
-                text.append("\nВ статистике объединены ").append(historyStats.getDistinctCrewPairCount())
-                        .append(" пары экипажа. Выберите двух персонажей для отдельной оценки пары.");
+            } else if (historyStats.getDistinctCrewPairCount() > 0) {
+                text.append("\nСтатистика собрана без фильтра по выбранной паре экипажа; в истории найдено ")
+                        .append(historyStats.getDistinctCrewPairCount())
+                        .append(" разных пар. Выберите двух персонажей для отдельной оценки пары.");
             }
             if (historyStats.getUnscopedLegacyRecords() > 0) {
                 text.append("\nСтарых записей без сохранённого профиля: ")
@@ -1615,6 +1572,7 @@ public final class MainActivity extends Activity {
             resultView.setText("Не удалось проверить каталог или сценарий ИИ: " + error.getMessage());
         }
     }
+
 
 
 
