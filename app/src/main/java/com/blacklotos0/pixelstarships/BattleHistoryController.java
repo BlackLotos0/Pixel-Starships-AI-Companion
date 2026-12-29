@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.widget.ArrayAdapter;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
+import android.widget.TextView;
 
 import com.blacklotos0.pixelstarships.core.BattleSimulator;
 import com.blacklotos0.pixelstarships.core.CrewCandidate;
@@ -42,6 +43,8 @@ final class BattleHistoryController {
     private Spinner historyProfileSpinner;
     private Spinner historyRecordSpinner;
     private final List<Integer> visibleHistoryIndices = new ArrayList<>();
+    private TextView scenarioStatsView;
+    private Supplier<Map<String, String>> scenarioDescriptorSupplier;
 
     BattleHistoryController(Activity activity, MainActivity host, AppPreferencesStore preferences,
                             Supplier<String> rulesKeySupplier, Supplier<List<CrewCandidate>> candidateSupplier,
@@ -107,11 +110,50 @@ private void saveBattle() {
             history.put(entry);
             preferences.putString(PREFERENCES, "history", history.toString());
             refreshHistoryViews();
+            refreshScenarioStats();
             resultSink.accept("Результат сохранён локально. Диагностика сможет учитывать историю для этих правил.");
         } catch (org.json.JSONException error) {
             resultSink.accept("Не удалось сохранить результат: " + error.getMessage());
         } catch (IllegalArgumentException error) {
             resultSink.accept(error.getMessage());
+        }
+    }
+
+void addScenarioComparison(LinearLayout page, Supplier<Map<String, String>> descriptorSupplier) {
+        scenarioDescriptorSupplier = descriptorSupplier;
+        host.addHeading(page, "Сравнение сценариев по победам");
+        scenarioStatsView = new TextView(activity);
+        page.addView(scenarioStatsView);
+        host.addButton(page, "Обновить статистику сценариев").setOnClickListener(view -> refreshScenarioStats());
+        refreshScenarioStats();
+    }
+
+    private void refreshScenarioStats() {
+        if (scenarioStatsView == null || scenarioDescriptorSupplier == null) return;
+        Map<String, String> descriptors = scenarioDescriptorSupplier.get();
+        Map<String, int[]> totals = new HashMap<>();
+        for (String key : descriptors.keySet()) totals.put(key, new int[2]);
+        try {
+            String profile = preferences.getString("user_ship_profiles", "active_profile", "Мой профиль");
+            JSONArray history = getHistory();
+            for (int i = 0; i < history.length(); i++) {
+                JSONObject item = history.optJSONObject(i);
+                if (item == null || !profile.equals(item.optString("profile", ""))) continue;
+                int[] stats = totals.get(item.optString("rules", ""));
+                if (stats == null) continue;
+                stats[1]++;
+                if (item.optBoolean("won")) stats[0]++;
+            }
+            StringBuilder text = new StringBuilder();
+            for (Map.Entry<String, String> scenario : descriptors.entrySet()) {
+                int[] stats = totals.get(scenario.getKey());
+                if (text.length() > 0) text.append('\n');
+                text.append(scenario.getValue()).append(" — ").append(stats[0])
+                        .append(" побед из ").append(stats[1]).append(" боёв");
+            }
+            scenarioStatsView.setText(text.toString());
+        } catch (JSONException error) {
+            scenarioStatsView.setText("Не удалось прочитать статистику: " + error.getMessage());
         }
     }
 

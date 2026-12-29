@@ -131,6 +131,7 @@ public final class MainActivity extends Activity {
         });
 
         aiPage.addView(aiEditor.createView());
+        historyController.addScenarioComparison(aiPage, aiEditor::scenarioDescriptors);
         Button diagnoseButton = addButton(aiPage, "Проверить сценарий ИИ");
         diagnoseButton.setOnClickListener(view -> diagnose());
 

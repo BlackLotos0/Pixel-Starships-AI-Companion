@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -241,6 +242,36 @@ final class AiEditorController {
     private void persistAiScript() {
         preferences.putString(PROFILE_PREFERENCES,
                 preferences.profileKey(activeProfile(), activeScriptStorageKey()), currentScript.toString());
+    }
+
+    Map<String, String> scenarioDescriptors() {
+        Map<String, String> result = new LinkedHashMap<>();
+        String profile = activeProfile();
+        for (Scenario scenario : scenarios) {
+            String key;
+            if ("default".equals(scenario.id)) {
+                String raw = preferences.getString(PROFILE_PREFERENCES,
+                        preferences.profileKey(profile, "ai_script"), "[]");
+                JSONArray script;
+                try { script = new JSONArray(raw); } catch (JSONException error) { script = new JSONArray(); }
+                key = StrategyAnalyzer.scenarioKey(rulesFromScript(script));
+            } else {
+                key = "profile:" + profile + ":scenario:" + scenario.id;
+            }
+            result.put(key, scenario.name);
+        }
+        return result;
+    }
+
+    private List<StrategyAnalyzer.Rule> rulesFromScript(JSONArray script) {
+        List<StrategyAnalyzer.Rule> rules = new ArrayList<>();
+        for (int i = 0; i < script.length(); i++) {
+            JSONObject command = script.optJSONObject(i);
+            if (command != null) rules.add(new StrategyAnalyzer.Rule(
+                    command.optString("condition_code"), command.optString("condition_name_ru", command.optString("condition_name")),
+                    command.optString("action_code"), command.optString("action_name_ru", command.optString("action_name"))));
+        }
+        return rules;
     }
 
     private String activeScriptStorageKey() {
