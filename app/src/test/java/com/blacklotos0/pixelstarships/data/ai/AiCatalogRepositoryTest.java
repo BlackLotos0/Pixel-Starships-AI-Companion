@@ -59,8 +59,7 @@ public class AiCatalogRepositoryTest {
         assertEquals("C002", AiCatalogRepository.findUniqueByCode(
                 snapshot.getConditions(), "c002").getString("id"));
         assertNull(AiCatalogRepository.resolveEntry(snapshot.getConditions(), "C999", "None"));
-        assertEquals("C001", AiCatalogRepository.resolveEntry(
-                snapshot.getConditions(), "", "None").getString("id"));
+        assertNull(AiCatalogRepository.resolveEntry(snapshot.getConditions(), "", "None"));
     }
 
     @Test public void normalizesCaseWhitespaceAndRussianYoWithoutFuzzyMatching() throws Exception {
