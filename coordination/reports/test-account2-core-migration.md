@@ -4,13 +4,14 @@
 **Implementation branch:** `feature/account2-core-migration-pr`  
 **Coordination branch:** `feature/chat-coordination-layer`  
 **Claim:** `coordination/active/openai-gpt6-core-migration.json`  
-**Implementation status:** Partially implemented; blocked pending maintainer approval for the app migration test dependency and fresh PR CI.
+**Implementation status:** Implementation and focused JVM tests added; CI verification pending.
 
 ## Scope reviewed
 
 - `core/src/main/java/com/blacklotos0/pixelstarships/core/BattleContext.java`
 - `app/src/main/java/com/blacklotos0/pixelstarships/BattleHistoryController.java`
 - `core/src/test/java/com/blacklotos0/pixelstarships/core/CoreSelfTest.java`
+- `app/src/test/java/com/blacklotos0/pixelstarships/BattleHistoryMigrationTest.java`
 - `app/build.gradle`
 
 The task's allowed source/test paths were respected. No UI navigation, Research Engine, network synchronization, or catalog files were changed.
@@ -24,6 +25,8 @@ The task's allowed source/test paths were respected. No UI navigation, Research 
 5. Records containing both `ctx` and `model_context` are preserved unchanged for explicit conflict resolution instead of silently preferring one.
 6. Unsupported or malformed records are shown with a diagnostic label in the history list and are excluded from crew feedback, learning, and scenario statistics.
 7. `CoreSelfTest` includes checks for current, legacy, future, and invalid `BattleContext` schema classifications.
+8. Extracted `BattleHistoryController.HistoryMigration` as a pure JSON component; `getHistory()` delegates persistence to it, preserving the existing SharedPreferences file/key.
+9. Added JUnit 4.13.2 and `org.json:json:20240303` test dependencies and seven JVM tests covering v1 context conversion, legacy `model_context` conversion, idempotency, partial/corrupt input, future outer/nested versions, conflicting fields, invalid version types, and non-object rows.
 
 ## Findings and severity
 
@@ -51,11 +54,11 @@ The task's allowed source/test paths were respected. No UI navigation, Research 
 **Impact:** Missing or wrongly typed fields could become plausible-looking zero ratings or a neutral probability, silently changing the meaning of saved user data.  
 **Action:** Addressed: migration requires valid numeric values and preserves incomplete records unchanged.
 
-### F-05 — App migration tests currently lack a configured unit-test dependency
+### F-05 — App migration tests initially lacked a configured unit-test dependency
 **Severity:** Medium  
-**Evidence:** The inspected `app/build.gradle` contains Android application configuration and runtime dependencies, but no `testImplementation` dependency. The `app/src/test/` directory was not present on the inspected branch.  
-**Impact:** A conventional JUnit migration test cannot be compiled/run without changing the Gradle dependency configuration, which is outside Issue #15's listed allowed paths.  
-**Action:** The Core schema policy has coverage in `CoreSelfTest`. Full app migration test coverage remains open; request an explicit scope extension for the app test dependency or an approved existing test harness before adding JUnit-based tests.
+**Evidence:** At initial inspection, `app/build.gradle` had no `testImplementation` dependency and `app/src/test/` was absent.
+**Impact:** The migration contract could not be verified through focused Android-module JVM tests.
+**Action:** Addressed after explicit maintainer approval on 2026-12-29: added JUnit 4.13.2 and `org.json:json:20240303` test dependencies, plus `BattleHistoryMigrationTest`. CI results are recorded below once available.
 
 ### F-06 — Missing per-record prediction could fall back to a false neutral value
 **Severity:** Medium  
@@ -63,18 +66,24 @@ The task's allowed source/test paths were respected. No UI navigation, Research 
 **Impact:** A partial v2 record could be treated as a 0.5 prediction even when a valid base probability was stored, distorting learning inputs.  
 **Action:** Addressed: learning now falls back to `ctx.base_probability` first, and a present but malformed outer `predicted` value produces a diagnostic and is excluded from learning.
 
+### F-07 — Successful legacy conversion initially retained the legacy field and was then diagnosed as a conflict
+**Severity:** Medium  
+**Evidence:** The first extracted migration implementation added the normalized `ctx` field but left `model_context` on the same record, while the status classifier correctly treats simultaneous fields as unresolved conflict.
+**Impact:** A successfully converted legacy record would have remained excluded from learning and displayed as conflicted.
+**Action:** Addressed: successful conversion now removes `model_context` from the copied record only after all required legacy values validate. A dedicated regression assertion verifies the legacy field is removed; failed/partial conversions remain byte-for-byte represented in the stored JSON.
+
 ## Verification
 
-- Source and coordination instructions were inspected through the GitHub repository API.
-- A local `git clone` was attempted but failed because this execution environment could not resolve `github.com` (DNS failure).
-- GitHub Actions Coordination Guard run [#52587631427](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52587631427) **passed**: Python compilation, schema JSON parsing, all 12 coordination unit tests, and active-claim validation succeeded. The claim path was corrected after an earlier run failed on the trailing slash in `app/src/test/`.
-- Android CI run [#52587770173](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52587770173) on source commit `226201578c35aa839906d6f4f696334012fbd558` completed `./gradlew :core:selfTest :app:assembleDebug` successfully. APK metadata/signature verification and debug artifact/release publication also succeeded. Emulator smoke test was still in progress at the time of this report update.
-- A fresh Android CI run for the exact PR #24 head was queued. No result is claimed for that run yet.
-- The app migration test suite remains unconfigured as described in F-05. No app migration test success is claimed.
-- No merge has been performed. Draft PR #24 targets the shared coordination branch so the existing coordination PR #6 remains separate.
+- Source and coordination instructions were inspected through the GitHub repository API; all live claims on the shared board were reviewed before the scope extension.
+- Maintainer explicitly approved adding the app test dependency on 2026-12-29. The shared claim was refreshed to include `app/build.gradle` and returned to `active`.
+- A local `git clone` was attempted earlier but failed because this execution environment could not resolve `github.com`; source and test execution therefore rely on GitHub Actions.
+- GitHub Actions Coordination Guard run [#52587631427](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52587631427) **passed** before the scope extension. A new run for the refreshed claim is pending/needs confirmation.
+- Android CI on earlier source commit `226201578c35aa839906d6f4f696334012fbd558` passed `:core:selfTest :app:assembleDebug`, APK metadata/signature verification, and debug artifact publication. That earlier run did not include the newly added app migration tests.
+- Fresh Android CI for the updated PR #24 head is queued. **The seven new JVM migration tests have not yet been confirmed as passing; no app-test success is claimed.**
+- No merge has been performed. PR #24 remains a draft targeting `feature/chat-coordination-layer`.
 
 ## Remaining work
 
-1. Obtain a working checkout or CI execution path and run the coordination guard and focused Core tests.
-2. Resolve the app test-harness scope gap and add migration tests for v1→v2, malformed/partial records, idempotency, future schemas, and `ctx`/legacy conflicts.
+1. Confirm the latest Android CI runs the seven app JVM migration tests and the Core self-test; fix any failures and rerun.
+2. Confirm the coordination guard on the refreshed shared-board claim.
 3. Review the final diff and fresh PR CI on [PR #24](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/pull/24). Do not merge.
