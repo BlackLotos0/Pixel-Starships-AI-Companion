@@ -10,6 +10,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -100,20 +101,39 @@ public final class ScreenshotTextParser {
 
     private static JSONArray findCrewCandidates(String text, CrewCatalog catalog,
                                                 List<String> warnings) throws JSONException {
+        if (catalog == null) return new JSONArray();
+        return findCrewCandidates(text, catalog.getCharacters(), warnings);
+    }
+
+    static JSONArray findCrewCandidates(String text, List<CrewDesign> characters,
+                                        List<String> warnings) throws JSONException {
         JSONArray result = new JSONArray();
-        if (catalog == null) return result;
-        Map<String, CrewDesign> found = new LinkedHashMap<>();
-        String normalized = " " + normalize(text) + " ";
-        for (CrewDesign crew : catalog.getCharacters()) {
-            String en = normalize(crew.getNameEn());
-            String ru = normalize(crew.getNameRu());
-            if ((en.length() >= 3 && normalized.contains(" " + en + " "))
-                    || (ru.length() >= 3 && normalized.contains(" " + ru + " "))) {
-                found.put(crew.getId(), crew);
-            }
+        if (characters == null || characters.isEmpty()) return result;
+        Map<String, Set<String>> idsByName = new LinkedHashMap<>();
+        Map<String, CrewDesign> designsById = new LinkedHashMap<>();
+        for (CrewDesign crew : characters) {
+            if (crew == null) continue;
+            designsById.put(crew.getId(), crew);
+            addCrewName(idsByName, crew.getNameEn(), crew.getId());
+            addCrewName(idsByName, crew.getNameRu(), crew.getId());
         }
+
+        Map<String, CrewDesign> found = new LinkedHashMap<>();
+        String normalizedText = " " + normalize(text) + " ";
+        for (Map.Entry<String, Set<String>> entry : idsByName.entrySet()) {
+            String normalizedName = entry.getKey();
+            if (!normalizedText.contains(" " + normalizedName + " ")) continue;
+            if (entry.getValue().size() != 1) {
+                warnings.add("Имя «" + normalizedName + "» совпадает с несколькими персонажами; оно не добавлено автоматически.");
+                continue;
+            }
+            String id = entry.getValue().iterator().next();
+            CrewDesign design = designsById.get(id);
+            if (design != null) found.put(id, design);
+        }
+
         if (found.size() > 2) {
-            warnings.add("Найдено более двух имён персонажей; автоматический список экипажа не сформирован.");
+            warnings.add("Найдено более двух однозначных имён персонажей; автоматический список экипажа не сформирован.");
             return result;
         }
         for (CrewDesign crew : found.values()) {
@@ -123,6 +143,12 @@ public final class ScreenshotTextParser {
             result.put(item);
         }
         return result;
+    }
+
+    private static void addCrewName(Map<String, Set<String>> idsByName, String rawName, String id) {
+        String normalized = normalize(rawName);
+        if (normalized.length() < 3) return;
+        idsByName.computeIfAbsent(normalized, ignored -> new LinkedHashSet<>()).add(id);
     }
 
     private static String battleResult(String text, List<String> warnings) {

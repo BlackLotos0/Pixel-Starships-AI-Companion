@@ -1,9 +1,14 @@
 package com.blacklotos0.pixelstarships.ocr;
 
+import com.blacklotos0.pixelstarships.core.CrewDesign;
+
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -88,6 +93,24 @@ public class ScreenshotTextParserTest {
         ScreenshotTextParser.ParseResult result = parser.parse(
                 "None | Increase Power By 1\nNone | Increase Power By 1", conditions, actions, null);
         assertEquals(2, result.getCommandCount());
+    }
+
+    @Test public void doesNotTurnOneAmbiguousCrewNameIntoTwoCrewCandidates() throws Exception {
+        CrewDesign first = crew("1", "Alex", "Алекс");
+        CrewDesign second = crew("2", "Alex", "Алекс");
+        CrewDesign unique = crew("3", "Morgan", "Морган");
+        java.util.List<String> warnings = new java.util.ArrayList<>();
+        JSONArray candidates = ScreenshotTextParser.findCrewCandidates(
+                "Alex and Morgan", Arrays.asList(first, second, unique), warnings);
+        assertEquals(1, candidates.length());
+        assertEquals("3", candidates.getJSONObject(0).getString("id"));
+        assertFalse(warnings.isEmpty());
+    }
+
+    private static CrewDesign crew(String id, String nameEn, String nameRu) {
+        return new CrewDesign(id, nameEn, nameRu, "", "", "", "", "", "0", "",
+                "", "", "0", 0, 1, Collections.emptyMap(), Collections.emptyMap(),
+                Collections.emptyList());
     }
 
     @Test public void detectsOnlyExplicitBattleResultLabels() throws Exception {
