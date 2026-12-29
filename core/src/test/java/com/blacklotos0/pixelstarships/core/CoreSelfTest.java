@@ -1,0 +1,97 @@
+package com.blacklotos0.pixelstarships.core;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+public final class CoreSelfTest {
+    public static void main(String[] args) {
+        analyzesCatalogCodesWithoutNumericIds();
+        detectsRepeatedAndConflictingConditions();
+        countsWinsAndLossesForExactScenario();
+        ranksCrewCandidatesDeterministically();
+        learnsFromPersonalCrewFeedback();
+        rejectsInvalidRatings();
+        System.out.println("Core self-tests passed.");
+    }
+
+    private static AiRuleCatalog catalog() {
+        return new AiRuleCatalog(Arrays.asList(
+                new AiRuleCatalog.Entry("C033", "condition", "Friendly Room HP < 100%", "Прочность отсека < 100%", "Python 2.0"),
+                new AiRuleCatalog.Entry("C053", "condition", "Current HP <= 50%", "Текущая прочность <= 50%", "Квантовое программирование"),
+                new AiRuleCatalog.Entry("A006", "action", "Target Enemy Shield Room", "Цель: щиты противника", "Python 3.x"),
+                new AiRuleCatalog.Entry("A034", "action", "Use Special Power", "Использовать особую способность", "-")
+        ));
+    }
+
+    private static void analyzesCatalogCodesWithoutNumericIds() {
+        AiRuleCatalog catalog = catalog();
+        require(catalog.condition("C033") != null, "expected C-prefixed condition lookup");
+        require(catalog.action("A006") != null, "expected A-prefixed action lookup");
+        require(catalog.condition("33") == null, "numeric IDs must not be accepted");
+        require(catalog.conditionCount() == 2 && catalog.actionCount() == 2, "catalog counts must come from entries");
+        require("Python 2.0".equals(catalog.condition("C033").getRequiredResearchRu()), "research label must be preserved verbatim");
+    }
+
+    private static void detectsRepeatedAndConflictingConditions() {
+        StrategyAnalyzer analyzer = new StrategyAnalyzer(catalog());
+        List<StrategyAnalyzer.Rule> rules = Arrays.asList(
+                new StrategyAnalyzer.Rule("C033", "Room HP", "A006", "Target shield"),
+                new StrategyAnalyzer.Rule("C033", "Room HP", "A034", "Special power"),
+                new StrategyAnalyzer.Rule("C033", "Room HP", "A034", "Special power")
+        );
+        List<String> findings = analyzer.analyze(rules, Collections.emptyList()).getFindings();
+        require(contains(findings, "конфликт действий"), "expected different actions for repeated condition");
+        require(contains(findings, "точная пара"), "expected exact duplicate pair detection");
+    }
+
+    private static void countsWinsAndLossesForExactScenario() {
+        List<StrategyAnalyzer.Rule> rules = Arrays.asList(
+                new StrategyAnalyzer.Rule("C033", "Room HP", "A006", "Target shield"));
+        String key = StrategyAnalyzer.scenarioKey(rules);
+        List<StrategyAnalyzer.BattleRecord> history = Arrays.asList(
+                new StrategyAnalyzer.BattleRecord(key, true),
+                new StrategyAnalyzer.BattleRecord(key, false),
+                new StrategyAnalyzer.BattleRecord(key, false),
+                new StrategyAnalyzer.BattleRecord("other scenario", false),
+                new StrategyAnalyzer.BattleRecord(key, false),
+                new StrategyAnalyzer.BattleRecord(key, false));
+        StrategyAnalyzer.AnalysisResult result = new StrategyAnalyzer(catalog()).analyze(rules, history);
+        require(result.getWins() == 1 && result.getLosses() == 4, "statistics must be scoped to the exact scenario");
+        require(contains(result.getFindings(), "больше поражений"), "expected scenario loss warning");
+    }
+
+    private static void ranksCrewCandidatesDeterministically() {
+        BattleSimulator simulator = new BattleSimulator();
+        List<SimulationResult> first = simulator.compareCrew(
+                Arrays.asList(new CrewCandidate("A", 30), new CrewCandidate("B", 80), new CrewCandidate("C", 60)),
+                70, 60, 55, 45);
+        List<SimulationResult> second = simulator.compareCrew(
+                Arrays.asList(new CrewCandidate("A", 30), new CrewCandidate("B", 80), new CrewCandidate("C", 60)),
+                70, 60, 55, 45);
+        require(first.size() == 3, "expected every two-person crew pair");
+        require(first.get(0).getEstimatedWinRate() >= first.get(1).getEstimatedWinRate(), "results must be ordered by estimated win rate");
+        require(first.get(0).getEstimatedWinRate() == second.get(0).getEstimatedWinRate(), "simulations must be repeatable");
+    }
+
+    private static void learnsFromPersonalCrewFeedback() {
+        BattleSimulator simulator = new BattleSimulator();
+        List<CrewCandidate> crew = Arrays.asList(new CrewCandidate("A", 60), new CrewCandidate("B", 60));
+        double modelOnly = simulator.compareCrew(crew, 60, 60, 60, 60).get(0).getEstimatedWinRate();
+        CrewFeedback feedback = new CrewFeedback(20, 0, 1);
+        SimulationResult learned = simulator.compareCrew(crew, 60, 60, 60, 60,
+                Collections.singletonMap(BattleSimulator.crewKey("B", "A"), feedback)).get(0);
+        require(learned.getEstimatedWinRate() < modelOnly, "losses and low ratings must lower crew estimate");
+        require(learned.getPersonalBattles() == 20, "result must expose amount of personal evidence");
+    }
+
+    private static void rejectsInvalidRatings() {
+        try { new CrewCandidate("Invalid", 101); throw new AssertionError("expected invalid rating rejection"); }
+        catch (IllegalArgumentException expected) { require(expected.getMessage().contains("between 0 and 100"), "unexpected validation message"); }
+    }
+
+    private static boolean contains(List<String> values, String fragment) {
+        return values.stream().anyMatch(value -> value.contains(fragment));
+    }
+    private static void require(boolean condition, String message) { if (!condition) throw new AssertionError(message); }
+}
