@@ -37,6 +37,9 @@ public class ScreenshotTextParserTest {
     @Test public void matchesRussianNamesOnSameLine() throws Exception {
         ScreenshotTextParser.ParseResult result = parser.parse("Нет — Увеличить мощность на 1", conditions, actions, null);
         assertEquals(1, result.getCommandCount());
+        JSONObject command = result.getFields().getJSONArray("ai_commands").getJSONObject(0);
+        assertEquals("C001", command.getString("condition_code"));
+        assertEquals("A001", command.getString("action_code"));
     }
 
     @Test public void doesNotPairNamesAcrossLines() throws Exception {
