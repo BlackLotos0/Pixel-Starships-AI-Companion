@@ -89,11 +89,11 @@ The task's allowed source/test paths were respected, including the later maintai
 **Impact:** The explicit supported/migratable schema predicate checks could remain unexecuted while the Core self-test reports success.  
 **Action:** Addressed at workflow level without widening the source-file scope. Both Android workflow branches now run the compiled `BattleContextContractTest` directly after Gradle: `java -cp "core/build/classes/java/test:core/build/classes/java/main" com.blacklotos0.pixelstarships.core.BattleContextContractTest`. The PR-head workflow fix is commit `f0207731cbc204ef124215cefb289f300d49d122`; CI execution remains pending.
 
-### F-11 — Android CI attempted public GitHub Release publication on pull-request runs
-**Severity:** Medium (CI side-effect / reliability)  
-**Evidence:** The `Publish public debug APK download` step used `softprops/action-gh-release@v2` without an event/ref condition, although the workflow triggers on both `push` and `pull_request`. The live pre-fix PR CI runs were observed reaching that release-publication step.  
-**Impact:** Unreviewed pull-request builds could attempt to create or update public releases/tags, and PR verification depended on a release-publishing action that is not needed to validate the build.  
-**Action:** Addressed at workflow level. Both branches now gate public release publication to `push` on `refs/heads/main`; pull-request builds still publish the normal Actions artifact but skip public release creation. PR-head workflow commit: `988e41a925e38217871a76740cf7f55079aca7aa`. CI confirmation is pending.
+### F-11 — Android CI published public GitHub Releases from pull-request builds
+**Severity:** High (public distribution side effect)  
+**Evidence:** The `Publish public debug APK download` step used `softprops/action-gh-release@v2` without an event/ref condition, although the workflow triggers on both `push` and `pull_request`. GitHub Actions runs [#52590038276](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52590038276) and [#52590774926](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52590774926) were both `pull_request` events and reached/completed the public-release step. The corresponding public releases [debug-build-257](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/releases/tag/debug-build-257) and [debug-build-263](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/releases/tag/debug-build-263) were confirmed through the Releases API; debug-build-257 contains an uploaded `app-debug.apk` asset.  
+**Impact:** Unreviewed pull-request builds were published as public releases/tags, and at least one PR-built APK was attached to a public release.  
+**Action:** Addressed at workflow level. Both branches now gate public release publication to `push` on `refs/heads/main`; pull-request builds still publish the normal Actions artifact but skip public release creation. PR-head workflow commit: `988e41a925e38217871a76740cf7f55079aca7aa`. The already-created public releases are intentionally left untouched; deleting or retracting them is a separate consequential action and has not been performed. CI confirmation of the new guard remains pending.
 
 ## Verification
 
@@ -120,9 +120,10 @@ The task's allowed source/test paths were respected, including the later maintai
 
 
 
-### Latest CI status — 2026-12-29
+### Latest CI status — 2026-12-29 (checked 19:01 UTC)
 
-- PR #24 head workflow now runs Core self-tests, app JVM migration tests, the explicit `BattleContextContractTest` main, and debug APK assembly. It also skips public GitHub Release publication on pull-request events; that side effect is now limited to pushes on `main`.
-- PR-head workflow commits: `f0207731cbc204ef124215cefb289f300d49d122` (schema contract execution) and `988e41a925e38217871a76740cf7f55079aca7aa` (release-step guard).
-- The latest Android CI run for PR head `f0207731cbc204ef124215cefb289f300d49d122` was queued before the release-step guard commit. A fresh run for `988e41a925e38217871a76740cf7f55079aca7aa` must be inspected before verification can be claimed.
-- Older in-progress Android runs used the previous PR workflow and reached the public-release step; they are not evidence for the corrected test sequence. The migration claim remains `active`; PR #24 remains open and draft. No merge has been performed.
+- Android CI run [#52590038276](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52590038276), PR head `0b4cda0a759acdfe64914e8fb2fa9f8399eaf7bf`: the combined `:core:selfTest :app:testDebugUnitTest :app:assembleDebug` step passed; APK metadata/signature verification and debug artifact publication passed. The emulator smoke-test step remains in progress. This run predates the release-step guard and did publish public release `debug-build-257` with an `app-debug.apk` asset.
+- Android CI run [#52590774926](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52590774926), PR head `0f5363356e2839b3da9f310ebc39a93110c75317`: the combined Core/app JVM test and debug APK build step passed, as did APK metadata/signature verification and debug artifact publication. Its public-release step was in progress at the last check; public release `debug-build-263` was subsequently confirmed to exist. This run predates the direct schema-contract execution and release guard commits.
+- Public Releases API inspection confirmed the unintended PR-run releases `debug-build-257` and `debug-build-263`; the former has an uploaded debug APK asset. No release/tag has been deleted or modified.
+- The latest Android CI run for the final PR head `988e41a925e38217871a76740cf7f55079aca7aa` is [#52591002696](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52591002696), still queued at the last check. It must execute to confirm the release guard is skipped on PR and the exact final-head test sequence passes.
+- Coordination Guard runs [#52591020472](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52591020472) (PR) and [#52591011347](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52591011347) (push) are still queued. The refreshed claim remains `active`; PR #24 remains open and draft. No merge has been performed.
