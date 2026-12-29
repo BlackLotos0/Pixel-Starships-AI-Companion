@@ -561,7 +561,7 @@ public final class CoreSelfTest {
                         -1, 1, 10, 10, "", null)));
         ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 5, 50);
         require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.UNSUPPORTED_MECHANIC
-                        && e.message.contains("Energy allocation остановлен")),
+                        && e.message.contains("Energy allocation stopped")),
                 "unknown room energy must stop allocation rather than over-allocate known consumers");
         require(result.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.WEAPON_FIRED),
                 "weapon must not fire when ship energy balance is incomplete");
