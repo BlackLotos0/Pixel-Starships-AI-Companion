@@ -1,7 +1,7 @@
 {
   "id": "gpt6-tz-crew-learning",
   "title": "ИИ №3 — implement crew-learning specification",
-  "goal": "Implement and verify the applicable requirements from the 2026-12-29 specification “ТЗ улучшение симулятора боя и самообучение”: shared deterministic scenario seed, Monte Carlo and Bayesian uncertainty, participant-level logistic learning, 30-day decay, Russian comparison/quality UI, and regression coverage. Preserve the existing duel model and v1 history compatibility; coordinate with the active core-migration owner for BattleContext and BattleHistoryController rather than editing their files.",
+  "goal": "Implement and verify the applicable requirements from the 2026-12-29 specification “ТЗ улучшение симулятора боя и самообучение”: shared deterministic scenario seed, Monte Carlo and Bayesian uncertainty, participant-level logistic learning, 30-day decay, Russian comparison/quality UI, stable input restoration on rotation, and regression coverage. Preserve the existing duel model and v1 history compatibility; coordinate with the active core-migration owner for BattleContext and BattleHistoryController rather than editing their files.",
   "paths": [
     "coordination/active/gpt6-tz-crew-learning.json",
     "coordination/reports/ai3-tz-crew-learning-audit.md",
@@ -10,7 +10,8 @@
     "core/src/main/java/com/blacklotos0/pixelstarships/core/CrewFeedbackAggregator.java",
     "core/src/main/java/com/blacklotos0/pixelstarships/core/CrewLearningModel.java",
     "core/src/test/java/com/blacklotos0/pixelstarships/core/CoreSelfTest.java",
-    "app/src/main/java/com/blacklotos0/pixelstarships/SimulatorController.java"
+    "app/src/main/java/com/blacklotos0/pixelstarships/SimulatorController.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/MainActivity.java"
   ],
   "exclusive_actions": [],
   "status": "active"
