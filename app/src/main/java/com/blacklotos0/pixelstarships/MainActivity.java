@@ -1626,10 +1626,9 @@ public final class MainActivity extends Activity {
         return command;
     }
 
-    @Override
     private static byte[] readBounded(InputStream stream, int maximumBytes) throws Exception {
         if (stream == null) {
-            throw new IllegalArgumentException("Не удалось открыть выбранное изображение.");
+            throw new IllegalArgumentException("Не удалось открыть поток данных.");
         }
         try (InputStream input = stream; ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[8192];
