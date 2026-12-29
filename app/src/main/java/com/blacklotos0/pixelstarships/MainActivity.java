@@ -1,8 +1,14 @@
 package com.blacklotos0.pixelstarships;
 
+import com.blacklotos0.pixelstarships.core.CrewCatalog;
+import com.blacklotos0.pixelstarships.core.CrewDesign;
+import com.blacklotos0.pixelstarships.data.crew.CrewCatalogRepository;
+import com.blacklotos0.pixelstarships.ui.crew.CrewCatalogController;
+import com.blacklotos0.pixelstarships.ocr.LocalOcrService;
+import com.blacklotos0.pixelstarships.ocr.ScreenshotTextParser;
+
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
@@ -24,9 +30,8 @@ import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 
-import com.blacklotos0.pixelstarships.core.BattleSimulator;
-import com.blacklotos0.pixelstarships.core.CrewCandidate;
-import com.blacklotos0.pixelstarships.core.SimulationResult;
+import com.blacklotos0.pixelstarships.core.AiRuleCatalog;
+import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -51,7 +56,6 @@ import org.json.JSONException;
 
 public final class MainActivity extends Activity {
     private static final int PICK_IMAGE = 41;
-    private static final int MAX_IMAGE_BYTES = 8 * 1024 * 1024;
     private static final int MAX_RESPONSE_BYTES = 1024 * 1024;
     private static final int MAX_ROOM_CATALOG_BYTES = 8 * 1024 * 1024;
     private static final String ROOM_CATALOG_URL = "https://pixyship.com/api/rooms";
@@ -69,14 +73,10 @@ public final class MainActivity extends Activity {
     private TextView rulesSummary;
     private final Map<String, JSONObject> conditionEntries = new HashMap<>();
     private final Map<String, JSONObject> actionEntries = new HashMap<>();
+    private AiRuleCatalog aiRuleCatalog;
     private JSONArray currentScript = new JSONArray();
-    private EditText crewInput;
-    private EditText playedCrewInput;
-    private EditText attackInput;
-    private EditText defenseInput;
-    private EditText enemyAttackInput;
-    private EditText enemyDefenseInput;
-    private EditText endpointInput;
+    private CrewCatalogController crewCatalogController;
+    private LocalOcrService localOcrService;
     private EditText ratingInput;
     private EditText extractedFieldsInput;
     private Spinner outcomeSpinner;
@@ -88,12 +88,15 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        localOcrService = new LocalOcrService(this);
         setContentView(createScreen());
     }
 
     @Override
     protected void onDestroy() {
         executor.shutdown();
+        if (crewCatalogController != null) crewCatalogController.close();
+        if (localOcrService != null) localOcrService.close();
         super.onDestroy();
     }
 
@@ -110,7 +113,7 @@ public final class MainActivity extends Activity {
         title.setTextSize(24);
         title.setTypeface(null, Typeface.BOLD);
         page.addView(title);
-        addText(page, "Каталоги команд доступны офлайн. Выбирайте только пункты списка; коды C/A — индексы локального каталога, не игровые ID. Симулятор приближённый и не является точной копией игры.");
+        addText(page, "Каталоги команд доступны офлайн. Выбирайте только пункты списка; коды C/A — индексы локального каталога, не игровые ID.");
 
         addHeading(page, "Конструктор ИИ");
         conditionSelector = addAutocomplete(page, "Условие из каталога игры", conditionEntries);
@@ -125,25 +128,27 @@ public final class MainActivity extends Activity {
         loadAiCatalog();
         loadAiScript();
         renderAiScript();
-        crewInput = addField(page, "Кандидаты экипажа (Имя=оценка 0–100)", "Medic=72\nGunner=80\nEngineer=75");
-        playedCrewInput = addField(page, "Экипаж, использованный в сохранённом бою (Имя + Имя)", "Medic + Gunner");
-        attackInput = addField(page, "Ваша атака (условная оценка 0–100)", "65", true);
-        defenseInput = addField(page, "Ваша защита (условная оценка 0–100)", "60", true);
-        enemyAttackInput = addField(page, "Атака соперника (условная оценка 0–100)", "55", true);
-        enemyDefenseInput = addField(page, "Защита соперника (условная оценка 0–100)", "50", true);
+        addText(page, "Старая модель с ручными рейтингами отключена. Сравнение экипажа использует официальные характеристики из каталога и не выдаёт прогноз боя.");
+        try {
+            CrewCatalog catalog = new CrewCatalogRepository(this).loadLocalOrBundled();
+            crewCatalogController = new CrewCatalogController(this, catalog);
+            page.addView(crewCatalogController.createView());
+        } catch (Exception error) {
+            TextView catalogError = new TextView(this);
+            catalogError.setText("Не удалось загрузить официальный каталог экипажа: " + error.getMessage());
+            page.addView(catalogError);
+        }
 
         Button diagnoseButton = addButton(page, "Проверить правила ИИ");
         diagnoseButton.setOnClickListener(view -> diagnose());
-
-        Button simulateButton = addButton(page, "Сравнить пары экипажа");
-        simulateButton.setOnClickListener(view -> simulate());
 
         Button roomCatalogButton = addButton(page, "Открыть каталог всех отсеков");
         roomCatalogButton.setOnClickListener(view -> openRoomCatalog());
         Button shipBuilderButton = addButton(page, "Мои корабли — макет и сохранения");
         shipBuilderButton.setOnClickListener(view -> openShipBuilder());
 
-        addHeading(page, "Обучение на ваших боях");
+        addHeading(page, "История ваших боёв");
+        addText(page, "Для записи выберите двух персонажей в официальном каталоге выше. Оценка 1–5 — пользовательская обратная связь, а не базовый рейтинг персонажа.");
         outcomeSpinner = new Spinner(this);
         outcomeSpinner.setAdapter(new ArrayAdapter<>(
                 this,
@@ -155,9 +160,8 @@ public final class MainActivity extends Activity {
         Button saveButton = addButton(page, "Сохранить результат боя");
         saveButton.setOnClickListener(view -> saveBattle());
 
-        addHeading(page, "Анализ фото через Gemini");
-        addText(page, "Изображение будет отправлено на указанный HTTPS-сервер, который вызывает Gemini. API-ключ хранится только на сервере.");
-        endpointInput = addField(page, "HTTPS URL вашего сервера анализа", "");
+        addHeading(page, "Локальное распознавание скриншотов (Tesseract)");
+        addText(page, "Распознавание выполняется на устройстве на русском и английском языках. Скриншот не отправляется на сервер. Названия команд сопоставляются с каталогом только при точном совпадении.");
         Button imageButton = addButton(page, "Выбрать скриншот");
         imageButton.setOnClickListener(view -> chooseScreenshot());
 
@@ -168,15 +172,17 @@ public final class MainActivity extends Activity {
         extractionReviewPanel.addView(extractionSummaryView);
         extractedFieldsInput = addField(
                 extractionReviewPanel,
-                "Распознанные поля (исправьте при необходимости, затем подтвердите)",
+                "Распознанный текст OCR или JSON после сопоставления (проверьте вручную)",
                 ""
         );
         extractedFieldsInput.setSingleLine(false);
-        extractedFieldsInput.setMinLines(5);
+        extractedFieldsInput.setMinLines(7);
         extractedFieldsInput.setGravity(android.view.Gravity.TOP);
+        Button parseOcrButton = addButton(extractionReviewPanel, "Сопоставить OCR с каталогом");
+        parseOcrButton.setOnClickListener(view -> convertOcrTextToJson());
         Button applyExtractedFieldsButton = addButton(
                 extractionReviewPanel,
-                "Заполнить форму анализа проверенными данными"
+                "Заполнить форму проверенными данными"
         );
         applyExtractedFieldsButton.setOnClickListener(view -> applyExtractedFields());
         saveExtractedFieldsButton = addButton(extractionReviewPanel, "Сохранить проверенные поля локально");
@@ -224,23 +230,71 @@ public final class MainActivity extends Activity {
             JSONArray commands = root.getJSONArray("commands");
             List<String> conditions = new ArrayList<>();
             List<String> actions = new ArrayList<>();
+            conditionEntries.clear();
+            actionEntries.clear();
+            aiRuleCatalog = null;
+            Map<String, Integer> conditionLabelCounts = new HashMap<>();
+            Map<String, Integer> actionLabelCounts = new HashMap<>();
+            Map<String, Integer> conditionDescriptionCounts = new HashMap<>();
+            Map<String, Integer> actionDescriptionCounts = new HashMap<>();
             for (int i = 0; i < commands.length(); i++) {
                 JSONObject entry = commands.getJSONObject(i);
                 String kind = entry.optString("kind", "");
                 String code = entry.optString("id", "");
                 String english = entry.optString("name_en", "").trim();
-                String russian = entry.optString("name_ru", "").trim();
-                if ((! "condition".equals(kind) && ! "action".equals(kind))
+                if ((!"condition".equals(kind) && !"action".equals(kind))
                         || code.isEmpty() || english.isEmpty()) {
                     continue;
                 }
-                String display = code + " | " + english
-                        + (russian.isEmpty() || russian.equals(english) ? "" : " — " + russian);
+                String baseDisplay = catalogBaseDisplay(entry);
+                Map<String, Integer> counts = "condition".equals(kind)
+                        ? conditionLabelCounts : actionLabelCounts;
+                counts.put(baseDisplay, counts.getOrDefault(baseDisplay, 0) + 1);
+                String descriptionKey = baseDisplay + "::" + entry.optString("description_ru", "").trim();
+                Map<String, Integer> descriptionCounts = "condition".equals(kind)
+                        ? conditionDescriptionCounts : actionDescriptionCounts;
+                descriptionCounts.put(descriptionKey, descriptionCounts.getOrDefault(descriptionKey, 0) + 1);
+            }
+
+            Map<String, Integer> conditionOccurrences = new HashMap<>();
+            Map<String, Integer> actionOccurrences = new HashMap<>();
+            for (int i = 0; i < commands.length(); i++) {
+                JSONObject entry = commands.getJSONObject(i);
+                String kind = entry.optString("kind", "");
+                String code = entry.optString("id", "");
+                String english = entry.optString("name_en", "").trim();
+                if ((!"condition".equals(kind) && !"action".equals(kind))
+                        || code.isEmpty() || english.isEmpty()) {
+                    continue;
+                }
+                Map<String, Integer> counts = "condition".equals(kind)
+                        ? conditionLabelCounts : actionLabelCounts;
+                Map<String, Integer> occurrences = "condition".equals(kind)
+                        ? conditionOccurrences : actionOccurrences;
+                Map<String, Integer> descriptionCounts = "condition".equals(kind)
+                        ? conditionDescriptionCounts : actionDescriptionCounts;
+                Map<String, JSONObject> existing = "condition".equals(kind)
+                        ? conditionEntries : actionEntries;
+                String baseDisplay = catalogBaseDisplay(entry);
+                String display = baseDisplay;
+                if (counts.getOrDefault(baseDisplay, 0) > 1) {
+                    String description = entry.optString("description_ru", "").trim();
+                    String descriptionKey = baseDisplay + "::" + description;
+                    if (!description.isEmpty() && descriptionCounts.getOrDefault(descriptionKey, 0) == 1) {
+                        display += " — " + description;
+                    } else {
+                        int occurrence = occurrences.getOrDefault(baseDisplay, 0) + 1;
+                        occurrences.put(baseDisplay, occurrence);
+                        display += " (вариант " + occurrence + ")";
+                    }
+                }
+                if (existing.containsKey(display)) {
+                    throw new JSONException("Повторяющееся отображаемое имя каталога: " + display);
+                }
+                existing.put(display, entry);
                 if ("condition".equals(kind)) {
-                    conditionEntries.put(display, entry);
                     conditions.add(display);
                 } else {
-                    actionEntries.put(display, entry);
                     actions.add(display);
                 }
             }
@@ -250,11 +304,33 @@ public final class MainActivity extends Activity {
             actionSelector.setAdapter(new ArrayAdapter<>(
                     this, android.R.layout.simple_dropdown_item_1line, actions
             ));
+            List<AiRuleCatalog.Entry> conditionModels = new ArrayList<>();
+            List<AiRuleCatalog.Entry> actionModels = new ArrayList<>();
+            for (JSONObject entry : conditionEntries.values()) {
+                conditionModels.add(toAnalyzerEntry(entry));
+            }
+            for (JSONObject entry : actionEntries.values()) {
+                actionModels.add(toAnalyzerEntry(entry));
+            }
+            AiRuleCatalog loadedCatalog = new AiRuleCatalog(conditionModels, actionModels);
+            JSONObject declaredCounts = root.optJSONObject("counts");
+            if (declaredCounts != null
+                    && (loadedCatalog.conditionCount() != declaredCounts.optInt("conditions", -1)
+                    || loadedCatalog.actionCount() != declaredCounts.optInt("actions", -1))) {
+                throw new JSONException("Число загруженных команд не совпадает с метаданными каталога.");
+            }
+            aiRuleCatalog = loadedCatalog;
         } catch (Exception error) {
             conditionSelector.setEnabled(false);
             actionSelector.setEnabled(false);
             rulesSummary.setText("Не удалось загрузить встроенный каталог ИИ: " + error.getMessage());
         }
+    }
+
+    private static String catalogBaseDisplay(JSONObject entry) {
+        String english = entry.optString("name_en", "").trim();
+        String russian = entry.optString("name_ru", "").trim();
+        return english + (russian.isEmpty() || russian.equals(english) ? "" : " — " + russian);
     }
 
     private void loadAiScript() {
@@ -313,11 +389,7 @@ public final class MainActivity extends Activity {
                     .append(" → ")
                     .append(command.optString("action_name_ru",
                             command.optString("action_name")))
-                    .append(" [")
-                    .append(command.optString("condition_code"))
-                    .append(" / ")
-                    .append(command.optString("action_code"))
-                    .append("]\n");
+                    .append('\n');
         }
         rulesSummary.setText(text.toString());
     }
@@ -1536,22 +1608,7 @@ public final class MainActivity extends Activity {
             resultView.setText("Добавьте команды из встроенного каталога условий и действий.");
             return;
         }
-        Map<String, String> firstActionByCondition = new HashMap<>();
-        List<String> findings = new ArrayList<>();
-        for (int i = 0; i < currentScript.length(); i++) {
-            JSONObject command = currentScript.optJSONObject(i);
-            if (command == null) {
-                continue;
-            }
-            String conditionCode = command.optString("condition_code");
-            String actionCode = command.optString("action_code");
-            String previous = firstActionByCondition.putIfAbsent(conditionCode, actionCode);
-            if (previous != null) {
-                findings.add("Условие " + command.optString("condition_name_ru",
-                        command.optString("condition_name"))
-                        + " повторяется; проверьте приоритет и порядок команд.");
-            }
-        }
+
         for (int i = 0; i < history.length(); i++) {
             JSONObject item = history.optJSONObject(i);
             if (item != null && currentRules.equals(item.optString("rules"))) {
@@ -1562,76 +1619,87 @@ public final class MainActivity extends Activity {
                 }
             }
         }
-        if (wins + losses >= 5 && losses > wins) {
-            findings.add("По этому сценарию в вашей истории больше поражений: "
-                    + losses + " против " + wins + ".");
+
+        try {
+            if (aiRuleCatalog == null) {
+                throw new IllegalArgumentException("Каталог ИИ не прошёл проверку при загрузке.");
+            }
+            AiRuleCatalog catalog = aiRuleCatalog;
+            List<StrategyAnalyzer.Rule> rules = new ArrayList<>();
+            for (int i = 0; i < currentScript.length(); i++) {
+                JSONObject command = currentScript.optJSONObject(i);
+                if (command == null) {
+                    rules.add(null);
+                    continue;
+                }
+                rules.add(new StrategyAnalyzer.Rule(
+                        command.optString("condition_code", ""),
+                        command.optString("action_code", ""),
+                        command.optString("condition_name", ""),
+                        command.optString("action_name", "")
+                ));
+            }
+
+            List<String> findings = new StrategyAnalyzer().diagnose(catalog, rules, wins, losses);
+            StringBuilder text = new StringBuilder("Проверка:\n")
+                    .append("Каталог загружен: ").append(catalog.conditionCount()).append(" условий, ")
+                    .append(catalog.actionCount()).append(" действий.\n")
+                    .append("Коды C/A — внутренние индексы справочника, не игровые ID.\n");
+            for (String finding : findings) {
+                text.append("• ").append(finding).append('\n');
+            }
+            text.append("\nДля этих же правил в истории: ")
+                    .append(wins).append(" побед, ").append(losses).append(" поражений.");
+            resultView.setText(text.toString());
+        } catch (IllegalArgumentException error) {
+            resultView.setText("Не удалось проверить каталог или сценарий ИИ: " + error.getMessage());
         }
-        StringBuilder text = new StringBuilder("Проверка:\n");
-        text.append("Команд: ").append(currentScript.length())
-                .append(" из каталога (")
-                .append(conditionEntries.size()).append(" условий, ")
-                .append(actionEntries.size()).append(" действий).\n")
-                .append("Коды C/A — индексы каталога, не игровые ID. Совместимость команд не доказана.\n");
-        for (String finding : findings) {
-            text.append("• ").append(finding).append('\n');
-        }
-        if (findings.isEmpty()) {
-            text.append("Повторяющихся условий нет; игровые эффекты и совместимость не симулируются.\n");
-        }
-        text.append("\nДля этих же правил в истории: ")
-                .append(wins).append(" побед, ").append(losses).append(" поражений.");
-        resultView.setText(text);
     }
 
-    private void simulate() {
-        hideKeyboard();
-        try {
-            List<CrewCandidate> crew = parseCandidates(crewInput.getText().toString());
-            List<SimulationResult> results = new BattleSimulator().compareCrew(
-                    crew,
-                    readRating(attackInput),
-                    readRating(defenseInput),
-                    readRating(enemyAttackInput),
-                    readRating(enemyDefenseInput),
-                    getFeedbackByCrew()
-            );
-            StringBuilder text = new StringBuilder("Оценка модели (500 прогонов на вариант):\n");
-            for (int i = 0; i < Math.min(5, results.size()); i++) {
-                SimulationResult result = results.get(i);
-                text.append(i + 1).append(". ").append(result.getCrew())
-                        .append(" — ")
-                        .append(String.format(Locale.getDefault(), "%.1f%%", result.getEstimatedWinRate() * 100))
-                        .append(" (ваших боёв: ").append(result.getPersonalBattles()).append(")\n");
-            }
-            text.append("\nЭто условная оценка для сравнения введённых вариантов, не прогноз реального боя.");
-            resultView.setText(text);
-        } catch (IllegalArgumentException error) {
-            resultView.setText(error.getMessage());
-        } catch (org.json.JSONException error) {
-            resultView.setText("Не удалось прочитать локальную историю боёв: " + error.getMessage());
-        }
+    private static AiRuleCatalog.Entry toAnalyzerEntry(JSONObject entry) {
+        return new AiRuleCatalog.Entry(
+                entry.optString("id", ""),
+                entry.optString("name_en", ""),
+                entry.optString("name_ru", ""),
+                entry.optString("required_research_ru", ""),
+                entry.optString("description_ru", ""),
+                entry.optBoolean("semantics_verified", false),
+                entry.optString("source", ""),
+                entry.optString("description_source_class", ""),
+                entry.optString("description_source_url", "")
+        );
     }
+
 
     private void saveBattle() {
         hideKeyboard();
         int rating;
         try {
             rating = Integer.parseInt(ratingInput.getText().toString().trim());
-            if (rating < 1 || rating > 5) {
-                throw new NumberFormatException();
-            }
+            if (rating < 1 || rating > 5) throw new NumberFormatException();
         } catch (NumberFormatException error) {
             resultView.setText("Оценка должна быть целым числом от 1 до 5.");
             return;
         }
+        if (crewCatalogController == null) {
+            resultView.setText("Официальный каталог экипажа не загружен.");
+            return;
+        }
+        List<CrewDesign> selectedCrew = crewCatalogController.getSelectedCrew();
+        if (selectedCrew.size() != 2) {
+            resultView.setText("Для записи результата выберите ровно двух персонажей в официальном каталоге.");
+            return;
+        }
         boolean won = outcomeSpinner.getSelectedItemPosition() == 0;
         try {
-            String playedCrew = playedCrewInput.getText().toString().trim();
-            validatePlayedCrew(playedCrew, parseCandidates(crewInput.getText().toString()));
             JSONArray history = getHistory();
             JSONObject entry = new JSONObject();
+            JSONArray crewIds = new JSONArray();
+            for (CrewDesign design : selectedCrew) crewIds.put(design.getId());
             entry.put("rules", currentScriptKey());
-            entry.put("crew", playedCrew);
+            entry.put("crew", crewCatalogController.getSelectedCrewSummary());
+            entry.put("crewIds", crewIds);
+            entry.put("crewDesignVersion", crewCatalogController.getCatalog().getMetadata().get("characterDesignVersion"));
             entry.put("won", won);
             entry.put("rating", rating);
             entry.put("timestamp", System.currentTimeMillis());
@@ -1640,11 +1708,9 @@ public final class MainActivity extends Activity {
                     .edit()
                     .putString("history", history.toString())
                     .apply();
-            resultView.setText("Результат сохранён локально. Диагностика сможет учитывать историю для этих правил.");
+            resultView.setText("Результат сохранён локально с официальными ID двух персонажей. Оценка сохранена как пользовательская обратная связь.");
         } catch (org.json.JSONException error) {
             resultView.setText("Не удалось сохранить результат: " + error.getMessage());
-        } catch (IllegalArgumentException error) {
-            resultView.setText(error.getMessage());
         }
     }
 
@@ -1668,13 +1734,50 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void convertOcrTextToJson() {
+        hideKeyboard();
+        String raw = extractedFieldsInput.getText().toString();
+        if (raw.trim().startsWith("{")) {
+            resultView.setText("В поле уже находится JSON. Проверьте его перед применением или вставьте исходный OCR-текст.");
+            return;
+        }
+        if (aiRuleCatalog == null) {
+            resultView.setText("Каталог условий и действий не загружен; сопоставление невозможно.");
+            return;
+        }
+        try {
+            CrewCatalog crew = null;
+            if (crewCatalogController != null) {
+                try {
+                    crew = crewCatalogController.getCatalog();
+                } catch (IllegalStateException ignored) {
+                    // The crew catalogue may still be loading; AI command matching remains available.
+                }
+            }
+            ScreenshotTextParser.ParseResult parsed = new ScreenshotTextParser().parse(
+                    raw, conditionEntries, actionEntries, crew);
+            extractedFieldsInput.setText(parsed.getFields().toString(2));
+            StringBuilder summary = new StringBuilder("Точные совпадения с каталогом: команд ")
+                    .append(parsed.getCommandCount()).append(", персонажей ")
+                    .append(parsed.getCrewCount()).append(", результат боя ")
+                    .append(parsed.getBattleResult()).append('.');
+            for (String warning : parsed.getWarnings()) summary.append("\n• ").append(warning);
+            summary.append("\n\nЭто предварительные OCR-подсказки. Проверьте JSON перед применением.");
+            extractionSummaryView.setText(summary.toString());
+            resultView.setText("Сопоставление завершено. Данные не применены автоматически.");
+        } catch (org.json.JSONException | IllegalArgumentException error) {
+            resultView.setText("Не удалось сопоставить OCR с каталогом: " + error.getMessage());
+        }
+    }
+
     private void applyExtractedFields() {
         hideKeyboard();
         try {
             JSONObject fields = new JSONObject(extractedFieldsInput.getText().toString());
             List<String> applied = new ArrayList<>();
             List<JSONObject> recognizedCommands = new ArrayList<>();
-            List<String> crewLines = new ArrayList<>();
+            List<String> crewIds = new ArrayList<>();
+            boolean ignoredManualRatings = false;
             JSONArray commands = fields.optJSONArray("ai_commands");
             if (fields.has("ai_commands") && !fields.isNull("ai_commands") && commands == null) {
                 throw new IllegalArgumentException("ai_commands должен быть JSON-массивом.");
@@ -1682,22 +1785,11 @@ public final class MainActivity extends Activity {
             if (commands != null && commands.length() > 0) {
                 for (int i = 0; i < commands.length(); i++) {
                     JSONObject command = commands.optJSONObject(i);
-                    if (command == null) {
-                        throw new IllegalArgumentException("Каждая команда ИИ должна быть JSON-объектом.");
-                    }
-                    JSONObject condition = findCatalogEntry(
-                            conditionEntries,
-                            command.optString("condition_name", "")
-                    );
-                    JSONObject action = findCatalogEntry(
-                            actionEntries,
-                            command.optString("action_name", "")
-                    );
+                    if (command == null) throw new IllegalArgumentException("Каждая команда ИИ должна быть JSON-объектом.");
+                    JSONObject condition = findCatalogEntry(conditionEntries, command.optString("condition_name", ""));
+                    JSONObject action = findCatalogEntry(actionEntries, command.optString("action_name", ""));
                     if (condition == null || action == null) {
-                        throw new IllegalArgumentException(
-                                "Команда со скриншота не совпала однозначно с каталогом условий и действий; "
-                                        + "выберите её вручную."
-                        );
+                        throw new IllegalArgumentException("Команда со скриншота не совпала однозначно с каталогом условий и действий; выберите её вручную.");
                     }
                     recognizedCommands.add(createAiCommand(condition, action));
                 }
@@ -1708,33 +1800,31 @@ public final class MainActivity extends Activity {
             if (fields.has("crew_candidates") && !fields.isNull("crew_candidates") && crew == null) {
                 throw new IllegalArgumentException("crew_candidates должен быть JSON-массивом.");
             }
-            int unratedCrew = 0;
             if (crew != null) {
+                if (crewCatalogController == null) throw new IllegalArgumentException("Официальный каталог экипажа не загружен.");
                 for (int i = 0; i < crew.length(); i++) {
                     JSONObject member = crew.optJSONObject(i);
-                    if (member == null) {
-                        throw new IllegalArgumentException("Каждый кандидат экипажа должен быть JSON-объектом.");
-                    }
+                    if (member == null) throw new IllegalArgumentException("Каждый кандидат экипажа должен быть JSON-объектом.");
+                    String id = member.optString("id", "").trim();
                     String name = member.optString("name", "").trim();
-                    if (name.isEmpty()) {
-                        throw new IllegalArgumentException("У кандидата экипажа должно быть имя.");
+                    if (id.isEmpty() && name.isEmpty()) {
+                        throw new IllegalArgumentException("У кандидата экипажа должно быть официальное ID или точное имя.");
                     }
-                    if (!member.has("rating") || member.isNull("rating")) {
-                        unratedCrew++;
-                        continue;
-                    }
-                    int rating = requiredInteger(member, "rating");
-                    CrewCandidate candidate = new CrewCandidate(name, rating);
-                    crewLines.add(candidate.getName() + "=" + candidate.getRating());
+                    CrewDesign matched = findOfficialCrew(id, name);
+                    if (!crewIds.contains(matched.getId())) crewIds.add(matched.getId());
+                    if (member.has("rating") && !member.isNull("rating")) ignoredManualRatings = true;
                 }
-            }
-            if (!crewLines.isEmpty()) {
-                applied.add("экипаж");
+                if (crewIds.size() > 2) {
+                    throw new IllegalArgumentException("Автоматически выбрано больше двух персонажей. Отберите пару вручную в официальном каталоге.");
+                }
+                if (!crewIds.isEmpty()) {
+                    crewCatalogController.selectCrewIds(crewIds);
+                    applied.add("экипаж по официальным ID");
+                }
             }
 
             Object rawBattleResult = fields.opt("battle_result");
-            if (rawBattleResult != null && rawBattleResult != JSONObject.NULL
-                    && !(rawBattleResult instanceof String)) {
+            if (rawBattleResult != null && rawBattleResult != JSONObject.NULL && !(rawBattleResult instanceof String)) {
                 throw new IllegalArgumentException("battle_result должен быть строкой.");
             }
             String battleResult = fields.optString("battle_result", "unknown");
@@ -1749,39 +1839,25 @@ public final class MainActivity extends Activity {
                 throw new IllegalArgumentException("battle_result должен быть win, loss или unknown.");
             }
 
-            if (applied.isEmpty() && unratedCrew == 0) {
-                resultView.setText("В проверенных данных нет команд, оценённого экипажа или результата боя.");
+            if (applied.isEmpty()) {
+                resultView.setText("В проверенных данных нет команд ИИ, сопоставленных персонажей или результата боя.");
                 return;
             }
             if (!recognizedCommands.isEmpty()) {
                 JSONArray updatedScript = new JSONArray();
                 for (int i = 0; i < currentScript.length(); i++) {
                     JSONObject existing = currentScript.optJSONObject(i);
-                    if (existing != null) {
-                        updatedScript.put(existing);
-                    }
+                    if (existing != null) updatedScript.put(existing);
                 }
-                for (JSONObject recognized : recognizedCommands) {
-                    updatedScript.put(recognized);
-                }
+                for (JSONObject recognized : recognizedCommands) updatedScript.put(recognized);
                 currentScript = updatedScript;
                 persistAiScript();
                 renderAiScript();
             }
-            if (!crewLines.isEmpty()) {
-                crewInput.setText(String.join("\n", crewLines));
-            }
-            if (outcomeSelection >= 0) {
-                outcomeSpinner.setSelection(outcomeSelection);
-            }
-            String message = applied.isEmpty()
-                    ? "Нечего перенести в форму."
-                    : "Заполнено: " + String.join(", ", applied) + ".";
-            if (unratedCrew > 0) {
-                message += " Кандидатов без видимой оценки пропущено: " + unratedCrew
-                        + "; укажите их оценки вручную.";
-            }
-            message += " Данные не сохранены; проверьте форму и сохраните бой отдельно.";
+            if (outcomeSelection >= 0) outcomeSpinner.setSelection(outcomeSelection);
+            String message = "Заполнено: " + String.join(", ", applied) + ".";
+            if (ignoredManualRatings) message += " Поля rating проигнорированы: характеристики берутся только из официального каталога.";
+            message += " Данные не сохранены; проверьте выбор и сохраните бой отдельно.";
             resultView.setText(message);
         } catch (org.json.JSONException error) {
             resultView.setText("Исправьте JSON распознанных полей перед применением: " + error.getMessage());
@@ -1790,19 +1866,22 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private static int requiredInteger(JSONObject object, String key) {
-        Object value = object.opt(key);
-        if (!(value instanceof Number)) {
-            throw new IllegalArgumentException(key + " должен быть целым числом.");
+    private CrewDesign findOfficialCrew(String id, String name) {
+        if (crewCatalogController == null) throw new IllegalArgumentException("Официальный каталог экипажа не загружен.");
+        if (!id.isEmpty()) {
+            CrewDesign byId = crewCatalogController.getCatalog().getCharacter(id);
+            if (byId == null) throw new IllegalArgumentException("ID экипажа отсутствует в официальном каталоге: " + id);
+            return byId;
         }
-        double numericValue = ((Number) value).doubleValue();
-        if (numericValue != Math.rint(numericValue)
-                || numericValue < Integer.MIN_VALUE
-                || numericValue > Integer.MAX_VALUE) {
-            throw new IllegalArgumentException(key + " должен быть целым числом.");
+        List<CrewDesign> matches = new ArrayList<>();
+        for (CrewDesign design : crewCatalogController.getCatalog().getCharacters()) {
+            if (name.equalsIgnoreCase(design.getNameEn()) || name.equalsIgnoreCase(design.getNameRu())) matches.add(design);
         }
-        return (int) numericValue;
+        if (matches.isEmpty()) throw new IllegalArgumentException("Персонаж не найден в официальном каталоге: " + name);
+        if (matches.size() > 1) throw new IllegalArgumentException("Имя неоднозначно в официальном каталоге: " + name + ". Укажите числовой ID.");
+        return matches.get(0);
     }
+
 
     private static JSONObject findCatalogEntry(Map<String, JSONObject> entries, String name) {
         String normalized = name.trim().toLowerCase(Locale.ROOT);
@@ -1851,86 +1930,40 @@ public final class MainActivity extends Activity {
         startActivityForResult(intent, PICK_IMAGE);
     }
 
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != PICK_IMAGE || resultCode != RESULT_OK || data == null || data.getData() == null) {
-            return;
-        }
-        Uri imageUri = data.getData();
-        new AlertDialog.Builder(this)
-                .setTitle("Отправить скриншот в Gemini?")
-                .setMessage("Изображение будет передано вашему HTTPS-серверу и сервису Google Gemini для анализа.")
-                .setNegativeButton("Отмена", (dialog, which) -> dialog.dismiss())
-                .setPositiveButton("Отправить", (dialog, which) -> analyzeScreenshot(imageUri))
-                .show();
+        if (requestCode != PICK_IMAGE || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        analyzeScreenshot(data.getData());
     }
 
-    private void analyzeScreenshot(Uri imageUri) {
-        String endpoint = endpointInput.getText().toString().trim();
-        if (!endpoint.startsWith("https://")) {
-            resultView.setText("Укажите HTTPS URL сервера анализа. API-ключ нельзя помещать в приложение.");
-            return;
-        }
-        resultView.setText("Анализирую скриншот…");
-        executor.execute(() -> {
-            try {
-                ContentResolver resolver = getContentResolver();
-                String mime = resolver.getType(imageUri);
-                if (!"image/jpeg".equals(mime) && !"image/png".equals(mime) && !"image/webp".equals(mime)) {
-                    throw new IllegalArgumentException("Поддерживаются только JPEG, PNG и WebP.");
-                }
-                byte[] image = readBounded(resolver.openInputStream(imageUri));
-                JSONObject payload = new JSONObject();
-                payload.put("mime_type", mime);
-                payload.put("image_base64", android.util.Base64.encodeToString(image, android.util.Base64.NO_WRAP));
 
-                HttpsURLConnection connection = (HttpsURLConnection) new URL(endpoint).openConnection();
-                connection.setRequestMethod("POST");
-                connection.setInstanceFollowRedirects(false);
-                connection.setConnectTimeout(10_000);
-                connection.setReadTimeout(45_000);
-                connection.setDoOutput(true);
-                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-                byte[] requestBody = payload.toString().getBytes(StandardCharsets.UTF_8);
-                try (java.io.OutputStream output = connection.getOutputStream()) {
-                    output.write(requestBody);
-                }
-                int status = connection.getResponseCode();
-                InputStream responseStream = status >= 200 && status < 300
-                        ? connection.getInputStream()
-                        : connection.getErrorStream();
-                String response = readText(responseStream);
-                connection.disconnect();
-                if (status < 200 || status >= 300) {
-                    throw new IllegalStateException("Сервер анализа вернул HTTP " + status + ".");
-                }
-                JSONObject result = new JSONObject(response);
-                JSONObject extractedFields = result.optJSONObject("extracted_fields");
-                if (extractedFields == null) {
-                    throw new IllegalStateException("Ответ Gemini не содержит объекта extracted_fields.");
-                }
-                String summary = result.optString("summary", "Проверьте распознанные значения.");
-                String uncertainties = result.optJSONArray("uncertainties") == null
-                        ? "Не указаны"
-                        : result.optJSONArray("uncertainties").toString();
-                runOnUiThread(() -> {
-                    extractionSummaryView.setText(
-                            "Сводка: " + summary + "\nНеуверенные значения: " + uncertainties
-                    );
-                    extractedFieldsInput.setText(extractedFields.toString());
-                    extractionReviewPanel.setVisibility(View.VISIBLE);
-                    resultView.setText("Проверьте и при необходимости исправьте поля перед сохранением.");
-                });
-            } catch (Exception error) {
-                runOnUiThread(() -> resultView.setText("Не удалось проанализировать изображение: " + error.getMessage()));
+    private void analyzeScreenshot(Uri imageUri) {
+        if (localOcrService == null) localOcrService = new LocalOcrService(this);
+        extractionReviewPanel.setVisibility(View.VISIBLE);
+        extractionSummaryView.setText("Подготовка локального Tesseract OCR и языковых моделей eng+rus…");
+        extractedFieldsInput.setText("");
+        resultView.setText("Распознавание выполняется на устройстве.");
+        localOcrService.recognize(imageUri, new LocalOcrService.Callback() {
+            @Override public void onSuccess(LocalOcrService.OcrResult result) {
+                if (isFinishing() || isDestroyed()) return;
+                extractedFieldsInput.setText(result.getText());
+                extractionSummaryView.setText("Tesseract eng+rus. Уверенность: " + result.getConfidence()
+                        + "%. Размер изображения: " + result.getWidth() + "×" + result.getHeight()
+                        + ". Проверьте распознанный текст и нажмите «Сопоставить OCR с каталогом».");
+                resultView.setText("Текст извлечён локально. Ничего не применено автоматически.");
+            }
+            @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                extractionSummaryView.setText(message);
+                resultView.setText(message);
             }
         });
     }
 
-    private static byte[] readBounded(InputStream stream) throws Exception {
-        return readBounded(stream, MAX_IMAGE_BYTES);
-    }
+
+
 
     private static byte[] readBounded(InputStream stream, int maximumBytes) throws Exception {
         if (stream == null) {
@@ -1952,117 +1985,17 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private static String readText(InputStream stream) throws Exception {
-        if (stream == null) {
-            return "";
-        }
-        try (InputStream input = stream; ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[4096];
-            int total = 0;
-            int count;
-            while ((count = input.read(buffer)) != -1) {
-                total += count;
-                if (total > MAX_RESPONSE_BYTES) {
-                    throw new IllegalArgumentException("Ответ сервера превышает 1 МБ.");
-                }
-                output.write(buffer, 0, count);
-            }
-            return output.toString(StandardCharsets.UTF_8.name());
-        }
-    }
+
 
     private JSONArray getHistory() throws org.json.JSONException {
         String stored = getSharedPreferences(PREFERENCES, MODE_PRIVATE).getString("history", "[]");
         return new JSONArray(stored);
     }
 
-    private Map<String, com.blacklotos0.pixelstarships.core.CrewFeedback> getFeedbackByCrew()
-            throws org.json.JSONException {
-        Map<String, int[]> totals = new HashMap<>();
-        JSONArray history = getHistory();
-        for (int i = 0; i < history.length(); i++) {
-            JSONObject item = history.optJSONObject(i);
-            if (item == null) {
-                continue;
-            }
-            String playedCrew = item.optString("crew", "");
-            if (playedCrew.isEmpty()) {
-                continue;
-            }
-            String key = playedCrewKey(playedCrew);
-            int[] values = totals.computeIfAbsent(key, ignored -> new int[3]);
-            values[0]++;
-            if (item.optBoolean("won")) {
-                values[1]++;
-            }
-            values[2] += Math.max(1, Math.min(5, item.optInt("rating", 3)));
-        }
-        Map<String, com.blacklotos0.pixelstarships.core.CrewFeedback> feedback = new HashMap<>();
-        for (Map.Entry<String, int[]> entry : totals.entrySet()) {
-            int[] values = entry.getValue();
-            feedback.put(entry.getKey(), new com.blacklotos0.pixelstarships.core.CrewFeedback(
-                    values[0],
-                    values[1],
-                    values[2] / (double) values[0]
-            ));
-        }
-        return feedback;
-    }
 
-    private static void validatePlayedCrew(String playedCrew, List<CrewCandidate> candidates) {
-        String key = playedCrewKey(playedCrew);
-        for (int i = 0; i < candidates.size(); i++) {
-            for (int j = i + 1; j < candidates.size(); j++) {
-                if (key.equals(BattleSimulator.crewKey(
-                        candidates.get(i).getName(),
-                        candidates.get(j).getName()
-                ))) {
-                    return;
-                }
-            }
-        }
-        throw new IllegalArgumentException("Указанный экипаж должен совпадать с одной из пар кандидатов.");
-    }
 
-    private static String playedCrewKey(String playedCrew) {
-        String[] names = playedCrew.split("\\s*\\+\\s*", 2);
-        if (names.length != 2 || names[0].trim().isEmpty() || names[1].trim().isEmpty()) {
-            throw new IllegalArgumentException("Состав боя укажите как Имя + Имя.");
-        }
-        return BattleSimulator.crewKey(names[0], names[1]);
-    }
 
-    private static List<CrewCandidate> parseCandidates(String input) {
-        List<CrewCandidate> candidates = new ArrayList<>();
-        for (String line : input.split("\\R")) {
-            String trimmed = line.trim();
-            if (trimmed.isEmpty()) {
-                continue;
-            }
-            String[] parts = trimmed.split("=", 2);
-            if (parts.length != 2) {
-                throw new IllegalArgumentException("Каждый кандидат должен быть в формате Имя=оценка.");
-            }
-            try {
-                candidates.add(new CrewCandidate(parts[0].trim(), Integer.parseInt(parts[1].trim())));
-            } catch (NumberFormatException error) {
-                throw new IllegalArgumentException("Оценка экипажа должна быть целым числом от 0 до 100.");
-            }
-        }
-        return candidates;
-    }
 
-    private static int readRating(EditText field) {
-        try {
-            int value = Integer.parseInt(field.getText().toString().trim());
-            if (value < 0 || value > 100) {
-                throw new NumberFormatException();
-            }
-            return value;
-        } catch (NumberFormatException error) {
-            throw new IllegalArgumentException("Все оценки должны быть целыми числами от 0 до 100.");
-        }
-    }
 
     private static int readResearch(EditText field) {
         try {

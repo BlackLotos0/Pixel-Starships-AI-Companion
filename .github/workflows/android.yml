@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,25 +13,34 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: ""
-      - name: Install Android SDK
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-python@v7
         with:
-          gradle-version: "8.9"
+          python-version: "3.12"
+      - name: Validate AI catalogue
+        run: python3 scripts/validate_ai_catalog.py
+      - name: Validate official crew catalogue
+        run: python3 scripts/validate_official_crew_catalog.py
+      - name: Test catalogue sync scripts
+        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-35" "build-tools;36.0.0"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "9.9.4"
       - name: Test core and build debug APK
-        run: gradle :core:selfTest :app:assembleDebug
-      - name: Test Gemini service
-        run: python3 -m unittest discover -s service -v
+        run: gradle :core:selfTest :app:testDebugUnitTest :app:assembleDebug
+      - name: Validate offline OCR assets
+        run: python3 scripts/validate_local_ocr_assets.py
       - name: Publish debug APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pixel-starships-companion-debug
           path: app/build/outputs/apk/debug/app-debug.apk

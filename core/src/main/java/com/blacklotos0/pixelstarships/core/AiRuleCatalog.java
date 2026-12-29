@@ -2,76 +2,98 @@ package com.blacklotos0.pixelstarships.core;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
+/** Immutable lookup model for the bundled local reference catalogue. C/A codes are local indexes, not game IDs. */
 public final class AiRuleCatalog {
-    private static final Map<Integer, Entry> CONDITIONS;
-    private static final Map<Integer, Entry> ACTIONS;
+    private final Map<String, Entry> conditions;
+    private final Map<String, Entry> actions;
 
-    static {
-        Map<Integer, Entry> conditions = new HashMap<>();
-        add(conditions, 1, "None", 0);
-        add(conditions, 18, "Enemy Ship has Shields", 0);
-        add(conditions, 33, "Friendly Room HP < 100%", 0);
-        add(conditions, 53, "Current HP <= 50%", 94);
-        add(conditions, 54, "Current HP <= 25%", 95);
-        add(conditions, 69, "Target Room HP < 100%", 96);
-        add(conditions, 70, "Target Room Has Enemy Crew", 96);
-        add(conditions, 74, "Target Room Destroyed", 96);
-        CONDITIONS = Collections.unmodifiableMap(conditions);
-
-        Map<Integer, Entry> actions = new HashMap<>();
-        add(actions, 3, "Increase Power By 1", 0);
-        add(actions, 6, "Target Enemy Shield Room", 0);
-        add(actions, 21, "Target Random Enemy Room", 0);
-        add(actions, 29, "Target Condition Room", 0);
-        add(actions, 34, "Use Special Power", 0);
-        add(actions, 58, "Do Not Use Special Power", 0);
-        add(actions, 85, "Skip Next Power Action", 213);
-        add(actions, 86, "Skip Next Target Action", 213);
-        add(actions, 87, "Skip Next Ammo Action", 213);
-        add(actions, 88, "Skip Next Special Power Action", 213);
-        ACTIONS = Collections.unmodifiableMap(actions);
+    public AiRuleCatalog(List<Entry> conditions, List<Entry> actions) {
+        this.conditions = index(conditions, "C");
+        this.actions = index(actions, "A");
     }
 
-    private AiRuleCatalog() {
+    private static Map<String, Entry> index(List<Entry> entries, String expectedPrefix) {
+        if (entries == null) {
+            throw new IllegalArgumentException("Catalogue entries must not be null.");
+        }
+        Map<String, Entry> indexed = new HashMap<>();
+        for (Entry entry : entries) {
+            if (entry == null) {
+                throw new IllegalArgumentException("Catalogue must not contain null entries.");
+            }
+            if (!entry.getId().matches(expectedPrefix + "[0-9]{3,}")) {
+                throw new IllegalArgumentException("Unexpected catalogue code: " + entry.getId());
+            }
+            if (indexed.put(entry.getId(), entry) != null) {
+                throw new IllegalArgumentException("Duplicate catalogue code: " + entry.getId());
+            }
+        }
+        return Collections.unmodifiableMap(indexed);
     }
 
-    public static Entry condition(int id) {
-        return CONDITIONS.get(id);
+    public Entry condition(String code) {
+        return conditions.get(normalize(code));
     }
 
-    public static Entry action(int id) {
-        return ACTIONS.get(id);
+    public Entry action(String code) {
+        return actions.get(normalize(code));
     }
 
-    public static int conditionCount() {
-        return CONDITIONS.size();
+    public int conditionCount() {
+        return conditions.size();
     }
 
-    public static int actionCount() {
-        return ACTIONS.size();
+    public int actionCount() {
+        return actions.size();
     }
 
-    private static void add(Map<Integer, Entry> destination, int id, String name, int requiredResearch) {
-        destination.put(id, new Entry(name, requiredResearch));
+    private static String normalize(String code) {
+        return code == null ? "" : code.trim();
     }
 
     public static final class Entry {
-        private final String name;
-        private final int requiredResearch;
+        private final String id;
+        private final String nameEn;
+        private final String nameRu;
+        private final String requiredResearch;
+        private final String description;
+        private final boolean semanticsVerified;
+        private final String source;
+        private final String descriptionSourceClass;
+        private final String descriptionSourceUrl;
 
-        private Entry(String name, int requiredResearch) {
-            this.name = name;
-            this.requiredResearch = requiredResearch;
+        public Entry(String id, String nameEn, String nameRu, String requiredResearch,
+                     String description, boolean semanticsVerified, String source,
+                     String descriptionSourceClass, String descriptionSourceUrl) {
+            this.id = normalize(id);
+            this.nameEn = normalize(nameEn);
+            this.nameRu = normalize(nameRu);
+            this.requiredResearch = normalize(requiredResearch);
+            this.description = normalize(description);
+            this.semanticsVerified = semanticsVerified;
+            this.source = normalize(source);
+            this.descriptionSourceClass = normalize(descriptionSourceClass);
+            this.descriptionSourceUrl = normalize(descriptionSourceUrl);
+            if (this.id.isEmpty() || this.nameEn.isEmpty()) {
+                throw new IllegalArgumentException("Catalogue code and English label are required.");
+            }
         }
 
-        public String getName() {
-            return name;
-        }
+        public String getId() { return id; }
+        public String getNameEn() { return nameEn; }
+        public String getNameRu() { return nameRu; }
+        public String getRequiredResearch() { return requiredResearch; }
+        public String getDescription() { return description; }
+        public boolean isSemanticsVerified() { return semanticsVerified; }
+        public String getSource() { return source; }
+        public String getDescriptionSourceClass() { return descriptionSourceClass; }
+        public String getDescriptionSourceUrl() { return descriptionSourceUrl; }
 
-        public int getRequiredResearch() {
-            return requiredResearch;
+        public String getDisplayName() {
+            return nameRu.isEmpty() ? nameEn : nameRu;
         }
     }
 }
