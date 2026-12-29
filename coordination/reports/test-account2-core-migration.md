@@ -4,7 +4,7 @@
 **Implementation branch:** `feature/account2-core-migration-pr`  
 **Coordination branch:** `feature/chat-coordination-layer`  
 **Claim:** `coordination/active/openai-gpt6-core-migration.json`  
-**Implementation status:** In progress; verification is incomplete.
+**Implementation status:** Partially implemented; blocked pending maintainer approval for the app migration test dependency and fresh PR CI.
 
 ## Scope reviewed
 
@@ -78,4 +78,4 @@ The task's allowed source/test paths were respected. No UI navigation, Research 
 
 1. Obtain a working checkout or CI execution path and run the coordination guard and focused Core tests.
 2. Resolve the app test-harness scope gap and add migration tests for v1→v2, malformed/partial records, idempotency, future schemas, and `ctx`/legacy conflicts.
-3. Review the final diff and open a PR for owner review. Do not merge.
+3. Review the final diff and fresh PR CI on [PR #24](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/pull/24). Do not merge.
