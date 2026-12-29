@@ -291,7 +291,7 @@ void addScenarioComparison(LinearLayout page, Supplier<Map<String, String>> desc
             JSONArray history = getHistory();
             for (int i = 0; i < history.length(); i++) {
                 JSONObject item = history.optJSONObject(i);
-                if (item == null || !BattleHistoryProfileMatcher.belongsToProfile(item.optString("profile", ""), profile)) continue;
+                if (!isUsableHistoryRecord(item) || !BattleHistoryProfileMatcher.belongsToProfile(item.optString("profile", ""), profile)) continue;
                 int[] stats = totals.get(item.optString("rules", ""));
                 if (stats == null) continue;
                 stats[1]++;
@@ -344,12 +344,18 @@ private void refreshHistoryViews() {
                 String profile = item.optString("profile", "Старые записи без профиля");
                 if (!"Все профили".equals(filter) && !filter.equals(profile)) continue;
                 visibleHistoryIndices.add(i);
-                String outcome = item.optBoolean("won") ? "Победа" : "Поражение";
+                String status = historyRecordStatus(item);
                 String when = DateFormat.getDateTimeInstance().format(new Date(item.optLong("timestamp", 0)));
-                String label = when + " • " + outcome + " • " + item.optString("crew", "Экипаж не указан") + " • " + profile;
-                String note = item.optString("note", ""); String reason = item.optString("loss_reason", "");
-                if (!note.isEmpty()) label += " • " + note;
-                if (!reason.isEmpty()) label += " • Причина: " + reason;
+                String label;
+                if (status != null) {
+                    label = when + " • ⚠ " + status + " • " + profile;
+                } else {
+                    String outcome = item.optBoolean("won") ? "Победа" : "Поражение";
+                    label = when + " • " + outcome + " • " + item.optString("crew", "Экипаж не указан") + " • " + profile;
+                    String note = item.optString("note", ""); String reason = item.optString("loss_reason", "");
+                    if (!note.isEmpty()) label += " • " + note;
+                    if (!reason.isEmpty()) label += " • Причина: " + reason;
+                }
                 labels.add(label);
             }
         } catch (JSONException error) { resultSink.accept("Не удалось прочитать историю: " + error.getMessage()); }
@@ -552,13 +558,43 @@ JSONArray getHistory() throws org.json.JSONException {
         return context;
     }
 
+
+    private static String historyRecordStatus(JSONObject item) {
+        if (item == null) return "Повреждённая запись";
+        int schema = readSchemaVersion(item, "schema", 1);
+        int recordVersion = readSchemaVersion(item, "record_version", 1);
+        if (!BattleContext.isMigratableSchemaVersion(schema)
+                || !BattleContext.isMigratableSchemaVersion(recordVersion)) {
+            return "Неподдерживаемая версия записи";
+        }
+        if (item.has("ctx") && item.has("model_context")) return "Конфликт ctx и model_context";
+        if (item.has("ctx")) {
+            JSONObject context = item.optJSONObject("ctx");
+            int contextVersion = readSchemaVersion(context, "schema", -1);
+            if (!BattleContext.isSupportedSchemaVersion(contextVersion)) {
+                return "Неподдерживаемая версия контекста";
+            }
+            if (!isValidV2Context(context)) return "Повреждённый контекст";
+        } else if (item.has("model_context")) {
+            return "Не удалось безопасно мигрировать старый контекст";
+        }
+        if (schema != BattleContext.SCHEMA_VERSION || recordVersion != BattleContext.SCHEMA_VERSION) {
+            return "Неполная миграция записи";
+        }
+        return null;
+    }
+
+    private static boolean isUsableHistoryRecord(JSONObject item) {
+        return historyRecordStatus(item) == null;
+    }
+
 Map<String, com.blacklotos0.pixelstarships.core.CrewFeedback> getFeedbackByCrew()
             throws org.json.JSONException {
         List<com.blacklotos0.pixelstarships.core.CrewFeedbackAggregator.BattleRecord> records = new ArrayList<>();
         JSONArray history = getHistory();
         for (int i = 0; i < history.length(); i++) {
             JSONObject item = history.optJSONObject(i);
-            if (item == null) continue;
+            if (!isUsableHistoryRecord(item)) continue;
             records.add(new com.blacklotos0.pixelstarships.core.CrewFeedbackAggregator.BattleRecord(
                     item.optString("rules", ""), item.optString("profile", ""),
                     item.optString("crew", ""), item.optBoolean("won"), item.optInt("rating", 3),
@@ -578,7 +614,7 @@ com.blacklotos0.pixelstarships.core.CrewLearningModel getLearningModel() throws 
     String profile = preferences.getString("user_ship_profiles", "active_profile", "Мой профиль");
     long reset = getLearningResetTimestamp(rules, profile);
     for (int i = 0; i < history.length(); i++) {
-        JSONObject item = history.optJSONObject(i); if (item == null) continue;
+        JSONObject item = history.optJSONObject(i); if (!isUsableHistoryRecord(item)) continue;
         long timestamp = item.optLong("timestamp", 0L);
         if (reset > 0L && (timestamp == 0L || timestamp <= reset)) continue;
         JSONObject context = item.optJSONObject("ctx");
@@ -609,7 +645,7 @@ Map<String, com.blacklotos0.pixelstarships.core.CrewMemberFeedback> getFeedbackB
     JSONArray history = getHistory();
     for (int i = 0; i < history.length(); i++) {
         JSONObject item = history.optJSONObject(i);
-        if (item == null) continue;
+        if (!isUsableHistoryRecord(item)) continue;
         records.add(new com.blacklotos0.pixelstarships.core.CrewFeedbackAggregator.BattleRecord(
                 item.optString("rules", ""), item.optString("profile", ""),
                 item.optString("crew", ""), item.optBoolean("won"), item.optInt("rating", 3),
