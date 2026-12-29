@@ -149,7 +149,7 @@ public final class MainActivity extends Activity {
         simulatorController = new SimulatorController(this, preferences, historyController, message -> {
             if (resultView != null) resultView.setText(message);
         }, () -> aiEditor.currentScriptKey(), () -> shipBuilderController.currentSnapshot(), () -> aiEditor.currentScriptSnapshot(),
-                () -> historyController.getLearningModelSafe());
+                () -> historyController.getLearningModelSafe(), () -> shipBuilderController.availableShipSnapshots());
 
         aiPage.addView(aiEditor.createView());
         historyController.addScenarioComparison(aiPage, aiEditor::scenarioDescriptors);
@@ -160,6 +160,7 @@ public final class MainActivity extends Activity {
         historyController.addCrewField(crewPage);
         simulatorController.addComparisonFields(crewPage);
         simulatorController.addCompareButton(crewPage);
+        simulatorController.addBattleControls(crewPage);
         addButton(crewPage, "Загрузить гипотезы из GitHub и проверить симулятор").setOnClickListener(view -> {
             if (resultView != null) resultView.setText("Загружаю отчёт анализа из GitHub…");
             executor.execute(() -> {

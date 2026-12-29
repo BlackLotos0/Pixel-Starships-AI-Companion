@@ -13,6 +13,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.text.InputType;
 import android.view.View;
 
 import com.blacklotos0.pixelstarships.core.RoomDimensions;
@@ -68,6 +69,23 @@ JSONObject currentSnapshot() {
         if (saved == null) return null;
         try { return new JSONObject(saved.toString()); }
         catch (JSONException ignored) { return null; }
+    }
+
+    List<JSONObject> availableShipSnapshots() {
+        List<JSONObject> result = new ArrayList<>();
+        JSONObject current = currentSnapshot();
+        if (current != null) result.add(current);
+        JSONArray saved = readSavedShips(activeProfile());
+        for (int i = 0; i < saved.length(); i++) {
+            JSONObject ship = saved.optJSONObject(i);
+            if (ship == null) continue;
+            boolean duplicate = false;
+            for (JSONObject existing : result) {
+                if (existing.optString("name").equals(ship.optString("name"))) { duplicate = true; break; }
+            }
+            if (!duplicate) result.add(ship);
+        }
+        return result;
     }
 
     void openShipBuilder() {
@@ -394,23 +412,55 @@ JSONObject currentSnapshot() {
                 grid.setCellListener((column, row) -> {
                     int existingIndex = roomAtCell(placements[0], column, row);
                     if (existingIndex >= 0) {
-                        new AlertDialog.Builder(activity)
-                                .setMessage("Убрать этот отсек из макета?")
-                                .setNegativeButton("Оставить", null)
-                                .setPositiveButton("Убрать", (alert, which) -> {
-                                    pushUndo.run();
-                                    JSONArray updated = new JSONArray();
-                                    for (int i = 0; i < placements[0].length(); i++) {
-                                        if (i != existingIndex) {
-                                            updated.put(placements[0].optJSONObject(i));
-                                        }
-                                    }
-                                    placements[0] = updated;
-                                    grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
-                                    updateRoomLimitStatus.run();
-                                    saveDraft.run();
+                        JSONObject existingRoom = placements[0].optJSONObject(existingIndex);
+                        LinearLayout settings = new LinearLayout(activity);
+                        settings.setOrientation(LinearLayout.VERTICAL);
+                        settings.setPadding(dp(20), dp(8), dp(20), dp(4));
+                        EditText power = new EditText(activity); power.setSingleLine(true); power.setInputType(InputType.TYPE_CLASS_NUMBER);
+                        power.setHint("Power 0–6 (пусто = неизвестно)"); power.setText(existingRoom.has("power") ? String.valueOf(existingRoom.optInt("power")) : ""); settings.addView(power);
+                        EditText priority = new EditText(activity); priority.setSingleLine(true); priority.setInputType(InputType.TYPE_CLASS_NUMBER);
+                        priority.setHint("Priority 1–50 (пусто = неизвестно)"); priority.setText(existingRoom.has("priority") ? String.valueOf(existingRoom.optInt("priority")) : ""); settings.addView(priority);
+                        EditText hp = new EditText(activity); hp.setSingleLine(true); hp.setInputType(InputType.TYPE_CLASS_NUMBER);
+                        hp.setHint("HP отсека (только подтверждённое значение)"); hp.setText(existingRoom.has("hp") ? String.valueOf(existingRoom.optInt("hp")) : ""); settings.addView(hp);
+                        EditText damage = new EditText(activity); damage.setSingleLine(true); damage.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                        damage.setHint("Урон оружия (только подтверждённое значение)"); damage.setText(existingRoom.has("weapon_damage") ? String.valueOf(existingRoom.optDouble("weapon_damage")) : ""); settings.addView(damage);
+                        Spinner target = new Spinner(activity); List<String> targetLabels = new ArrayList<>(); List<String> targetIds = new ArrayList<>();
+                        targetLabels.add("Цель не выбрана"); targetIds.add(""); int targetSelection = 0;
+                        for (int ri = 0; ri < placements[0].length(); ri++) {
+                            JSONObject candidate = placements[0].optJSONObject(ri); if (candidate == null || ri == existingIndex) continue;
+                            String targetId = candidate.optString("id", candidate.optString("name")) + "@" + candidate.optInt("x", 0) + "," + candidate.optInt("y", 0);
+                            targetIds.add(targetId); targetLabels.add(candidate.optString("name", "Отсек") + " @" + candidate.optInt("x", 0) + "," + candidate.optInt("y", 0));
+                            if (targetId.equals(existingRoom.optString("target_room_id"))) targetSelection = targetIds.size() - 1;
+                        }
+                        target.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, targetLabels));
+                        target.setSelection(targetSelection); settings.addView(target);
+                        new AlertDialog.Builder(activity).setTitle("Боевые параметры: " + existingRoom.optString("name"))
+                                .setView(settings)
+                                .setNegativeButton("Отмена", null)
+                                .setNeutralButton("Убрать отсек", (alert, which) -> {
+                                    pushUndo.run(); JSONArray updated = new JSONArray();
+                                    for (int i = 0; i < placements[0].length(); i++) if (i != existingIndex) updated.put(placements[0].optJSONObject(i));
+                                    placements[0] = updated; grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
+                                    updateRoomLimitStatus.run(); saveDraft.run();
                                 })
-                                .show();
+                                .setPositiveButton("Сохранить параметры", (alert, which) -> {
+                                    try {
+                                        String powerValue = power.getText().toString().trim(), priorityValue = priority.getText().toString().trim();
+                                        String hpValue = hp.getText().toString().trim(), damageValue = damage.getText().toString().trim();
+                                        if (!powerValue.isEmpty() && (Integer.parseInt(powerValue) < 0 || Integer.parseInt(powerValue) > 6)) throw new IllegalArgumentException("Power должен быть от 0 до 6.");
+                                        if (!priorityValue.isEmpty() && (Integer.parseInt(priorityValue) < 1 || Integer.parseInt(priorityValue) > 50)) throw new IllegalArgumentException("Priority должен быть от 1 до 50.");
+                                        if (!hpValue.isEmpty() && Integer.parseInt(hpValue) <= 0) throw new IllegalArgumentException("HP должен быть положительным.");
+                                        if (!damageValue.isEmpty() && Double.parseDouble(damageValue.replace(',', '.')) < 0) throw new IllegalArgumentException("Урон не может быть отрицательным.");
+                                        pushUndo.run();
+                                        if (powerValue.isEmpty()) existingRoom.remove("power"); else existingRoom.put("power", Integer.parseInt(powerValue));
+                                        if (priorityValue.isEmpty()) existingRoom.remove("priority"); else existingRoom.put("priority", Integer.parseInt(priorityValue));
+                                        if (hpValue.isEmpty()) existingRoom.remove("hp"); else existingRoom.put("hp", Integer.parseInt(hpValue));
+                                        if (damageValue.isEmpty()) existingRoom.remove("weapon_damage"); else existingRoom.put("weapon_damage", Double.parseDouble(damageValue.replace(',', '.')));
+                                        String targetId = targetIds.get(target.getSelectedItemPosition());
+                                        if (targetId.isEmpty()) existingRoom.remove("target_room_id"); else existingRoom.put("target_room_id", targetId);
+                                        saveDraft.run(); builderStatus.setText("Боевые параметры сохранены. Пустые значения остаются неизвестными для симулятора.");
+                                    } catch (Exception error) { builderStatus.setText("Параметры не сохранены: " + error.getMessage()); }
+                                }).show();
                         return;
                     }
                     int selectedRoomIndex = roomsSpinner.getSelectedItemPosition();

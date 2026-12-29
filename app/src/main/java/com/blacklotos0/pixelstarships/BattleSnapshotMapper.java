@@ -1,0 +1,111 @@
+package com.blacklotos0.pixelstarships;
+
+import android.content.Context;
+import com.blacklotos0.pixelstarships.core.BattleShipModel;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.json.JSONException;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Converts the exact ship layout and evidence catalogs into a typed battle input. */
+final class BattleSnapshotMapper {
+    static final class Result {
+        final BattleShipModel ship; final List<String> limitations;
+        Result(BattleShipModel ship,List<String> limitations) { this.ship=ship; this.limitations=limitations; }
+    }
+    private static final Pattern NUMBER=Pattern.compile("([0-9]+(?:[.,][0-9]+)?)\\s*с");
+    private final Map<String,Energy> energy=new HashMap<>();
+    private final Map<String,Timer> timers=new HashMap<>();
+
+    BattleSnapshotMapper(Context context) {
+        loadEnergy(context); loadTimers(context);
+    }
+    Result map(JSONObject snapshot,String shipId) {
+        List<BattleShipModel.Room> rooms=new ArrayList<>(); List<String> limitations=new ArrayList<>();
+        if (snapshot==null) return new Result(null,java.util.Collections.singletonList("Ship snapshot отсутствует."));
+        JSONArray placements=snapshot.optJSONArray("rooms");
+        if (placements==null) placements=new JSONArray();
+        for (int i=0;i<placements.length();i++) {
+            JSONObject item=placements.optJSONObject(i); if (item==null) continue;
+            String name=item.optString("name","").trim(); int level=item.optInt("level",0);
+            if (name.isEmpty()) { limitations.add("Room row "+i+": пустое имя."); continue; }
+            int x=item.optInt("x",0),y=item.optInt("y",0);
+            String id=item.optString("id",name)+"@"+x+","+y;
+            Energy known=energy.get(key(name,level));
+            Integer generator=known!=null && "generator".equalsIgnoreCase(known.role)?known.power:null;
+            int requested=item.has("power")?item.optInt("power",-1):-1;
+            int priority=item.has("priority")?item.optInt("priority",0):0;
+            Integer hp=item.has("hp") && item.optInt("hp",0)>0?item.optInt("hp"):null;
+            if (known==null) limitations.add(name+" Lv"+level+": exact energy record отсутствует.");
+            if (generator==null && (requested<0 || priority<1 || priority>50)) limitations.add(name+" Lv"+level+": фактические Power/Priority не заданы (Power="+requested+", Priority="+priority+").");
+            Timer timer=timers.get(name.toLowerCase(Locale.ROOT));
+            Double damage=item.has("weapon_damage")?item.optDouble("weapon_damage",-1): -1;
+            BattleShipModel.Weapon weapon=null;
+            if (timer!=null && timer.reloadTicks>0) {
+                weapon=new BattleShipModel.Weapon(timer.reloadTicks,timer.cooldownTicks,damage>=0?damage:null,item.optString("damage_type",""));
+            } else if (isWeaponName(name)) limitations.add(name+": подтверждённый reload timer отсутствует; оружейный цикл пропущен.");
+            if (weapon!=null && damage<0) limitations.add(name+": урон не задан; выстрелы не уменьшают HP.");
+            if (hp==null) limitations.add(name+": HP не задано; уничтожение этого отсека не рассчитывается.");
+            try {
+                rooms.add(new BattleShipModel.Room(id,name,item.optString("type",""),level,x,y,
+                        item.optInt("width",0),item.optInt("height",0),requested,priority,generator,hp,
+                        item.optString("target_room_id",""),weapon));
+            } catch (IllegalArgumentException error) { limitations.add(name+": "+error.getMessage()); }
+        }
+        if (rooms.isEmpty()) limitations.add("В макете нет пригодных для симуляции отсеков.");
+        return new Result(new BattleShipModel(shipId,snapshot.optString("name","Ship"),rooms),limitations);
+    }
+    private void loadEnergy(Context context) {
+        try {
+            JSONObject root=new JSONObject(readAsset(context,"room-energy-snapshot.json")); JSONArray rows=root.optJSONArray("records");
+            if (rows==null) return;
+            for (int i=0;i<rows.length();i++) { JSONObject row=rows.optJSONObject(i); if(row==null)continue;
+                JSONArray levels=row.optJSONArray("levels"); if(levels==null)continue;
+                for(int j=0;j<levels.length();j++) energy.put(key(row.optString("name"),levels.optInt(j)),
+                        new Energy(row.optInt("power"),row.optString("role")));
+            }
+        } catch(Exception ignored) { }
+    }
+    private void loadTimers(Context context) {
+        try {
+            JSONObject root=new JSONObject(readAsset(context,"room-catalog-snapshot.json")); JSONArray rows=root.optJSONArray("records");
+            if(rows==null)return;
+            for(int i=0;i<rows.length();i++) { JSONObject row=rows.optJSONObject(i); if(row==null)continue;
+                String section=row.optString("section",""); String values=row.optString("values","");
+                if(!section.equals("Оружие и атакующие системы"))continue;
+                Double reload=parseSeconds(values,"Reload Time="); Double cooldown=parseSeconds(values,"Room Cooldown=");
+                if(reload!=null && reload>0) timers.put(row.optString("room","").toLowerCase(Locale.ROOT),
+                        new Timer((int)Math.round(reload*ShipBattleEngineTicks.VALUE),cooldown==null?0:(int)Math.round(cooldown*ShipBattleEngineTicks.VALUE)));
+            }
+        } catch(Exception ignored) { }
+    }
+    private static Double parseSeconds(String text,String key) {
+        int start=text.indexOf(key); if(start<0)return null; int end=text.indexOf(';',start); if(end<0)end=text.length();
+        Matcher matcher=NUMBER.matcher(text.substring(start+key.length(),end)); if(!matcher.find())return null;
+        try{return Double.parseDouble(matcher.group(1).replace(',','.'));}catch(NumberFormatException error){return null;}
+    }
+    private static boolean isWeaponName(String name) {
+        String n=name.toLowerCase(Locale.ROOT);
+        return n.contains("cannon")||n.contains("laser")||n.contains("bolter")||n.contains("railgun")||n.contains("coilgun")
+                ||n.contains("phaser")||n.contains("disruptor")||n.contains("irradiator")||n.contains("launcher")||n.contains("blaster");
+    }
+    private static String key(String name,int level){return name.trim().toLowerCase(Locale.ROOT)+"#"+level;}
+    private static String readAsset(Context context,String name)throws Exception {
+        try(InputStream in=context.getAssets().open(name);ByteArrayOutputStream out=new ByteArrayOutputStream()) {
+            byte[] buffer=new byte[8192];int count;while((count=in.read(buffer))!=-1)out.write(buffer,0,count);
+            return out.toString(StandardCharsets.UTF_8.name());
+        }
+    }
+    private static final class Energy { final int power; final String role; Energy(int p,String r){power=p;role=r;} }
+    private static final class Timer { final int reloadTicks,cooldownTicks; Timer(int r,int c){reloadTicks=r;cooldownTicks=c;} }
+    private static final class ShipBattleEngineTicks { static final int VALUE=40; }
+}

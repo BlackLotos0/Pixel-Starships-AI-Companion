@@ -3,6 +3,10 @@ package com.blacklotos0.pixelstarships;
 import android.widget.EditText;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.Spinner;
+import android.widget.ArrayAdapter;
+import android.widget.TextView;
+import android.text.InputType;
 
 import com.blacklotos0.pixelstarships.core.BattleSimulator;
 import com.blacklotos0.pixelstarships.core.BattleContext;
@@ -35,6 +39,10 @@ final class SimulatorController {
     private final Supplier<JSONObject> shipSnapshotSupplier;
     private final Supplier<JSONArray> aiScriptSupplier;
     private final Supplier<com.blacklotos0.pixelstarships.core.CrewLearningModel> learningModelSupplier;
+    private final Supplier<List<JSONObject>> shipSnapshotsSupplier;
+    private Spinner opponentShipSpinner;
+    private EditText battleDurationInput;
+    private final List<JSONObject> opponentShips = new ArrayList<>();
     private EditText crewInput;
     private EditText newCrewMemberInput;
     private LinearLayout rosterContainer;
@@ -56,6 +64,71 @@ final class SimulatorController {
         this.shipSnapshotSupplier = shipSnapshotSupplier;
         this.aiScriptSupplier = aiScriptSupplier;
         this.learningModelSupplier = learningModelSupplier;
+        this.shipSnapshotsSupplier = shipSnapshotsSupplier;
+    }
+
+    void addBattleControls(LinearLayout page) {
+        host.addHeading(page, "Боевая симуляция двух макетов");
+        TextView description = new TextView(host);
+        description.setText("Первый корабль — текущий активный макет. Второй — отдельный сохранённый макет этого профиля.");
+        page.addView(description);
+        opponentShipSpinner = new Spinner(host);
+        page.addView(opponentShipSpinner);
+        battleDurationInput = host.addField(page, "Длительность боя (секунд)", "180", true);
+        Button run = host.addButton(page, "Запустить симуляцию двух кораблей");
+        refreshOpponentShips();
+        run.setOnClickListener(view -> runShipBattle());
+    }
+
+    private void refreshOpponentShips() {
+        if (opponentShipSpinner == null) return;
+        opponentShips.clear();
+        JSONObject own = shipSnapshotSupplier == null ? null : shipSnapshotSupplier.get();
+        List<JSONObject> available = shipSnapshotsSupplier == null ? Collections.<JSONObject>emptyList() : shipSnapshotsSupplier.get();
+        List<String> labels = new ArrayList<>();
+        if (available != null) for (JSONObject ship : available) {
+            if (ship == null) continue;
+            if (own != null && own.optString("name").equals(ship.optString("name"))) continue;
+            opponentShips.add(ship);
+            labels.add(ship.optString("name", "Корабль") + " • " + (ship.optJSONArray("rooms") == null ? 0 : ship.optJSONArray("rooms").length()) + " отсеков");
+        }
+        if (labels.isEmpty()) labels.add("Нет второго сохранённого корабля");
+        opponentShipSpinner.setAdapter(new ArrayAdapter<>(host, android.R.layout.simple_spinner_dropdown_item, labels));
+    }
+
+    private void runShipBattle() {
+        JSONObject own = shipSnapshotSupplier == null ? null : shipSnapshotSupplier.get();
+        if (own == null) { resultSink.accept("Не найден текущий макет первого корабля."); return; }
+        refreshOpponentShips();
+        int selected = opponentShipSpinner == null ? -1 : opponentShipSpinner.getSelectedItemPosition();
+        if (selected < 0 || selected >= opponentShips.size()) { resultSink.accept("Сначала сохрани второй корабль в текущем профиле."); return; }
+        int seconds;
+        try { seconds = Integer.parseInt(battleDurationInput.getText().toString().trim()); }
+        catch (NumberFormatException error) { resultSink.accept("Длительность боя должна быть целым числом секунд."); return; }
+        if (seconds < 1 || seconds > 1800) { resultSink.accept("Длительность боя: от 1 до 1800 секунд."); return; }
+        try {
+            BattleSnapshotMapper mapper = new BattleSnapshotMapper(host);
+            BattleSnapshotMapper.Result first = mapper.map(own, "ship-A");
+            BattleSnapshotMapper.Result second = mapper.map(opponentShips.get(selected), "ship-B");
+            com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result battle =
+                    new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship, second.ship, seconds * 40, 50);
+            StringBuilder report = new StringBuilder("БОЙ ДВУХ КОРАБЛЕЙ\n")
+                    .append(first.ship.name).append(" против ").append(second.ship.name).append("\n")
+                    .append("Тиков: ").append(battle.ticksRun).append(" (40 тиков/с).\n")
+                    .append("Победитель: ").append(battle.winnerShipId == null ? "не определён (нет Hull HP/условия победы)" : battle.winnerShipId).append("\n")
+                    .append("Событий: ").append(battle.events.size()).append("\n");
+            for (String limitation : first.limitations) report.append("[Корабль A] ").append(limitation).append("\n");
+            for (String limitation : second.limitations) report.append("[Корабль B] ").append(limitation).append("\n");
+            for (String limitation : battle.limitations) report.append("[Бой] ").append(limitation).append("\n");
+            int shown = 0;
+            for (com.blacklotos0.pixelstarships.core.ShipBattleEngine.Event event : battle.events) {
+                if (shown++ >= 80) { report.append("Остальные события скрыты в кратком отчёте.\n"); break; }
+                report.append("t=").append(event.tick).append(" ").append(event.type).append(" ")
+                        .append(event.shipId).append("/").append(event.roomId).append(" → ")
+                        .append(event.targetRoomId).append(": ").append(event.message).append("\n");
+            }
+            resultSink.accept(report.toString());
+        } catch (Exception error) { resultSink.accept("Ошибка симуляции двух кораблей: " + error.getMessage()); }
     }
 
     void addCandidateField(LinearLayout page) {
