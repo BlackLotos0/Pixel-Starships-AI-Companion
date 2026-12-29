@@ -4,10 +4,9 @@ import com.blacklotos0.pixelstarships.core.CrewCatalog;
 import com.blacklotos0.pixelstarships.core.CrewDesign;
 import com.blacklotos0.pixelstarships.data.ai.AiCatalogRepository;
 import com.blacklotos0.pixelstarships.data.ai.AiScriptAnalysisService;
+import com.blacklotos0.pixelstarships.ocr.ScreenshotOcrController;
 import com.blacklotos0.pixelstarships.data.crew.CrewCatalogRepository;
 import com.blacklotos0.pixelstarships.ui.crew.CrewCatalogController;
-import com.blacklotos0.pixelstarships.ocr.LocalOcrService;
-import com.blacklotos0.pixelstarships.ocr.ScreenshotTextParser;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -79,7 +78,7 @@ public final class MainActivity extends Activity {
     private AiRuleCatalog aiRuleCatalog;
     private JSONArray currentScript = new JSONArray();
     private CrewCatalogController crewCatalogController;
-    private LocalOcrService localOcrService;
+    private ScreenshotOcrController screenshotOcrController;
     private EditText ratingInput;
     private EditText extractedFieldsInput;
     private Spinner outcomeSpinner;
@@ -91,7 +90,6 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        localOcrService = new LocalOcrService(this);
         setContentView(createScreen());
     }
 
@@ -99,7 +97,7 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         executor.shutdown();
         if (crewCatalogController != null) crewCatalogController.close();
-        if (localOcrService != null) localOcrService.close();
+        if (screenshotOcrController != null) screenshotOcrController.close();
         super.onDestroy();
     }
 
@@ -182,7 +180,13 @@ public final class MainActivity extends Activity {
         extractedFieldsInput.setMinLines(7);
         extractedFieldsInput.setGravity(android.view.Gravity.TOP);
         Button parseOcrButton = addButton(extractionReviewPanel, "Сопоставить OCR с каталогом");
-        parseOcrButton.setOnClickListener(view -> convertOcrTextToJson());
+        parseOcrButton.setOnClickListener(view -> {
+            if (screenshotOcrController == null) {
+                resultView.setText("Локальный OCR-контроллер ещё не инициализирован.");
+            } else {
+                screenshotOcrController.convertToJson();
+            }
+        });
         Button applyExtractedFieldsButton = addButton(
                 extractionReviewPanel,
                 "Заполнить форму проверенными данными"
@@ -196,6 +200,11 @@ public final class MainActivity extends Activity {
         resultView.setTextSize(16);
         resultView.setPadding(0, dp(18), 0, dp(20));
         page.addView(resultView);
+        screenshotOcrController = new ScreenshotOcrController(
+                this, extractedFieldsInput, extractionSummaryView, resultView,
+                conditionEntries, actionEntries,
+                () -> crewCatalogController == null ? null : crewCatalogController.getCatalog()
+        );
         return scrollView;
     }
 
@@ -1630,7 +1639,8 @@ public final class MainActivity extends Activity {
     private void saveExtractedFields() {
         hideKeyboard();
         try {
-            JSONObject fields = new JSONObject(extractedFieldsInput.getText().toString());
+            JSONObject fields = new JSONObject(screenshotOcrController == null ? ""
+                    : screenshotOcrController.getText());
             JSONArray imports = getVerifiedImports();
             JSONObject verifiedImport = new JSONObject();
             verifiedImport.put("fields", fields);
@@ -1647,46 +1657,13 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void convertOcrTextToJson() {
-        hideKeyboard();
-        String raw = extractedFieldsInput.getText().toString();
-        if (raw.trim().startsWith("{")) {
-            resultView.setText("В поле уже находится JSON. Проверьте его перед применением или вставьте исходный OCR-текст.");
-            return;
-        }
-        if (aiRuleCatalog == null) {
-            resultView.setText("Каталог условий и действий не загружен; сопоставление невозможно.");
-            return;
-        }
-        try {
-            CrewCatalog crew = null;
-            if (crewCatalogController != null) {
-                try {
-                    crew = crewCatalogController.getCatalog();
-                } catch (IllegalStateException ignored) {
-                    // The crew catalogue may still be loading; AI command matching remains available.
-                }
-            }
-            ScreenshotTextParser.ParseResult parsed = new ScreenshotTextParser().parse(
-                    raw, conditionEntries, actionEntries, crew);
-            extractedFieldsInput.setText(parsed.getFields().toString(2));
-            StringBuilder summary = new StringBuilder("Точные совпадения с каталогом: команд ")
-                    .append(parsed.getCommandCount()).append(", персонажей ")
-                    .append(parsed.getCrewCount()).append(", результат боя ")
-                    .append(parsed.getBattleResult()).append('.');
-            for (String warning : parsed.getWarnings()) summary.append("\n• ").append(warning);
-            summary.append("\n\nЭто предварительные OCR-подсказки. Проверьте JSON перед применением.");
-            extractionSummaryView.setText(summary.toString());
-            resultView.setText("Сопоставление завершено. Данные не применены автоматически.");
-        } catch (org.json.JSONException | IllegalArgumentException error) {
-            resultView.setText("Не удалось сопоставить OCR с каталогом: " + error.getMessage());
-        }
-    }
+
 
     private void applyExtractedFields() {
         hideKeyboard();
         try {
-            JSONObject fields = new JSONObject(extractedFieldsInput.getText().toString());
+            JSONObject fields = new JSONObject(screenshotOcrController == null ? ""
+                    : screenshotOcrController.getText());
             List<String> applied = new ArrayList<>();
             List<JSONObject> recognizedCommands = new ArrayList<>();
             List<String> crewIds = new ArrayList<>();
@@ -1842,27 +1819,14 @@ public final class MainActivity extends Activity {
 
 
     private void analyzeScreenshot(Uri imageUri) {
-        if (localOcrService == null) localOcrService = new LocalOcrService(this);
-        extractionReviewPanel.setVisibility(View.VISIBLE);
-        extractionSummaryView.setText("Подготовка локального Tesseract OCR и языковых моделей eng+rus…");
-        extractedFieldsInput.setText("");
-        resultView.setText("Распознавание выполняется на устройстве.");
-        localOcrService.recognize(imageUri, new LocalOcrService.Callback() {
-            @Override public void onSuccess(LocalOcrService.OcrResult result) {
-                if (isFinishing() || isDestroyed()) return;
-                extractedFieldsInput.setText(result.getText());
-                extractionSummaryView.setText("Tesseract eng+rus. Уверенность: " + result.getConfidence()
-                        + "%. Размер изображения: " + result.getWidth() + "×" + result.getHeight()
-                        + ". Проверьте распознанный текст и нажмите «Сопоставить OCR с каталогом».");
-                resultView.setText("Текст извлечён локально. Ничего не применено автоматически.");
-            }
-            @Override public void onError(String message) {
-                if (isFinishing() || isDestroyed()) return;
-                extractionSummaryView.setText(message);
-                resultView.setText(message);
-            }
-        });
+        if (extractionReviewPanel != null) extractionReviewPanel.setVisibility(View.VISIBLE);
+        if (screenshotOcrController == null) {
+            resultView.setText("Локальный OCR-контроллер недоступен.");
+            return;
+        }
+        screenshotOcrController.recognize(imageUri);
     }
+
 
 
 

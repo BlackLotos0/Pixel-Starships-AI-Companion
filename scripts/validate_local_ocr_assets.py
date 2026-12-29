@@ -20,10 +20,13 @@ if "raw.githubusercontent.com" not in service:
 if "MAX_MODEL_BYTES" not in service or "setInstanceFollowRedirects(false)" not in service:
     raise SystemExit("Model download size/redirect safeguards are missing")
 main = (ROOT / "app/src/main/java/com/blacklotos0/pixelstarships/MainActivity.java").read_text(encoding="utf-8")
+controller = (ROOT / "app/src/main/java/com/blacklotos0/pixelstarships/ocr/ScreenshotOcrController.java").read_text(encoding="utf-8")
 if "endpointInput" in main or "image_base64" in main:
     raise SystemExit("Obsolete remote screenshot upload reference remains in MainActivity")
-if "LocalOcrService" not in main or "ScreenshotTextParser" not in main:
-    raise SystemExit("Local OCR is not connected to MainActivity")
+if "ScreenshotOcrController" not in main:
+    raise SystemExit("MainActivity is not connected to ScreenshotOcrController")
+if "LocalOcrService" not in controller or "ScreenshotTextParser" not in controller:
+    raise SystemExit("ScreenshotOcrController is not connected to local OCR and catalogue parsing")
 gradle = (ROOT / "app/build.gradle").read_text(encoding="utf-8")
 settings = (ROOT / "settings.gradle").read_text(encoding="utf-8")
 if "tesseract4android-openmp:4.9.0" not in gradle or "jitpack.io" not in settings:
