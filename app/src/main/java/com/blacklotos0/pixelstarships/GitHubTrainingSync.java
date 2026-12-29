@@ -103,7 +103,10 @@ final class GitHubTrainingSync {
         String id = sha256(clean.toString());
         clean.put("record_id", id);
         JSONArray queue = readQueue();
-        for (int i=0;i<queue.length();i++) JSONObject queued = queue.optJSONObject(i); if (queued != null && id.equals(queued.optString("record_id"))) return false;
+        for (int i = 0; i < queue.length(); i++) {
+            JSONObject queued = queue.optJSONObject(i);
+            if (queued != null && id.equals(queued.optString("record_id"))) return false;
+        }
         queue.put(clean);
         writeFile(queueFile, queue.toString().getBytes(StandardCharsets.UTF_8));
         return true;
