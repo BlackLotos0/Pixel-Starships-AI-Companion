@@ -70,7 +70,7 @@ public final class AiScriptAnalysisService {
                 ? scriptKey(script) : historyKey;
         BattleHistoryStats.Summary stats = new BattleHistoryStats().summarize(
                 records, activeProfile, matchingHistoryKey, selectedCrewIds);
-        List<StrategyAnalyzer.Diagnostic> diagnostics = new StrategyAnalyzer().analyze(
+        List<StrategyAnalyzer.Diagnostic> diagnostics = new StrategyAnalyzer(catalog).analyze(
                 catalog, rules, stats.getWins(), stats.getLosses());
         return new AnalysisReport(catalog, rules, diagnostics, stats,
                 activeProfile, matchingHistoryKey, selectedCrewIds);
