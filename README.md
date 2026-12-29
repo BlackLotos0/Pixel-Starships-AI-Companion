@@ -36,3 +36,15 @@ gradle :core:selfTest :app:assembleDebug
 ```
 
 The Android CI workflow runs these tasks and publishes the debug APK as the `pixel-starships-companion-debug` artifact on success. The project uses Java 17, Android SDK 35 and Android Gradle Plugin 8.7.3.
+
+
+## Persistent release signing
+
+Release APK signing is configured through GitHub Actions secrets; the keystore must never be committed to the repository. Configure all four repository secrets under **Settings → Secrets and variables → Actions**:
+
+- `ANDROID_KEYSTORE_BASE64` — base64-encoded existing `.jks`/`.keystore` file.
+- `ANDROID_KEYSTORE_PASSWORD` — keystore password.
+- `ANDROID_KEY_ALIAS` — key alias.
+- `ANDROID_KEY_PASSWORD` — key password.
+
+When all four secrets are present, Android CI creates a signed release APK in addition to the debug APK. Keep a separate offline copy of the keystore: losing it prevents future updates signed with the same certificate. The existing debug APK and a release-signed APK have different signing identities; installing the first release build over a debug-signed installation may require uninstalling the old app after exporting its data.
