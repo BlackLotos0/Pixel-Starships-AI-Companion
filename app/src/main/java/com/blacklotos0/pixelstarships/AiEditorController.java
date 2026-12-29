@@ -5,6 +5,7 @@ import android.widget.ArrayAdapter;
 import android.widget.AutoCompleteTextView;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.view.Gravity;
 import android.widget.TextView;
 
 import com.blacklotos0.pixelstarships.core.AiRuleCatalog;
@@ -36,6 +37,7 @@ final class AiEditorController {
     private AutoCompleteTextView conditionSelector;
     private AutoCompleteTextView actionSelector;
     private TextView rulesSummary;
+    private LinearLayout commandList;
     private JSONArray currentScript = new JSONArray();
     private AiRuleCatalog catalog = new AiRuleCatalog(Collections.emptyList());
 
@@ -51,6 +53,7 @@ final class AiEditorController {
         Button append = addButton(page, "Добавить выбранную команду");
         append.setOnClickListener(view -> appendAiCommand());
         rulesSummary = new TextView(activity); rulesSummary.setPadding(0, dp(8), 0, dp(8)); page.addView(rulesSummary);
+        commandList = new LinearLayout(activity); commandList.setOrientation(LinearLayout.VERTICAL); page.addView(commandList);
         Button clear = addButton(page, "Очистить сценарий ИИ");
         clear.setOnClickListener(view -> clearAiScript());
         loadAiCatalog(); loadAiScript(); renderAiScript();
@@ -135,16 +138,68 @@ final class AiEditorController {
     }
 
     private void renderAiScript() {
-        StringBuilder text = new StringBuilder("Профиль: ").append(activeProfile())
-                .append("\nКоманд: ").append(currentScript.length()).append('\n');
+        rulesSummary.setText("Профиль: " + activeProfile() + "\nКоманд: " + currentScript.length());
+        commandList.removeAllViews();
         for (int i = 0; i < currentScript.length(); i++) {
-            JSONObject command = currentScript.optJSONObject(i); if (command == null) continue;
-            text.append(i + 1).append(". ").append(command.optString("condition_name_ru", command.optString("condition_name")))
-                    .append(" → ").append(command.optString("action_name_ru", command.optString("action_name")))
-                    .append(" [").append(command.optString("condition_code")).append(" / ")
-                    .append(command.optString("action_code")).append("]\n");
+            final int index = i;
+            JSONObject command = currentScript.optJSONObject(i);
+            if (command == null) continue;
+            LinearLayout row = new LinearLayout(activity);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(8), dp(5), dp(8), dp(5));
+            TextView description = new TextView(activity);
+            description.setText((i + 1) + ". "
+                    + command.optString("condition_name_ru", command.optString("condition_name"))
+                    + " → " + command.optString("action_name_ru", command.optString("action_name"))
+                    + " [" + command.optString("condition_code") + " / "
+                    + command.optString("action_code") + "]");
+            row.addView(description);
+            LinearLayout actions = new LinearLayout(activity);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            Button up = addInlineButton(actions, "↑");
+            up.setEnabled(i > 0);
+            up.setOnClickListener(view -> moveCommand(index, -1));
+            Button down = addInlineButton(actions, "↓");
+            down.setEnabled(i < currentScript.length() - 1);
+            down.setOnClickListener(view -> moveCommand(index, 1));
+            Button remove = addInlineButton(actions, "Удалить");
+            remove.setOnClickListener(view -> removeCommand(index));
+            row.addView(actions);
+            commandList.addView(row);
         }
-        rulesSummary.setText(text.toString());
+    }
+
+    private Button addInlineButton(LinearLayout parent, String label) {
+        Button button = new Button(activity);
+        button.setText(label);
+        button.setMinHeight(dp(40));
+        button.setGravity(Gravity.CENTER);
+        parent.addView(button, new LinearLayout.LayoutParams(0, -2, 1f));
+        return button;
+    }
+
+    private void removeCommand(int index) {
+        if (index < 0 || index >= currentScript.length()) return;
+        currentScript.remove(index);
+        persistAiScript();
+        renderAiScript();
+        status.accept("Команда " + (index + 1) + " удалена.");
+    }
+
+    private void moveCommand(int index, int direction) {
+        int target = index + direction;
+        if (index < 0 || target < 0 || target >= currentScript.length()) return;
+        try {
+            Object current = currentScript.get(index);
+            Object other = currentScript.get(target);
+            currentScript.put(target, current);
+            currentScript.put(index, other);
+            persistAiScript();
+            renderAiScript();
+            status.accept("Порядок команд обновлён.");
+        } catch (JSONException error) {
+            status.accept("Не удалось переставить команду: " + error.getMessage());
+        }
     }
 
     private void persistAiScript() {
