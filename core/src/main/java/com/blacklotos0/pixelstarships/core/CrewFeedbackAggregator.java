@@ -53,7 +53,7 @@ public final class CrewFeedbackAggregator {
     }
 
     public static String crewKey(String playedCrew) {
-        String[] names = playedCrew.trim().split("\\\\s*\\\\+\\\\s*", 2);
+        String[] names = playedCrew.trim().split("\\s*\\+\\s*", 2);
         if (names.length != 2 || names[0].trim().isEmpty() || names[1].trim().isEmpty()) {
             throw new IllegalArgumentException("Crew must be written as Name + Name.");
         }

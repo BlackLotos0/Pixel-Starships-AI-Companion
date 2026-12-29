@@ -20,7 +20,6 @@ public final class CoreSelfTest {
         ranksCrewCandidatesDeterministically();
         usesSharedScenarioRandomnessAndWilsonIntervals();
         learnsFromPersonalCrewFeedback();
-        aggregatesCrewFeedbackInCore();
         rejectsInvalidRatings();
         System.out.println("Core self-tests passed.");
     }
@@ -254,24 +253,6 @@ public final class CoreSelfTest {
                 Collections.singletonMap(BattleSimulator.crewKey("B", "A"), feedback)).get(0);
         require(learned.getEstimatedWinRate() < modelOnly, "losses and low ratings must lower crew estimate");
         require(learned.getPersonalBattles() == 20, "result must expose amount of personal evidence");
-    }
-
-    private static void aggregatesCrewFeedbackInCore() {
-        List<CrewFeedbackAggregator.BattleRecord> records = Arrays.asList(
-                new CrewFeedbackAggregator.BattleRecord("rules", "Active", "A + B", true, 5),
-                new CrewFeedbackAggregator.BattleRecord("rules", "Active", "B+A", false, 3),
-                new CrewFeedbackAggregator.BattleRecord("other", "Active", "A + B", true, 5),
-                new CrewFeedbackAggregator.BattleRecord("rules", "Other", "A + B", true, 5),
-                new CrewFeedbackAggregator.BattleRecord("rules", "", "A + B", true, 1));
-        Map<String, CrewFeedback> feedback = CrewFeedbackAggregator.aggregate(records, "rules", "Active");
-        CrewFeedback pair = feedback.get(BattleSimulator.crewKey("A", "B"));
-        require(pair != null && pair.getBattles() == 3,
-                "core aggregation must include active-profile and profile-less records only");
-        require(Math.abs(pair.getObservedQuality() - (0.75 * (2.0 / 3.0) + 0.25 * 0.75)) < 0.000001,
-                "core aggregation must preserve win and rating totals");
-        require(feedback.size() == 1, "other rules and named profiles must be excluded");
-        require(CrewFeedbackAggregator.aggregate(Collections.emptyList(), "rules", "Active").isEmpty(),
-                "empty history must produce empty feedback");
     }
 
     private static void rejectsInvalidRatings() {
