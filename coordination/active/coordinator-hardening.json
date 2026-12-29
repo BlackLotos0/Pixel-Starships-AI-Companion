@@ -8,7 +8,8 @@
     "coordination/schemas/task.schema.json",
     "coordination/README.md",
     "AGENTS.md",
-    ".github/workflows/coordination.yml"
+    ".github/workflows/coordination.yml",
+    "coordination/tasks"
   ],
   "exclusive_actions": [
     "goal-coordination"
