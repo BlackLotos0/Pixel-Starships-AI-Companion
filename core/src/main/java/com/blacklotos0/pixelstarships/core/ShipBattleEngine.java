@@ -468,13 +468,17 @@ public final class ShipBattleEngine {
                 for(int i=index;i<end;i++) {
                     RuntimeRoom room=consumers.get(i); int add=Math.max(0,room.requestedPower-room.allocated);
                     if(add>0) { room.allocated+=add; available-=add;
-                        events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.ENERGY_ALLOCATED,
-                                "Power allocation increased to "+room.allocated+" at Priority "+priority+".")); }
+                        EventType type=incomplete?EventType.ENERGY_UNCERTAIN:EventType.ENERGY_ALLOCATED;
+                        String message=incomplete?"Known-only diagnostic allocation increased to "+room.allocated+" at Priority "+priority+"; actual allocation remains unresolved."
+                                :"Power allocation increased to "+room.allocated+" at Priority "+priority+".";
+                        events.add(new Event(tick,ship.source.id,room.source.id,"",type,message)); }
                 }
             } else if(end-index==1) {
                 RuntimeRoom room=consumers.get(index); room.allocated+=available;
-                events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.ENERGY_ALLOCATED,
-                        "Partial Power allocation "+room.allocated+"/"+room.requestedPower+" at Priority "+priority+"."));
+                EventType type=incomplete?EventType.ENERGY_UNCERTAIN:EventType.ENERGY_ALLOCATED;
+                String message=incomplete?"Known-only diagnostic partial allocation "+room.allocated+"/"+room.requestedPower+" at Priority "+priority+"; actual allocation remains unresolved."
+                        :"Partial Power allocation "+room.allocated+"/"+room.requestedPower+" at Priority "+priority+".";
+                events.add(new Event(tick,ship.source.id,room.source.id,"",type,message));
                 available=0;
             } else {
                 unknown[0]=true;

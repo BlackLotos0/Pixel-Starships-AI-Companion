@@ -594,9 +594,12 @@ public final class CoreSelfTest {
                         && e.roomId.equals("unknown") && e.message.contains("Power unknown")
                         && e.message.contains("Priority unknown")),
                 "unresolved consumer must identify its unknown Power and Priority");
-        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_ALLOCATED
-                        && e.roomId.equals("gun") && e.message.contains("increased to 1")),
-                "known consumer must receive a partial diagnostic allocation despite another unresolved room");
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_UNCERTAIN
+                        && e.roomId.equals("gun") && e.message.contains("Known-only diagnostic allocation increased to 1")),
+                "known consumer must receive a clearly labelled uncertain diagnostic allocation");
+        require(result.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_ALLOCATED
+                        && e.roomId.equals("gun")),
+                "partial diagnostic allocation must not be presented as confirmed actual allocation");
         require(result.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_ALLOCATED
                         && e.roomId.equals("unknown")),
                 "unresolved consumer must never receive an invented allocation");
@@ -623,9 +626,9 @@ public final class CoreSelfTest {
                         && e.roomId.equals("unknown-priority") && e.message.contains("Priority unknown")
                         && !e.message.contains("Power unknown")),
                 "known Power with unknown Priority must be reported precisely");
-        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_ALLOCATED
-                        && e.roomId.equals("gun")),
-                "known-priority consumer must still be included in partial diagnostics");
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_UNCERTAIN
+                        && e.roomId.equals("gun") && e.message.contains("Known-only diagnostic allocation")),
+                "known-priority consumer must be included in partial diagnostics without claiming certainty");
         require(result.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.WEAPON_FIRED),
                 "unknown Priority must keep weapon firing blocked");
     }
