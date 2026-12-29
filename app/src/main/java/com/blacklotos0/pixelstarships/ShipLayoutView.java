@@ -268,7 +268,7 @@ final class ShipLayoutView extends View {
             paint.setAlpha(255);
             return;
         }
-        paint.setColor(room.optInt("color", 0xff41677f));
+        paint.setColor(roomCategoryColor(room));
         paint.setAlpha(alpha);
         RectF rectangle = new RectF(
                 left + x * cell + 2,
@@ -282,6 +282,53 @@ final class ShipLayoutView extends View {
         paint.setTextSize(Math.max(9, cell * 0.18f));
         canvas.drawText(room.optString("name", "Отсек"), rectangle.left + 5, rectangle.centerY(), paint);
         paint.setAlpha(255);
+    }
+
+    /** Stable category colors for the ship plan; room geometry is intentionally unchanged. */
+    private int roomCategoryColor(JSONObject room) {
+        String name = room.optString("name", "").toLowerCase(java.util.Locale.ROOT);
+        String type = room.optString("type", "").toLowerCase(java.util.Locale.ROOT);
+        String category = room.optString("category", "").toLowerCase(java.util.Locale.ROOT);
+        String section = room.optString("section", "").toLowerCase(java.util.Locale.ROOT);
+        String key = name + " " + type + " " + category + " " + section;
+
+        // Weapons and missile systems: red/orange.
+        if (containsAny(key, "missile", "rocket", "launcher", "torpedo", "cannon", "laser",
+                "blaster", "phaser", "railgun", "beam", "weapon", "оруд", "пушк", "ракет", "торпед")) {
+            return 0xffb94b4b;
+        }
+        // Hangars, drones and craft: amber.
+        if (containsAny(key, "hangar", "drone", "craft", "fighter", "droid", "ангар", "дрон", "истреб", "дроид")) {
+            return 0xffbd8738;
+        }
+        // Shields and defensive systems: blue.
+        if (containsAny(key, "shield", "defen", "armor", "armour", "point defense", "pvo", "щз", "щит", "защит", "брон")) {
+            return 0xff397eae;
+        }
+        // Power generation and storage: yellow.
+        if (containsAny(key, "reactor", "battery", "power", "generator", "энерг", "реактор", "батар")) {
+            return 0xffa58a32;
+        }
+        // Mobility and sensors: teal.
+        if (containsAny(key, "engine", "thruster", "warp", "radar", "sensor", "cloak", "двиг", "радар", "маскиров", "сенсор")) {
+            return 0xff368f83;
+        }
+        // Medical and crew support: green.
+        if (containsAny(key, "medical", "medbay", "healing", "training", "quarters", "мед", "леч", "казарм", "экипаж")) {
+            return 0xff548b58;
+        }
+        // Production, storage and infrastructure: purple.
+        if (containsAny(key, "factory", "storage", "laboratory", "lab", "mining", "производ", "склад", "лаборат", "добыч")) {
+            return 0xff8063a6;
+        }
+        return 0xff596b7b;
+    }
+
+    private boolean containsAny(String value, String... tokens) {
+        for (String token : tokens) {
+            if (value.contains(token)) return true;
+        }
+        return false;
     }
 
     private float cellSize() {
