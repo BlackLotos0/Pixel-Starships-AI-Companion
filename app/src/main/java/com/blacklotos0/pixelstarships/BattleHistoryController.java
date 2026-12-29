@@ -77,6 +77,7 @@ final class BattleHistoryController {
         contextHint.setText("Контекст модели сохранится автоматически, если перед этим вы сравнили ту же пару экипажа. Без совпадающего расчёта значения не подставляются.");
         page.addView(contextHint);
         host.addButton(page, "Сохранить результат боя").setOnClickListener(view -> saveBattle());
+        host.addButton(page, "Сбросить обучение").setOnClickListener(view -> confirmLearningReset());
         host.addHeading(page, "История боёв");
         historyProfileSpinner = new Spinner(activity);
         page.addView(historyProfileSpinner);
@@ -257,12 +258,14 @@ Map<String, com.blacklotos0.pixelstarships.core.CrewFeedback> getFeedbackByCrew(
             if (item == null) continue;
             records.add(new com.blacklotos0.pixelstarships.core.CrewFeedbackAggregator.BattleRecord(
                     item.optString("rules", ""), item.optString("profile", ""),
-                    item.optString("crew", ""), item.optBoolean("won"), item.optInt("rating", 3)));
+                    item.optString("crew", ""), item.optBoolean("won"), item.optInt("rating", 3),
+                    item.optLong("timestamp", 0L)));
         }
         String currentRules = rulesKeySupplier.get();
         String currentProfile = preferences.getString("user_ship_profiles", "active_profile", "Мой профиль");
         return com.blacklotos0.pixelstarships.core.CrewFeedbackAggregator.aggregate(
-                records, currentRules, currentProfile);
+                records, currentRules, currentProfile,
+                getLearningResetTimestamp(currentRules, currentProfile));
     }
 
 Map<String, com.blacklotos0.pixelstarships.core.CrewMemberFeedback> getFeedbackByMember()
@@ -274,12 +277,40 @@ Map<String, com.blacklotos0.pixelstarships.core.CrewMemberFeedback> getFeedbackB
         if (item == null) continue;
         records.add(new com.blacklotos0.pixelstarships.core.CrewFeedbackAggregator.BattleRecord(
                 item.optString("rules", ""), item.optString("profile", ""),
-                item.optString("crew", ""), item.optBoolean("won"), item.optInt("rating", 3)));
+                item.optString("crew", ""), item.optBoolean("won"), item.optInt("rating", 3),
+                    item.optLong("timestamp", 0L)));
     }
     String currentRules = rulesKeySupplier.get();
     String currentProfile = preferences.getString("user_ship_profiles", "active_profile", "Мой профиль");
     return com.blacklotos0.pixelstarships.core.CrewFeedbackAggregator.aggregateByMember(
-            records, currentRules, currentProfile);
+            records, currentRules, currentProfile,
+                getLearningResetTimestamp(currentRules, currentProfile));
+}
+
+
+private long getLearningResetTimestamp(String rulesKey, String profile) {
+    return preferences.getLong(PREFERENCES, learningResetKey(rulesKey, profile), Long.MIN_VALUE);
+}
+
+private static String learningResetKey(String rulesKey, String profile) {
+    return "learning_reset_" + (profile == null ? "" : profile) + "_" +
+            (rulesKey == null ? "" : rulesKey);
+}
+
+private void confirmLearningReset() {
+    new AlertDialog.Builder(activity)
+            .setTitle("Сбросить обучение?")
+            .setMessage("Влияние сохранённых боёв будет сброшено для текущего профиля и набора правил. История боёв останется без изменений.")
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Сбросить", (dialog, which) -> {
+                String rules = rulesKeySupplier.get();
+                String profile = preferences.getString("user_ship_profiles", "active_profile", "Мой профиль");
+                preferences.putLong(PREFERENCES, learningResetKey(rules, profile), System.currentTimeMillis());
+                latestModelContexts.clear();
+                refreshHistoryViews();
+                refreshScenarioStats();
+                resultSink.accept("Обучение сброшено. История боёв сохранена.");
+            }).show();
 }
 
 private static String playedCrewKey(String playedCrew) {
