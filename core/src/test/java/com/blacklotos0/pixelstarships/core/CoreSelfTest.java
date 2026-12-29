@@ -510,7 +510,7 @@ public final class CoreSelfTest {
         long shots = result.events.stream().filter(e -> e.type == ShipBattleEngine.EventType.WEAPON_FIRED).count();
         long damage = result.events.stream().filter(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED).count();
         require(shots == 1 && damage == 1, "weapon must fire once after exact reload ticks and apply exact damage");
-        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED && e.message.contains("HP цели осталось 8")),
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED && e.message.contains("target HP 8.0")),
                 "exact target HP must be decremented by exact weapon damage");
     }
 
