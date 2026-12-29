@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
 
 /** Performs deterministic, data-only diagnostics for an AI script and its matching battle history. */
 public final class StrategyAnalyzer {
@@ -18,7 +20,8 @@ public final class StrategyAnalyzer {
         List<Rule> safeRules = rules == null ? new ArrayList<>() : rules;
         List<BattleRecord> safeHistory = history == null ? new ArrayList<>() : history;
         List<String> findings = new ArrayList<>();
-        Map<String, Rule> firstByCondition = new HashMap<>();
+        Map<String, Map<String, String>> actionsByCondition = new HashMap<>();
+        Set<String> seenPairs = new HashSet<>();
         for (int i = 0; i < safeRules.size(); i++) {
             Rule rule = safeRules.get(i);
             if (rule == null) continue;
@@ -30,17 +33,20 @@ public final class StrategyAnalyzer {
                     + rule.conditionCode + " отсутствует в каталоге; смысл не проверен.");
             if (action == null) findings.add("Команда " + (i + 1) + ": код действия "
                     + rule.actionCode + " отсутствует в каталоге; смысл не проверен.");
-            Rule previous = firstByCondition.putIfAbsent(rule.conditionCode, rule);
-            if (previous != null) {
-                if (previous.actionCode.equals(rule.actionCode)) {
-                    findings.add("Команда " + (i + 1) + ": точная пара условия/действия уже встречалась ("
-                            + conditionName + " → " + actionName + ").");
-                } else {
-                    findings.add("Команда " + (i + 1) + ": конфликт действий для повторяющегося условия «"
-                            + conditionName + "»: «" + previous.actionName + "» и «" + actionName
-                            + "». Проверьте приоритет и порядок команд.");
-                }
+            String pairKey = rule.conditionCode + "\u0000" + rule.actionCode;
+            if (!seenPairs.add(pairKey)) {
+                findings.add("Команда " + (i + 1) + ": точная пара условия/действия уже встречалась ("
+                        + conditionName + " → " + actionName + ").");
             }
+            Map<String, String> actions = actionsByCondition.computeIfAbsent(
+                    rule.conditionCode, ignored -> new HashMap<>());
+            if (!actions.isEmpty() && !actions.containsKey(rule.actionCode)) {
+                String previousName = actions.values().iterator().next();
+                findings.add("Команда " + (i + 1) + ": конфликт действий для повторяющегося условия «"
+                        + conditionName + "»: «" + previousName + "» и «" + actionName
+                        + "». Проверьте приоритет и порядок команд.");
+            }
+            actions.putIfAbsent(rule.actionCode, actionName);
         }
         int wins = 0;
         int losses = 0;
