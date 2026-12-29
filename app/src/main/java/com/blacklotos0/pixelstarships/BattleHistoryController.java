@@ -101,7 +101,7 @@ private void saveBattle() {
         boolean won = outcomeSpinner.getSelectedItemPosition() == 0;
         try {
             String playedCrew = playedCrewInput.getText().toString().trim();
-            validatePlayedCrew(playedCrew, candidateSupplier.get());
+            playedCrewKey(playedCrew);
             JSONArray history = getHistory();
             JSONObject entry = new JSONObject();
             String lossReason = lossReasonInput.getText().toString().trim();
@@ -265,26 +265,7 @@ Map<String, com.blacklotos0.pixelstarships.core.CrewFeedback> getFeedbackByCrew(
                 records, currentRules, currentProfile);
     }
 
-private static void validatePlayedCrew(String playedCrew, List<CrewCandidate> candidates) {
-        String key = playedCrewKey(playedCrew);
-        for (int i = 0; i < candidates.size(); i++) {
-            for (int j = i + 1; j < candidates.size(); j++) {
-                if (key.equals(BattleSimulator.crewKey(
-                        candidates.get(i).getName(),
-                        candidates.get(j).getName()
-                ))) {
-                    return;
-                }
-            }
-        }
-        throw new IllegalArgumentException("Указанный экипаж должен совпадать с одной из пар кандидатов.");
-    }
-
 private static String playedCrewKey(String playedCrew) {
-        String[] names = playedCrew.split("\\s*\\+\\s*", 2);
-        if (names.length != 2 || names[0].trim().isEmpty() || names[1].trim().isEmpty()) {
-            throw new IllegalArgumentException("Состав боя укажите как Имя + Имя.");
-        }
-        return BattleSimulator.crewKey(names[0], names[1]);
+        return com.blacklotos0.pixelstarships.core.PlayedCrewPair.key(playedCrew);
     }
 }

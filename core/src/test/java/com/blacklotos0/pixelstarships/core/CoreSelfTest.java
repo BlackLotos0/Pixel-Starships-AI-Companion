@@ -20,6 +20,7 @@ public final class CoreSelfTest {
         ranksCrewCandidatesDeterministically();
         usesSharedScenarioRandomnessAndWilsonIntervals();
         learnsFromPersonalCrewFeedback();
+        acceptsPlayedCrewPairOutsideCurrentCandidates();
         rejectsInvalidRatings();
         System.out.println("Core self-tests passed.");
     }
@@ -253,6 +254,18 @@ public final class CoreSelfTest {
                 Collections.singletonMap(BattleSimulator.crewKey("B", "A"), feedback)).get(0);
         require(learned.getEstimatedWinRate() < modelOnly, "losses and low ratings must lower crew estimate");
         require(learned.getPersonalBattles() == 20, "result must expose amount of personal evidence");
+    }
+
+    private static void acceptsPlayedCrewPairOutsideCurrentCandidates() {
+        String key = PlayedCrewPair.key("A + C");
+        require(key.equals(BattleSimulator.crewKey("A", "C")),
+                "a played pair must be accepted even when it is not in the current candidate list");
+        require(key.equals(PlayedCrewPair.key(" C+A ")),
+                "played pair key must be independent of spacing and order");
+        try {
+            PlayedCrewPair.key("A + A");
+            throw new AssertionError("the same crew member cannot occupy both pair slots");
+        } catch (IllegalArgumentException expected) { }
     }
 
     private static void rejectsInvalidRatings() {
