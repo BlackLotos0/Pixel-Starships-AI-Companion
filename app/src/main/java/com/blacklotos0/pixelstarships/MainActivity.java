@@ -4,10 +4,11 @@ import com.blacklotos0.pixelstarships.core.CrewCatalog;
 import com.blacklotos0.pixelstarships.core.CrewDesign;
 import com.blacklotos0.pixelstarships.data.crew.CrewCatalogRepository;
 import com.blacklotos0.pixelstarships.ui.crew.CrewCatalogController;
+import com.blacklotos0.pixelstarships.ocr.LocalOcrService;
+import com.blacklotos0.pixelstarships.ocr.ScreenshotTextParser;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
@@ -55,7 +56,6 @@ import org.json.JSONException;
 
 public final class MainActivity extends Activity {
     private static final int PICK_IMAGE = 41;
-    private static final int MAX_IMAGE_BYTES = 8 * 1024 * 1024;
     private static final int MAX_RESPONSE_BYTES = 1024 * 1024;
     private static final int MAX_ROOM_CATALOG_BYTES = 8 * 1024 * 1024;
     private static final String ROOM_CATALOG_URL = "https://pixyship.com/api/rooms";
@@ -76,7 +76,7 @@ public final class MainActivity extends Activity {
     private AiRuleCatalog aiRuleCatalog;
     private JSONArray currentScript = new JSONArray();
     private CrewCatalogController crewCatalogController;
-    private EditText endpointInput;
+    private LocalOcrService localOcrService;
     private EditText ratingInput;
     private EditText extractedFieldsInput;
     private Spinner outcomeSpinner;
@@ -88,6 +88,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        localOcrService = new LocalOcrService(this);
         setContentView(createScreen());
     }
 
@@ -95,6 +96,7 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         executor.shutdown();
         if (crewCatalogController != null) crewCatalogController.close();
+        if (localOcrService != null) localOcrService.close();
         super.onDestroy();
     }
 
@@ -158,9 +160,8 @@ public final class MainActivity extends Activity {
         Button saveButton = addButton(page, "Сохранить результат боя");
         saveButton.setOnClickListener(view -> saveBattle());
 
-        addHeading(page, "Анализ фото через Gemini");
-        addText(page, "Изображение будет отправлено на указанный HTTPS-сервер, который вызывает Gemini. API-ключ хранится только на сервере.");
-        endpointInput = addField(page, "HTTPS URL вашего сервера анализа", "");
+        addHeading(page, "Локальное распознавание скриншотов (Tesseract)");
+        addText(page, "Распознавание выполняется на устройстве на русском и английском языках. Скриншот не отправляется на сервер. Названия команд сопоставляются с каталогом только при точном совпадении.");
         Button imageButton = addButton(page, "Выбрать скриншот");
         imageButton.setOnClickListener(view -> chooseScreenshot());
 
@@ -171,15 +172,17 @@ public final class MainActivity extends Activity {
         extractionReviewPanel.addView(extractionSummaryView);
         extractedFieldsInput = addField(
                 extractionReviewPanel,
-                "Распознанные поля (исправьте при необходимости, затем подтвердите)",
+                "Распознанный текст OCR или JSON после сопоставления (проверьте вручную)",
                 ""
         );
         extractedFieldsInput.setSingleLine(false);
-        extractedFieldsInput.setMinLines(5);
+        extractedFieldsInput.setMinLines(7);
         extractedFieldsInput.setGravity(android.view.Gravity.TOP);
+        Button parseOcrButton = addButton(extractionReviewPanel, "Сопоставить OCR с каталогом");
+        parseOcrButton.setOnClickListener(view -> convertOcrTextToJson());
         Button applyExtractedFieldsButton = addButton(
                 extractionReviewPanel,
-                "Заполнить форму анализа проверенными данными"
+                "Заполнить форму проверенными данными"
         );
         applyExtractedFieldsButton.setOnClickListener(view -> applyExtractedFields());
         saveExtractedFieldsButton = addButton(extractionReviewPanel, "Сохранить проверенные поля локально");
@@ -1731,6 +1734,42 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void convertOcrTextToJson() {
+        hideKeyboard();
+        String raw = extractedFieldsInput.getText().toString();
+        if (raw.trim().startsWith("{")) {
+            resultView.setText("В поле уже находится JSON. Проверьте его перед применением или вставьте исходный OCR-текст.");
+            return;
+        }
+        if (aiRuleCatalog == null) {
+            resultView.setText("Каталог условий и действий не загружен; сопоставление невозможно.");
+            return;
+        }
+        try {
+            CrewCatalog crew = null;
+            if (crewCatalogController != null) {
+                try {
+                    crew = crewCatalogController.getCatalog();
+                } catch (IllegalStateException ignored) {
+                    // The crew catalogue may still be loading; AI command matching remains available.
+                }
+            }
+            ScreenshotTextParser.ParseResult parsed = new ScreenshotTextParser().parse(
+                    raw, conditionEntries, actionEntries, crew);
+            extractedFieldsInput.setText(parsed.getFields().toString(2));
+            StringBuilder summary = new StringBuilder("Точные совпадения с каталогом: команд ")
+                    .append(parsed.getCommandCount()).append(", персонажей ")
+                    .append(parsed.getCrewCount()).append(", результат боя ")
+                    .append(parsed.getBattleResult()).append('.');
+            for (String warning : parsed.getWarnings()) summary.append("\n• ").append(warning);
+            summary.append("\n\nЭто предварительные OCR-подсказки. Проверьте JSON перед применением.");
+            extractionSummaryView.setText(summary.toString());
+            resultView.setText("Сопоставление завершено. Данные не применены автоматически.");
+        } catch (org.json.JSONException | IllegalArgumentException error) {
+            resultView.setText("Не удалось сопоставить OCR с каталогом: " + error.getMessage());
+        }
+    }
+
     private void applyExtractedFields() {
         hideKeyboard();
         try {
@@ -1891,86 +1930,40 @@ public final class MainActivity extends Activity {
         startActivityForResult(intent, PICK_IMAGE);
     }
 
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != PICK_IMAGE || resultCode != RESULT_OK || data == null || data.getData() == null) {
-            return;
-        }
-        Uri imageUri = data.getData();
-        new AlertDialog.Builder(this)
-                .setTitle("Отправить скриншот в Gemini?")
-                .setMessage("Изображение будет передано вашему HTTPS-серверу и сервису Google Gemini для анализа.")
-                .setNegativeButton("Отмена", (dialog, which) -> dialog.dismiss())
-                .setPositiveButton("Отправить", (dialog, which) -> analyzeScreenshot(imageUri))
-                .show();
+        if (requestCode != PICK_IMAGE || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        analyzeScreenshot(data.getData());
     }
 
-    private void analyzeScreenshot(Uri imageUri) {
-        String endpoint = endpointInput.getText().toString().trim();
-        if (!endpoint.startsWith("https://")) {
-            resultView.setText("Укажите HTTPS URL сервера анализа. API-ключ нельзя помещать в приложение.");
-            return;
-        }
-        resultView.setText("Анализирую скриншот…");
-        executor.execute(() -> {
-            try {
-                ContentResolver resolver = getContentResolver();
-                String mime = resolver.getType(imageUri);
-                if (!"image/jpeg".equals(mime) && !"image/png".equals(mime) && !"image/webp".equals(mime)) {
-                    throw new IllegalArgumentException("Поддерживаются только JPEG, PNG и WebP.");
-                }
-                byte[] image = readBounded(resolver.openInputStream(imageUri));
-                JSONObject payload = new JSONObject();
-                payload.put("mime_type", mime);
-                payload.put("image_base64", android.util.Base64.encodeToString(image, android.util.Base64.NO_WRAP));
 
-                HttpsURLConnection connection = (HttpsURLConnection) new URL(endpoint).openConnection();
-                connection.setRequestMethod("POST");
-                connection.setInstanceFollowRedirects(false);
-                connection.setConnectTimeout(10_000);
-                connection.setReadTimeout(45_000);
-                connection.setDoOutput(true);
-                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-                byte[] requestBody = payload.toString().getBytes(StandardCharsets.UTF_8);
-                try (java.io.OutputStream output = connection.getOutputStream()) {
-                    output.write(requestBody);
-                }
-                int status = connection.getResponseCode();
-                InputStream responseStream = status >= 200 && status < 300
-                        ? connection.getInputStream()
-                        : connection.getErrorStream();
-                String response = readText(responseStream);
-                connection.disconnect();
-                if (status < 200 || status >= 300) {
-                    throw new IllegalStateException("Сервер анализа вернул HTTP " + status + ".");
-                }
-                JSONObject result = new JSONObject(response);
-                JSONObject extractedFields = result.optJSONObject("extracted_fields");
-                if (extractedFields == null) {
-                    throw new IllegalStateException("Ответ Gemini не содержит объекта extracted_fields.");
-                }
-                String summary = result.optString("summary", "Проверьте распознанные значения.");
-                String uncertainties = result.optJSONArray("uncertainties") == null
-                        ? "Не указаны"
-                        : result.optJSONArray("uncertainties").toString();
-                runOnUiThread(() -> {
-                    extractionSummaryView.setText(
-                            "Сводка: " + summary + "\nНеуверенные значения: " + uncertainties
-                    );
-                    extractedFieldsInput.setText(extractedFields.toString());
-                    extractionReviewPanel.setVisibility(View.VISIBLE);
-                    resultView.setText("Проверьте и при необходимости исправьте поля перед сохранением.");
-                });
-            } catch (Exception error) {
-                runOnUiThread(() -> resultView.setText("Не удалось проанализировать изображение: " + error.getMessage()));
+    private void analyzeScreenshot(Uri imageUri) {
+        if (localOcrService == null) localOcrService = new LocalOcrService(this);
+        extractionReviewPanel.setVisibility(View.VISIBLE);
+        extractionSummaryView.setText("Подготовка локального Tesseract OCR и языковых моделей eng+rus…");
+        extractedFieldsInput.setText("");
+        resultView.setText("Распознавание выполняется на устройстве.");
+        localOcrService.recognize(imageUri, new LocalOcrService.Callback() {
+            @Override public void onSuccess(LocalOcrService.OcrResult result) {
+                if (isFinishing() || isDestroyed()) return;
+                extractedFieldsInput.setText(result.getText());
+                extractionSummaryView.setText("Tesseract eng+rus. Уверенность: " + result.getConfidence()
+                        + "%. Размер изображения: " + result.getWidth() + "×" + result.getHeight()
+                        + ". Проверьте распознанный текст и нажмите «Сопоставить OCR с каталогом».");
+                resultView.setText("Текст извлечён локально. Ничего не применено автоматически.");
+            }
+            @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                extractionSummaryView.setText(message);
+                resultView.setText(message);
             }
         });
     }
 
-    private static byte[] readBounded(InputStream stream) throws Exception {
-        return readBounded(stream, MAX_IMAGE_BYTES);
-    }
+
+
 
     private static byte[] readBounded(InputStream stream, int maximumBytes) throws Exception {
         if (stream == null) {
@@ -1992,24 +1985,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private static String readText(InputStream stream) throws Exception {
-        if (stream == null) {
-            return "";
-        }
-        try (InputStream input = stream; ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[4096];
-            int total = 0;
-            int count;
-            while ((count = input.read(buffer)) != -1) {
-                total += count;
-                if (total > MAX_RESPONSE_BYTES) {
-                    throw new IllegalArgumentException("Ответ сервера превышает 1 МБ.");
-                }
-                output.write(buffer, 0, count);
-            }
-            return output.toString(StandardCharsets.UTF_8.name());
-        }
-    }
+
 
     private JSONArray getHistory() throws org.json.JSONException {
         String stored = getSharedPreferences(PREFERENCES, MODE_PRIVATE).getString("history", "[]");

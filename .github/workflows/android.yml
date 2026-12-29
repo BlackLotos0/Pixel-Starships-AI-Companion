@@ -36,9 +36,9 @@ jobs:
         with:
           gradle-version: "9.9.4"
       - name: Test core and build debug APK
-        run: gradle :core:selfTest :app:assembleDebug
-      - name: Test Gemini service
-        run: python3 -m unittest discover -s service -v
+        run: gradle :core:selfTest :app:testDebugUnitTest :app:assembleDebug
+      - name: Validate offline OCR assets
+        run: python3 scripts/validate_local_ocr_assets.py
       - name: Publish debug APK
         uses: actions/upload-artifact@v7
         with:
