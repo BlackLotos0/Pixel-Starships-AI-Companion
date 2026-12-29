@@ -191,10 +191,10 @@ final class ShipLayoutView extends View {
     private int roomAt(int column, int row) {
         for (int i = rooms.length() - 1; i >= 0; i--) {
             JSONObject room = rooms.optJSONObject(i);
-            if (room != null && column >= room.optInt("x") && column < room.optInt("x")
-                    + Math.max(1, room.optInt("width", 1))
-                    && row >= room.optInt("y") && row < room.optInt("y")
-                    + Math.max(1, room.optInt("height", 1))) {
+            if (room != null && ((room.optInt("width", 0) <= 0 || room.optInt("height", 0) <= 0)
+                    ? column == room.optInt("x") && row == room.optInt("y")
+                    : column >= room.optInt("x") && column < room.optInt("x") + room.optInt("width")
+                    && row >= room.optInt("y") && row < room.optInt("y") + room.optInt("height"))) {
                 return i;
             }
         }
@@ -211,8 +211,21 @@ final class ShipLayoutView extends View {
             int y,
             int alpha
     ) {
-        int width = Math.max(1, room.optInt("width", 1));
-        int height = Math.max(1, room.optInt("height", 1));
+        int width = room.optInt("width", 0);
+        int height = room.optInt("height", 0);
+        if (width <= 0 || height <= 0) {
+            paint.setColor(0xffffb300);
+            paint.setAlpha(alpha);
+            float markerX = left + x * cell + cell * 0.18f;
+            float markerY = top + y * cell + cell * 0.18f;
+            canvas.drawCircle(markerX, markerY, Math.max(4, cell * 0.12f), paint);
+            paint.setColor(0xff202020);
+            paint.setAlpha(alpha);
+            paint.setTextSize(Math.max(9, cell * 0.16f));
+            canvas.drawText("?", markerX + cell * 0.12f, markerY + cell * 0.06f, paint);
+            paint.setAlpha(255);
+            return;
+        }
         paint.setColor(room.optInt("color", 0xff41677f));
         paint.setAlpha(alpha);
         RectF rectangle = new RectF(

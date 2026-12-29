@@ -216,6 +216,10 @@ void openShipBuilder() {
                     }
                     JSONObject design = roomItems.get(selectedRoomIndex);
                     int[] dimensions = roomDimensions(design);
+                    if (dimensions[0] <= 0 || dimensions[1] <= 0) {
+                        builderStatus.setText("Размер этого отсека неизвестен в проверенном каталоге. Размещение заблокировано.");
+                        return;
+                    }
                     if (column + dimensions[0] > gridSize[0] || row + dimensions[1] > gridSize[1]) {
                         builderStatus.setText("Отсек не помещается внутри выбранного корпуса.");
                         return;
@@ -254,8 +258,12 @@ void openShipBuilder() {
                 builderStatus.setText("Не удалось переместить отсек: он отсутствует в макете.");
                 return;
             }
-            int width = Math.max(1, room.optInt("width", 1));
-            int height = Math.max(1, room.optInt("height", 1));
+            int width = room.optInt("width", 0);
+            int height = room.optInt("height", 0);
+            if (width <= 0 || height <= 0) {
+                builderStatus.setText("Размер старого сохранённого отсека неизвестен. Перемещение заблокировано; удалите его и выберите отсек с подтверждённым размером.");
+                return;
+            }
             if (column < 0 || row < 0 || column + width > gridSize[0] || row + height > gridSize[1]) {
                 builderStatus.setText("Отсек не помещается внутри выбранного корпуса.");
                 return;
@@ -320,6 +328,7 @@ void openShipBuilder() {
                     columns.setText(String.valueOf(saved.optInt("columns", 10)));
                     rows.setText(String.valueOf(saved.optInt("rows", 8)));
                     placements[0] = copyArray(saved.optJSONArray("rooms"));
+                    resolveLegacyPlacementDimensions(placements[0], roomItems);
                     gridSize[0] = Math.max(1, saved.optInt("columns", 10));
                     gridSize[1] = Math.max(1, saved.optInt("rows", 8));
                     String savedMask = saved.optString("mask", "");
@@ -414,14 +423,38 @@ private static int[] roomDimensions(JSONObject room) {
                 if (matcher.find()) {
                     return new int[]{Integer.parseInt(matcher.group(1)), Integer.parseInt(matcher.group(2))};
                 }
-                return new int[]{1, 1};
+                return new int[]{0, 0};
+    }
+
+private static void resolveLegacyPlacementDimensions(JSONArray placements, List<JSONObject> catalog) {
+        for (int i = 0; i < placements.length(); i++) {
+            JSONObject placement = placements.optJSONObject(i);
+            if (placement == null || (placement.optInt("width", 0) > 0 && placement.optInt("height", 0) > 0)) {
+                continue;
+            }
+            String id = placement.optString("id", "");
+            String name = placement.optString("name", "");
+            for (JSONObject design : catalog) {
+                if (design != null && ((!id.isEmpty() && id.equals(design.optString("id")))
+                        || (id.isEmpty() && !name.isEmpty() && name.equals(design.optString("name"))))) {
+                    int[] dimensions = roomDimensions(design);
+                    if (dimensions[0] > 0 && dimensions[1] > 0) {
+                        try { placement.put("width", dimensions[0]); placement.put("height", dimensions[1]); }
+                        catch (JSONException ignored) { }
+                    }
+                    break;
+                }
+            }
+        }
     }
 
 private static int roomAtCell(JSONArray rooms, int x, int y) {
                 for (int i = 0; i < rooms.length(); i++) {
                     JSONObject room = rooms.optJSONObject(i);
-                    if (room != null && x >= room.optInt("x") && x < room.optInt("x") + room.optInt("width", 1)
-                            && y >= room.optInt("y") && y < room.optInt("y") + room.optInt("height", 1)) {
+                    if (room != null && ((room.optInt("width", 0) <= 0 || room.optInt("height", 0) <= 0)
+                            ? x == room.optInt("x") && y == room.optInt("y")
+                            : x >= room.optInt("x") && x < room.optInt("x") + room.optInt("width")
+                            && y >= room.optInt("y") && y < room.optInt("y") + room.optInt("height"))) {
                         return i;
                     }
                 }
@@ -548,9 +581,15 @@ private static boolean placementsOverlap(
                     if (room == null) {
                         continue;
                     }
-                    boolean overlaps = x < room.optInt("x") + room.optInt("width", 1)
+                    int roomWidth = room.optInt("width", 0);
+                    int roomHeight = room.optInt("height", 0);
+                    if (roomWidth <= 0 || roomHeight <= 0) {
+                        // Unknown legacy footprint: conservatively block placement until it is removed.
+                        return true;
+                    }
+                    boolean overlaps = x < room.optInt("x") + roomWidth
                             && x + width > room.optInt("x")
-                            && y < room.optInt("y") + room.optInt("height", 1)
+                            && y < room.optInt("y") + roomHeight
                             && y + height > room.optInt("y");
                     if (overlaps) {
                         return true;
