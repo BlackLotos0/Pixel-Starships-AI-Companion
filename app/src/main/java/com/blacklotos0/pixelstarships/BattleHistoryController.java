@@ -154,6 +154,34 @@ final class BattleHistoryController {
         refreshHistoryViews();
     }
 
+private CrewCandidate findRosterCandidate(String name) {
+        List<CrewCandidate> roster = candidateSupplier == null ? java.util.Collections.<CrewCandidate>emptyList() : candidateSupplier.get();
+        if (roster != null) for (CrewCandidate candidate : roster)
+            if (candidate != null && candidate.getName().equalsIgnoreCase(name)) return candidate;
+        return null;
+    }
+
+    private int parseBattleRating(android.widget.EditText input, String label) {
+        try {
+            int value = Integer.parseInt(input.getText().toString().trim());
+            if (value < 0 || value > 100) throw new NumberFormatException();
+            return value;
+        } catch (NumberFormatException error) {
+            throw new IllegalArgumentException(label + " должно быть целым числом от 0 до 100.");
+        }
+    }
+
+    private void resetBattleEntryFields() {
+        if (outcomeSpinner != null) outcomeSpinner.setSelection(0);
+        if (ratingInput != null) ratingInput.setText("3");
+        if (battleNoteInput != null) battleNoteInput.setText("");
+        if (lossReasonInput != null) lossReasonInput.setText("");
+        if (yourAttackInput != null) yourAttackInput.setText("");
+        if (yourDefenseInput != null) yourDefenseInput.setText("");
+        if (enemyAttackInput != null) enemyAttackInput.setText("");
+        if (enemyDefenseInput != null) enemyDefenseInput.setText("");
+    }
+
 private void saveBattle() {
         host.hideKeyboard();
         int rating;
