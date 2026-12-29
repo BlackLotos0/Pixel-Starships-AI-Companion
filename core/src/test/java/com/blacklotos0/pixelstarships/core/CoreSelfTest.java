@@ -35,6 +35,8 @@ public final class CoreSelfTest {
         aggregatesIndividualCrewParticipationSeparately();
         acceptsPlayedCrewPairOutsideCurrentCandidates();
         rejectsInvalidRatings();
+        runsDeterministicTwoShipBattleTicks();
+        refusesDamageWithoutExactCombatStats();
         System.out.println("Core self-tests passed.");
     }
 
@@ -493,4 +495,31 @@ public final class CoreSelfTest {
         return values.stream().anyMatch(value -> value.contains(fragment));
     }
     private static void require(boolean condition, String message) { if (!condition) throw new AssertionError(message); }
+    private static void runsDeterministicTwoShipBattleTicks() {
+        BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(
+                new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1, -1, 1, 10, null, "", null),
+                new BattleShipModel.Room("gun", "Bolter", "Weapon", 5, 1, 0, 1, 1, 1, 1, null, null, "target", new BattleShipModel.Weapon(2, 0, 2.0, "kinetic"))));
+        BattleShipModel defender = new BattleShipModel("B", "Defender", Arrays.asList(
+                new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1, -1, 1, 10, 10, "", null)));
+        ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 3, 50);
+        long shots = result.events.stream().filter(e -> e.type == ShipBattleEngine.EventType.WEAPON_FIRED).count();
+        long damage = result.events.stream().filter(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED).count();
+        require(shots == 1 && damage == 1, "weapon must fire once after exact reload ticks and apply exact damage");
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED && e.message.contains("HP цели осталось 8")),
+                "exact target HP must be decremented by exact weapon damage");
+    }
+
+    private static void refusesDamageWithoutExactCombatStats() {
+        BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(
+                new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1, -1, 1, 10, null, "", null),
+                new BattleShipModel.Room("gun", "Gamma Beam Emitter", "Weapon", 14, 1, 0, 1, 1, 1, 1, null, null, "target", new BattleShipModel.Weapon(260, 20, null, "unknown"))));
+        BattleShipModel defender = new BattleShipModel("B", "Defender", Arrays.asList(
+                new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1, -1, 1, 10, null, "", null)));
+        ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 300, 50);
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.UNSUPPORTED_MECHANIC),
+                "missing damage/HP must be reported as unsupported, never guessed");
+        require(result.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED),
+                "unknown weapon damage or target HP must not produce calculated damage");
+    }
+
 }
