@@ -101,7 +101,8 @@ public final class StrategyAnalyzer {
             findings.add("Циклы и переходы между строками не подтверждаются: в локальном каталоге нет проверенной модели control-flow. "
                     + "Анализатор не объявляет цикл только по повторению условия или действия.");
         }
-        if (wins + losses >= 5 && losses > wins) {
+        long totalBattles = (long) wins + (long) losses;
+        if (totalBattles >= 5L && losses > wins) {
             findings.add("В сохранённой истории поражений больше, чем побед ("
                     + losses + " против " + wins + "); это статистическое наблюдение, не доказательство причины.");
         }

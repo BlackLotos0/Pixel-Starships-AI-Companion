@@ -13,6 +13,7 @@ public final class CoreSelfTest {
         detectsCatalogAndSavedNameProblems();
         reportsScriptLimitAndBattleHistory();
         rejectsInvalidBattleCounts();
+        handlesLargeBattleCountsWithoutIntegerOverflow();
         detectsPotentialSkipNextInteractionWithoutClaimingExecution();
         ranksOfficialCrewByVerifiedStats();
         comparesOfficialCrewStatTotalsWithoutSimulatingGameEffects();
@@ -109,6 +110,13 @@ public final class CoreSelfTest {
         }
     }
 
+
+    private static void handlesLargeBattleCountsWithoutIntegerOverflow() {
+        List<String> findings = new StrategyAnalyzer().diagnose(sampleCatalog(),
+                Collections.emptyList(), 1, Integer.MAX_VALUE);
+        require(contains(findings, "поражений больше"),
+                "large battle counts must not overflow and suppress the history finding");
+    }
 
     private static void detectsPotentialSkipNextInteractionWithoutClaimingExecution() {
         AiRuleCatalog catalog = new AiRuleCatalog(
