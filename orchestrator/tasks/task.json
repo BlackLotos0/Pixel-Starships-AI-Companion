@@ -1,0 +1,22 @@
+{
+  "task": "Audit the current Pixel Starships AI Companion architecture and identify the missing offline AI rule analyzer.",
+  "context": {
+    "project": "Pixel Starships AI Companion",
+    "game": "Pixel Starships 1",
+    "requirements": [
+      "The analyzer must work offline on Android after its data is installed.",
+      "Use a structured local database of Conditions and Actions.",
+      "Do not invent game mechanics or IDs.",
+      "Separate confirmed behavior, documented data, assumptions, and unknowns.",
+      "Do not use Gemini.",
+      "Keep user-facing IDs hidden unless the user explicitly opens technical details."
+    ]
+  },
+  "expected_output": [
+    "Current gaps",
+    "Proposed analyzer modules",
+    "Data schema and validation rules",
+    "Tests required before integration",
+    "Risks and unresolved questions"
+  ]
+}

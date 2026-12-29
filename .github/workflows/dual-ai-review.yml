@@ -1,0 +1,45 @@
+name: Dual AI Review
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "orchestrator/tasks/**"
+      - "orchestrator/run_dual_review.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dual-ai-review
+  cancel-in-progress: false
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run DeepSeek + GPT review
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          DEEPSEEK_MODEL: deepseek-chat
+          OPENAI_MODEL: gpt-4.1-mini
+        run: python orchestrator/run_dual_review.py
+
+      - name: Upload review report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pss1-dual-ai-review
+          path: orchestrator/reports/
+          if-no-files-found: error
+          retention-days: 14
