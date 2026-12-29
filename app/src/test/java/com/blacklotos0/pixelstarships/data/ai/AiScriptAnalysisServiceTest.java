@@ -1,6 +1,7 @@
 package com.blacklotos0.pixelstarships.data.ai;
 
 import com.blacklotos0.pixelstarships.core.AiRuleCatalog;
+import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -90,6 +91,26 @@ public class AiScriptAnalysisServiceTest {
         assertEquals("C999->A001\n", json.getJSONObject("scope").getString("script_key"));
         assertEquals(0, json.getJSONObject("scope").getJSONArray("selected_crew_ids").length());
         assertTrue(json.has("history"));
+    }
+
+    @Test public void jsonReportPreservesNullRuleRowsAndLineNumbers() throws Exception {
+        JSONArray script = new JSONArray()
+                .put(new JSONObject().put("condition_code", "C001").put("action_code", "A001"))
+                .put(JSONObject.NULL);
+        AiScriptAnalysisService.AnalysisReport report = new AiScriptAnalysisService().analyze(
+                catalog(), script, new JSONArray(), "Main ship", Collections.emptyList());
+        JSONArray rows = report.toJson().getJSONArray("rules");
+        assertEquals(2, rows.length());
+        assertTrue(rows.getJSONObject(0).getBoolean("present"));
+        assertFalse(rows.getJSONObject(1).getBoolean("present"));
+        assertEquals(2, rows.getJSONObject(1).getInt("line_number"));
+        boolean foundInvalidRule = false;
+        for (StrategyAnalyzer.Diagnostic diagnostic : report.getDiagnostics()) {
+            if ("INVALID_RULE".equals(diagnostic.getCode()) && diagnostic.getLineNumber() == 2) {
+                foundInvalidRule = true;
+            }
+        }
+        assertTrue(foundInvalidRule);
     }
 
     @Test public void exportsResolvedConditionAndActionProvenance() throws Exception {
