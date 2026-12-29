@@ -51,6 +51,7 @@ public final class CrewCatalogSyncService implements AutoCloseable {
     private static final String LAST_ATTEMPT = "last_attempt";
     private static final String LAST_SUCCESS = "last_success";
     private static final long CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L;
+    private static final long RETRY_BACKOFF_MS = 60L * 60L * 1000L;
     private static final int CONNECT_TIMEOUT_MS = 15000;
     private static final int READ_TIMEOUT_MS = 30000;
     private static final int MAX_RESPONSE_BYTES = 24 * 1024 * 1024;
@@ -116,9 +117,15 @@ public final class CrewCatalogSyncService implements AutoCloseable {
 
     public void syncIfStale(CrewCatalog current, Callback callback) {
         if (current == null || callback == null) throw new IllegalArgumentException("Current catalog and callback are required");
+        long now = System.currentTimeMillis();
+        long lastSuccess = preferences.getLong(LAST_SUCCESS, 0L);
         long lastAttempt = preferences.getLong(LAST_ATTEMPT, 0L);
-        if (System.currentTimeMillis() - lastAttempt < CHECK_INTERVAL_MS) {
-            postComplete(callback, new SyncResult(current, false, "Автопроверка выполняется не чаще раза в сутки; используется локальный каталог."));
+        if (now - lastSuccess < CHECK_INTERVAL_MS) {
+            postComplete(callback, new SyncResult(current, false, "Официальные версии проверялись менее суток назад; используется локальный каталог."));
+            return;
+        }
+        if (now - lastAttempt < RETRY_BACKOFF_MS) {
+            postComplete(callback, new SyncResult(current, false, "После последней неудачной попытки действует часовая пауза; можно запустить проверку вручную."));
             return;
         }
         runSync(current, callback);
@@ -458,9 +465,16 @@ public final class CrewCatalogSyncService implements AutoCloseable {
     }
 
     private static String validateHost(String value) throws IOException {
-        String host = value == null ? "" : value.trim().toLowerCase(Locale.ROOT).replaceAll("/+$", "");
-        if (!"api.pixelstarships.com".equals(host) && !"api2.pixelstarships.com".equals(host)) {
-            throw new IOException("Refusing unexpected production server host: " + host);
+        String candidate = value == null ? "" : value.trim();
+        if (candidate.isEmpty()) throw new IOException("Official API did not provide ProductionServer");
+        if (!candidate.contains("://")) candidate = "https://" + candidate;
+        URL parsed = new URL(candidate);
+        String protocol = parsed.getProtocol().toLowerCase(Locale.ROOT);
+        String host = parsed.getHost().toLowerCase(Locale.ROOT);
+        if (!"https".equals(protocol) || (parsed.getPort() != -1 && parsed.getPort() != 443)
+                || (parsed.getPath() != null && !parsed.getPath().isEmpty() && !"/".equals(parsed.getPath()))
+                || (!"api.pixelstarships.com".equals(host) && !"api2.pixelstarships.com".equals(host))) {
+            throw new IOException("Refusing unexpected production server: " + value);
         }
         return host;
     }
