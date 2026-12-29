@@ -18,6 +18,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Locale;
 
@@ -86,6 +87,15 @@ void openShipBuilder() {
                 TextView builderStatus = new TextView(activity);
                 builderStatus.setText("Схема хранится локально отдельно для выбранного профиля.");
                 content.addView(builderStatus);
+                LinearLayout editActions = new LinearLayout(activity);
+                editActions.setOrientation(LinearLayout.HORIZONTAL);
+                content.addView(editActions);
+                Button undoButton = new Button(activity);
+                undoButton.setText("Отменить");
+                editActions.addView(undoButton, new LinearLayout.LayoutParams(0, -2, 1f));
+                Button redoButton = new Button(activity);
+                redoButton.setText("Повторить");
+                editActions.addView(redoButton, new LinearLayout.LayoutParams(0, -2, 1f));
 
                 Spinner savedShips = new Spinner(activity);
                 content.addView(savedShips);
@@ -100,6 +110,13 @@ void openShipBuilder() {
                 );
 
                 JSONArray[] placements = {new JSONArray()};
+                ArrayDeque<String> undoStack = new ArrayDeque<>();
+                ArrayDeque<String> redoStack = new ArrayDeque<>();
+                Runnable pushUndo = () -> {
+                    undoStack.addLast(placements[0].toString());
+                    if (undoStack.size() > 50) undoStack.removeFirst();
+                    redoStack.clear();
+                };
                 List<JSONObject> hullItems = new ArrayList<>();
                 List<String> hullLabels = new ArrayList<>();
                 hullLabels.add("Свободная сетка (геометрия корпуса неизвестна)");
@@ -165,6 +182,26 @@ void openShipBuilder() {
                     placements[0] = copyArray(restoredDraft.optJSONArray("rooms"));
                 }
                 final JSONObject draftToRestore = restoredDraft;
+                undoButton.setOnClickListener(view -> {
+                    if (undoStack.isEmpty()) { builderStatus.setText("Нет действий для отмены."); return; }
+                    redoStack.addLast(placements[0].toString());
+                    try {
+                        placements[0] = new JSONArray(undoStack.removeLast());
+                        grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
+                        saveDraft.run();
+                        builderStatus.setText("Последнее изменение отменено.");
+                    } catch (JSONException error) { builderStatus.setText("Не удалось отменить: " + error.getMessage()); }
+                });
+                redoButton.setOnClickListener(view -> {
+                    if (redoStack.isEmpty()) { builderStatus.setText("Нет действий для повтора."); return; }
+                    undoStack.addLast(placements[0].toString());
+                    try {
+                        placements[0] = new JSONArray(redoStack.removeLast());
+                        grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
+                        saveDraft.run();
+                        builderStatus.setText("Изменение восстановлено.");
+                    } catch (JSONException error) { builderStatus.setText("Не удалось повторить: " + error.getMessage()); }
+                });
                 Runnable updateGrid = () -> {
                     int hullPosition = hullsSpinner.getSelectedItemPosition();
                     selectedHull[0] = hullPosition >= 0 && hullPosition < hullItems.size()
@@ -243,6 +280,7 @@ void openShipBuilder() {
                                 .setMessage("Убрать этот отсек из макета?")
                                 .setNegativeButton("Оставить", null)
                                 .setPositiveButton("Убрать", (alert, which) -> {
+                                    pushUndo.run();
                                     JSONArray updated = new JSONArray();
                                     for (int i = 0; i < placements[0].length(); i++) {
                                         if (i != existingIndex) {
@@ -290,6 +328,7 @@ void openShipBuilder() {
                         placement.put("width", dimensions[0]);
                         placement.put("height", dimensions[1]);
                         placement.put("color", 0xff41677f | (design.optString("name").hashCode() & 0x001f1f1f));
+                        pushUndo.run();
                         placements[0].put(placement);
                         grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
                         saveDraft.run();
@@ -328,6 +367,7 @@ void openShipBuilder() {
                 return;
             }
             try {
+                pushUndo.run();
                 room.put("x", column);
                 room.put("y", row);
                 grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
@@ -374,6 +414,7 @@ void openShipBuilder() {
                         builderStatus.setText("Сохранение не найдено для этого профиля.");
                         return;
                     }
+                    pushUndo.run();
                     shipName.setText(saved.optString("name"));
                     int hullId = saved.optInt("hull_id", -1);
                     int hullIndex = findHullPosition(hullItems, hullId);
