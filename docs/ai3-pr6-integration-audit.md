@@ -6,7 +6,7 @@
 - **Доказательство:** исходный PR меняет формирование `display` в `MainActivity`; после рефакторинга редактор находится в `AiEditorController`.
 - **Последствие:** перенос старого файла целиком затёр бы изменения PR #33 и crash recovery.
 - **Решение:** перенесено точечно в `AiEditorController`: пользовательская подпись не содержит внутренний C/A код; список сценария показывает отсек, но скрывает технические коды.
-- **Статус:** код перенесён; окончательная проверка на текущем CI ожидается.
+- **Статус:** код перенесён; latest-head CI `52600509769` прошёл Gradle tests/build, schema contract, APK package verification и публикацию debug APK; emulator smoke test ещё выполняется.
 
 ## INT-02 — PR #3: диагностика повторяющихся условий и неподтверждённой семантики
 - **Доказательство:** PR #3 различает повтор точной пары и повтор условия с другим действием, а также проверяет `condition_semantics_verified` и `action_semantics_verified`.
@@ -24,13 +24,13 @@
 - **Доказательство:** PR #4 заменяет `AiRuleCatalog(List<Entry>)` на двухсписковый конструктор и меняет `StrategyAnalyzer` с анализа истории на структурированные diagnostics; существующий редактор и crew-learning используют прежние методы.
 - **Последствие:** прямое копирование PR #4 ломало бы сборку и историю сценариев.
 - **Решение:** добавлена обратная совместимость в `AiRuleCatalog` и `StrategyAnalyzer`; новые `AiCatalogRepository`/`AiScriptAnalysisService` используют расширенный API. Для старой истории сервис принимает явный persisted history key.
-- **Статус:** портировано. В первом CI выявлена ошибка вызова конструктора `StrategyAnalyzer()`; исправлено в коммите `b4fad455c7128b9f4ecae638e8a4982616b45296`. Повторный CI ожидается.
+- **Статус:** портировано. В первом CI выявлена ошибка вызова конструктора `StrategyAnalyzer()`; исправлено в `b4fad455c7128b9f4ecae638e8a4982616b45296`. На текущем head CI `52600509769` компиляция, self-tests, app unit tests и APK build прошли; emulator smoke test выполняется.
 
 ## INT-05 — PR #4: локальный OCR
 - **Доказательство:** PR #4 требует `ScreenshotOcrController`, `LocalOcrService`, проверку размеров изображения, pinned eng/rus model URLs и SHA-256, а также лицензии.
 - **Последствие:** старый OCR в Activity не выполнял точное сопоставление с каталогом и не давал отдельного JSON-предпросмотра.
 - **Решение:** контроллер подключён к текущему экрану; raw OCR и JSON-подсказки разделены, поэтому импорт в симулятор продолжает получать обычный текст. JSON не применяется автоматически. Валидатор `validate_local_ocr_assets.py` прошёл.
-- **Статус:** код и статические проверки пройдены; проверка на реальном Android-устройстве ожидается.
+- **Статус:** три статических валидатора прошли, 7 unit tests каталога экипажа прошли; текущий CI собрал APK и проверил его пакет. Реальный Android-устройство/ручная OCR проверка остаётся открытой.
 
 ## INT-06 — PR #4: удаление старой модели crew learning
 - **Доказательство:** PR #4 удаляет `BattleSimulator`, `CrewCandidate`, `CrewFeedback` и `SimulationResult`; PR #33 использует эти типы в обучении и сравнении экипажа.
@@ -54,13 +54,13 @@
 - **Доказательство:** PR #23 добавляет `availableResearchSnapshot`, `AiScriptAudit.researchAvailable` и передачу списка исследований активного профиля в симулятор.
 - **Последствие:** прежняя проверка только на пустое значение ошибочно считала любое указанное исследование доступным.
 - **Решение:** перенесено в `AiEditorController`, `AiScriptAudit`, `SimulatorController` и `MainActivity`; отсутствующий список трактуется fail-closed.
-- **Статус:** regression test перенесён; CI ожидается.
+- **Статус:** regression test перенесён; latest-head CI `52600509769` прошёл `:core:selfTest` и `:app:testDebugUnitTest`.
 
 ## INT-10 — PR #25: частичная диагностика энергии
 - **Доказательство:** PR #25 меняет `ShipBattleEngine` и `CoreSelfTest`, чтобы известные поля продолжали анализироваться при неизвестной мощности отдельного отсека.
 - **Последствие:** прежнее поведение блокировало весь энергетический вывод из-за одного неизвестного значения.
 - **Решение:** перенесены `ENERGY_UNCERTAIN`, частичные диагностические результаты и соответствующие self-tests.
-- **Статус:** regression tests перенесены; CI ожидается.
+- **Статус:** regression tests перенесены; latest-head CI `52600509769` прошёл `:core:selfTest` и `:app:testDebugUnitTest`.
 
 ## INT-11 — PR #24/#33: схема истории и crew learning
 - **Доказательство:** PR #33 основан на PR #24; изменения затрагивают `BattleContext`, `BattleHistoryController`, миграцию v1, `CrewLearningModel`, `BattleSimulator` и `SimulationResult`.
@@ -84,7 +84,7 @@
 - **Доказательство:** run `52599744581` на `eb959a64` упал в `:app:compileDebugJavaWithJavac`: `AiScriptAnalysisService` вызвал `new StrategyAnalyzer()` без обязательного `AiRuleCatalog`.
 - **Последствие:** приложение не компилировалось; downstream APK/emulator шаги были пропущены.
 - **Решение:** исправлен вызов на `new StrategyAnalyzer(catalog)` в `b4fad455c7128b9f4ecae638e8a4982616b45296`.
-- **Статус:** исправление внесено; новый CI run на `b19d48e2c67f81a81b98e88df0ca35331c73dd04` был queued при последней проверке; окончательный результат ещё не подтверждён.
+- **Статус:** исправление внесено; latest-head CI `52600509769` на `286499ebcdeb3f6aab1b386cbd3af7ef81cbb526` прошёл Gradle tests/build, schema contract и APK verification. Emulator smoke test ещё выполняется.
 
 ## Общий статус
 
@@ -95,4 +95,4 @@
 - PR #3 перенесён точечно в refactored editor/analyzer.
 - PR #4 перенесён выборочно; удаления crew-learning не приняты.
 - `main`, PR #24 и PR #33 не изменялись и не вливались.
-- Интеграционная ветка пока не готова к merge: ожидаются актуальный CI, emulator smoke test и согласование build-файлов с активным claim.
+- Интеграционная ветка пока не готова к merge: emulator smoke test и согласование build-файлов с активным claim ещё не завершены.
