@@ -18,3 +18,13 @@ Every specification should state:
 6. Expected deliverables and status.
 
 Task files must not contain API keys, passwords, access tokens, personal data, private chat transcripts, or hidden reasoning. Model-generated recommendations are proposals until reviewed.
+
+## Current review queue
+
+| Task specification | Purpose | Related PR |
+|---|---|---|
+| `analyzer-pr4-review.json` | Independent logic, tests, provenance and integration review of the full analyzer proposal | [#4](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/pull/4) |
+| `pr3-pr4-reconciliation.json` | Resolve overlapping UI changes and define a safe integration order | [#3](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/pull/3), [#4](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/pull/4) |
+| `dual-ai-pr2-review.json` | Security and automation-boundary review of the dual-model workflow | [#2](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/pull/2) |
+
+These are queued specifications, not evidence that another GPT session has been started or that the reviews are complete. A chat that accepts a task must first publish its own active claim on the shared board branch.
