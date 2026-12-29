@@ -121,18 +121,27 @@ public final class CoreSelfTest {
 
     private static void isolatesBattleHistoryByProfileAndScript() {
         List<BattleHistoryStats.Record> records = Arrays.asList(
-                new BattleHistoryStats.Record("Main ship", "C001->A001\n", true),
-                new BattleHistoryStats.Record("main ship", "C001->A001\n", false),
-                new BattleHistoryStats.Record("Alt ship", "C001->A001\n", true),
-                new BattleHistoryStats.Record("Main ship", "C001->A006\n", true),
-                new BattleHistoryStats.Record("", "C001->A001\n", true)
+                new BattleHistoryStats.Record("Main ship", "C001->A001\n", Arrays.asList("1", "2"), true),
+                new BattleHistoryStats.Record("main ship", "C001->A001\n", Arrays.asList("2", "1"), false),
+                new BattleHistoryStats.Record("Main ship", "C001->A001\n", Arrays.asList("3", "4"), true),
+                new BattleHistoryStats.Record("Alt ship", "C001->A001\n", Arrays.asList("1", "2"), true),
+                new BattleHistoryStats.Record("Main ship", "C001->A006\n", Arrays.asList("1", "2"), true),
+                new BattleHistoryStats.Record("", "C001->A001\n", Arrays.asList("1", "2"), true),
+                new BattleHistoryStats.Record("Main ship", "C001->A001\n", Collections.emptyList(), true)
         );
         BattleHistoryStats.Summary summary = new BattleHistoryStats().summarize(
-                records, "Main ship", "C001->A001\n");
+                records, "Main ship", "C001->A001\n", Arrays.asList("1", "2"));
         require(summary.getWins() == 1 && summary.getLosses() == 1,
-                "battle history must be scoped to the active profile and exact ordered script");
+                "battle history must be scoped to profile, exact ordered script and selected crew pair");
         require(summary.getUnscopedLegacyRecords() == 1,
                 "legacy records without a profile must be reported separately, not assigned by guess");
+        require(summary.getUnscopedCrewRecords() == 1,
+                "records without official crew IDs must not be assigned to a pair");
+        BattleHistoryStats.Summary aggregate = new BattleHistoryStats().summarize(
+                records, "Main ship", "C001->A001\n", Collections.emptyList());
+        require(aggregate.getWins() == 2 && aggregate.getLosses() == 1
+                        && aggregate.getDistinctCrewPairCount() == 2,
+                "unfiltered history must report distinct crew-pair count without mixing unknown pairs");
     }
 
     private static void detectsPotentialSkipNextInteractionWithoutClaimingExecution() {

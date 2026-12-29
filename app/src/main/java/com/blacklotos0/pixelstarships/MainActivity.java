@@ -1530,14 +1530,29 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < history.length(); i++) {
             JSONObject item = history.optJSONObject(i);
             if (item == null) continue;
+            List<String> crewIds = new ArrayList<>();
+            JSONArray savedCrewIds = item.optJSONArray("crewIds");
+            if (savedCrewIds != null) {
+                for (int crewIndex = 0; crewIndex < savedCrewIds.length(); crewIndex++) {
+                    String crewId = savedCrewIds.optString(crewIndex, "").trim();
+                    if (!crewId.isEmpty()) crewIds.add(crewId);
+                }
+            }
             records.add(new BattleHistoryStats.Record(
                     item.optString("profile", ""),
                     item.optString("rules", ""),
+                    crewIds,
                     item.optBoolean("won")
             ));
         }
+        List<String> selectedCrewIds = new ArrayList<>();
+        if (crewCatalogController != null) {
+            for (CrewDesign design : crewCatalogController.getSelectedCrew()) {
+                selectedCrewIds.add(design.getId());
+            }
+        }
         BattleHistoryStats.Summary historyStats = new BattleHistoryStats().summarize(
-                records, activeProfile(), currentRules);
+                records, activeProfile(), currentRules, selectedCrewIds);
         int wins = historyStats.getWins();
         int losses = historyStats.getLosses();
 
@@ -1572,10 +1587,21 @@ public final class MainActivity extends Activity {
             }
             text.append("\nДля этого профиля и этих же правил в истории: ")
                     .append(wins).append(" побед, ").append(losses).append(" поражений.");
+            if (historyStats.isFilteredByCrewPair()) {
+                text.append("\nСтатистика отфильтрована по выбранной паре экипажа.");
+            } else if (historyStats.getDistinctCrewPairCount() > 1) {
+                text.append("\nВ статистике объединены ").append(historyStats.getDistinctCrewPairCount())
+                        .append(" пары экипажа. Выберите двух персонажей для отдельной оценки пары.");
+            }
             if (historyStats.getUnscopedLegacyRecords() > 0) {
-                text.append("\nСтарых записей с этими правилами без сохранённого профиля: ")
+                text.append("\nСтарых записей без сохранённого профиля: ")
                         .append(historyStats.getUnscopedLegacyRecords())
-                        .append(". Они не включены в статистику, поскольку их корабль определить нельзя.");
+                        .append(". Они не включены в статистику профиля.");
+            }
+            if (historyStats.getUnscopedCrewRecords() > 0) {
+                text.append("\nЗаписей без официальной пары ID экипажа: ")
+                        .append(historyStats.getUnscopedCrewRecords())
+                        .append(". Они не включены в статистику экипажа.");
             }
             resultView.setText(text.toString());
         } catch (IllegalArgumentException error) {

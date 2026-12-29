@@ -40,7 +40,7 @@ public final class AiCatalogRepository {
             String kind = entry.optString("kind", "");
             String code = entry.optString("id", "").trim();
             String english = entry.optString("name_en", "").trim();
-            if ((! "condition".equals(kind) && ! "action".equals(kind))
+            if ((!"condition".equals(kind) && !"action".equals(kind))
                     || code.isEmpty() || english.isEmpty()) {
                 throw new JSONException("Invalid AI catalogue row at index " + i);
             }
