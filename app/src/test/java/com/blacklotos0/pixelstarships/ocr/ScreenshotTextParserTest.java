@@ -69,8 +69,10 @@ public class ScreenshotTextParserTest {
 
     @Test public void detectsOnlyExplicitBattleResultLabels() throws Exception {
         assertEquals("win", parser.parse("VICTORY", conditions, actions, null).getBattleResult());
+        assertEquals("win", parser.parse("Victory! 3 stars", conditions, actions, null).getBattleResult());
         assertEquals("loss", parser.parse("Поражение", conditions, actions, null).getBattleResult());
         assertEquals("unknown", parser.parse("Win rate 60%", conditions, actions, null).getBattleResult());
+        assertEquals("unknown", parser.parse("The enemy victory condition is not met", conditions, actions, null).getBattleResult());
         assertEquals("unknown", parser.parse("Victory\nDefeat", conditions, actions, null).getBattleResult());
     }
 }

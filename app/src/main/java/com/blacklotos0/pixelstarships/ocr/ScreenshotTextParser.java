@@ -115,9 +115,13 @@ public final class ScreenshotTextParser {
     }
 
     private static String battleResult(String text, List<String> warnings) {
-        String normalized = " " + normalize(text) + " ";
-        boolean win = contains(normalized, Arrays.asList("victory", "победа"));
-        boolean loss = contains(normalized, Arrays.asList("defeat", "поражение"));
+        boolean win = false;
+        boolean loss = false;
+        for (String rawLine : text.split("\\R")) {
+            String line = normalize(rawLine);
+            win |= startsWithLabel(line, Arrays.asList("victory", "победа"));
+            loss |= startsWithLabel(line, Arrays.asList("defeat", "поражение"));
+        }
         if (win && loss) {
             warnings.add("Одновременно найдены метки Victory и Defeat; результат оставлен неизвестным.");
             return "unknown";
@@ -125,8 +129,10 @@ public final class ScreenshotTextParser {
         return win ? "win" : loss ? "loss" : "unknown";
     }
 
-    private static boolean contains(String text, List<String> words) {
-        for (String word : words) if (text.contains(" " + word + " ")) return true;
+    private static boolean startsWithLabel(String line, List<String> labels) {
+        for (String label : labels) {
+            if (line.equals(label) || line.startsWith(label + " ")) return true;
+        }
         return false;
     }
 
