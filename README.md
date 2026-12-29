@@ -12,6 +12,8 @@ Android companion prototype for reviewing AI rules, comparing crew candidates in
 - Adjusts the model's ranking using recorded outcomes and ratings for the same crew pair; the app shows how many personal battles influenced each estimate.
 - Runs screenshot OCR on the Android device with Tesseract4Android 4.9.0. English/Russian tessdata_fast 4.1.0 models are downloaded once from their pinned upstream release, SHA-256 verified, and cached in private app storage for later offline use. Images are decoded locally and are never uploaded to an OCR provider. Extracted text is editable; exact bilingual catalogue-name matches can be converted into reviewable JSON suggestions. Nothing is applied until the user explicitly confirms it.
 
+The structured analyzer report schema and diagnostic-code meanings are documented in [docs/ai-diagnostic-schema.md](docs/ai-diagnostic-schema.md).
+
 The simulator currently uses a generic, configurable rating model. It is not a reproduction of Pixel Starships combat mechanics, and its percentages must not be interpreted as real win probabilities. Rule diagnostics use the bundled local catalogue and distinguish exact duplicate pairs from repeated conditions with different actions. Research names are shown as catalogue metadata only; the app does not verify a player's research state, establish runtime compatibility, infer command priority, or simulate the game's full AI semantics.
 
 The bundled AI condition/action reference and room snapshot are offline aids, not an authoritative or guaranteed complete game database. Their sources and limitations are documented in [`docs/ai-catalog-sources.md`](docs/ai-catalog-sources.md) and [`docs/room-catalog-sources.md`](docs/room-catalog-sources.md).
