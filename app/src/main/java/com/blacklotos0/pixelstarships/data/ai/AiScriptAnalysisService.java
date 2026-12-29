@@ -5,6 +5,7 @@ import com.blacklotos0.pixelstarships.core.BattleHistoryStats;
 import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
@@ -64,7 +65,8 @@ public final class AiScriptAnalysisService {
                 records, activeProfile, scriptKey, selectedCrewIds);
         List<StrategyAnalyzer.Diagnostic> diagnostics = new StrategyAnalyzer().analyze(
                 catalog, rules, stats.getWins(), stats.getLosses());
-        return new AnalysisReport(catalog.conditionCount(), catalog.actionCount(), diagnostics, stats);
+        return new AnalysisReport(catalog.conditionCount(), catalog.actionCount(), diagnostics, stats,
+                activeProfile, scriptKey, selectedCrewIds);
     }
 
     public static String scriptKey(JSONArray script) {
@@ -87,10 +89,14 @@ public final class AiScriptAnalysisService {
         private final List<StrategyAnalyzer.Diagnostic> diagnostics;
         private final List<String> findings;
         private final BattleHistoryStats.Summary historyStats;
+        private final String activeProfile;
+        private final String scriptKey;
+        private final List<String> selectedCrewIds;
 
         AnalysisReport(int conditionCount, int actionCount,
                        List<StrategyAnalyzer.Diagnostic> diagnostics,
-                       BattleHistoryStats.Summary historyStats) {
+                       BattleHistoryStats.Summary historyStats, String activeProfile,
+                       String scriptKey, List<String> selectedCrewIds) {
             this.conditionCount = conditionCount;
             this.actionCount = actionCount;
             this.diagnostics = Collections.unmodifiableList(new ArrayList<>(diagnostics));
@@ -98,11 +104,65 @@ public final class AiScriptAnalysisService {
             for (StrategyAnalyzer.Diagnostic diagnostic : diagnostics) messages.add(diagnostic.getMessage());
             this.findings = Collections.unmodifiableList(messages);
             this.historyStats = historyStats;
+            this.activeProfile = activeProfile == null ? "" : activeProfile;
+            this.scriptKey = scriptKey == null ? "" : scriptKey;
+            this.selectedCrewIds = selectedCrewIds == null ? Collections.emptyList()
+                    : Collections.unmodifiableList(new ArrayList<>(selectedCrewIds));
         }
         public int getConditionCount() { return conditionCount; }
         public int getActionCount() { return actionCount; }
         public List<StrategyAnalyzer.Diagnostic> getDiagnostics() { return diagnostics; }
         public List<String> getFindings() { return findings; }
         public BattleHistoryStats.Summary getHistoryStats() { return historyStats; }
+
+        /** Stable, machine-readable report; diagnostic messages remain supplementary display text. */
+        public JSONObject toJson() throws JSONException {
+            JSONObject root = new JSONObject();
+            root.put("schema_version", 1);
+            JSONObject catalog = new JSONObject();
+            catalog.put("condition_count", conditionCount);
+            catalog.put("action_count", actionCount);
+            root.put("catalog", catalog);
+
+            JSONArray diagnosticRows = new JSONArray();
+            int errors = 0;
+            int warnings = 0;
+            int information = 0;
+            for (StrategyAnalyzer.Diagnostic diagnostic : diagnostics) {
+                JSONObject row = new JSONObject();
+                row.put("code", diagnostic.getCode());
+                row.put("severity", diagnostic.getSeverity().name().toLowerCase(java.util.Locale.ROOT));
+                row.put("line_number", diagnostic.getLineNumber());
+                row.put("message", diagnostic.getMessage());
+                diagnosticRows.put(row);
+                if (diagnostic.getSeverity() == StrategyAnalyzer.Severity.ERROR) errors++;
+                else if (diagnostic.getSeverity() == StrategyAnalyzer.Severity.WARNING) warnings++;
+                else information++;
+            }
+            root.put("diagnostics", diagnosticRows);
+            JSONObject scope = new JSONObject();
+            scope.put("profile", activeProfile);
+            scope.put("script_key", scriptKey);
+            JSONArray crewIds = new JSONArray();
+            for (String crewId : selectedCrewIds) crewIds.put(crewId);
+            scope.put("selected_crew_ids", crewIds);
+            root.put("scope", scope);
+            JSONObject counts = new JSONObject();
+            counts.put("errors", errors);
+            counts.put("warnings", warnings);
+            counts.put("information", information);
+            root.put("diagnostic_counts", counts);
+
+            JSONObject history = new JSONObject();
+            history.put("wins", historyStats.getWins());
+            history.put("losses", historyStats.getLosses());
+            history.put("unscoped_legacy_records", historyStats.getUnscopedLegacyRecords());
+            history.put("unscoped_crew_records", historyStats.getUnscopedCrewRecords());
+            history.put("invalid_outcome_records", historyStats.getInvalidOutcomeRecords());
+            history.put("distinct_crew_pair_count", historyStats.getDistinctCrewPairCount());
+            history.put("filtered_by_crew_pair", historyStats.isFilteredByCrewPair());
+            root.put("history", history);
+            return root;
+        }
     }
 }

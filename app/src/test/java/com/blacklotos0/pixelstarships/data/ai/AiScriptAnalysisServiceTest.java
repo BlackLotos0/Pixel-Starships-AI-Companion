@@ -56,6 +56,34 @@ public class AiScriptAnalysisServiceTest {
         assertEquals(1, report.getHistoryStats().getInvalidOutcomeRecords());
     }
 
+    @Test public void exportsVersionedStructuredDiagnosticsAsJson() throws Exception {
+        JSONArray script = new JSONArray().put(new JSONObject()
+                .put("condition_code", "C999").put("action_code", "A001"));
+        AiScriptAnalysisService.AnalysisReport report = new AiScriptAnalysisService().analyze(
+                catalog(), script, new JSONArray(), "Main ship", Collections.emptyList());
+        JSONObject json = report.toJson();
+        assertEquals(1, json.getInt("schema_version"));
+        assertTrue(json.getJSONArray("diagnostics").length() >= 1);
+        JSONObject diagnostic = null;
+        JSONArray diagnostics = json.getJSONArray("diagnostics");
+        for (int i = 0; i < diagnostics.length(); i++) {
+            JSONObject candidate = diagnostics.getJSONObject(i);
+            if ("UNKNOWN_CONDITION".equals(candidate.optString("code"))) {
+                diagnostic = candidate;
+                break;
+            }
+        }
+        assertNotNull(diagnostic);
+        assertEquals("error", diagnostic.getString("severity"));
+        assertEquals(1, diagnostic.getInt("line_number"));
+        assertEquals(1, json.getJSONObject("diagnostic_counts").getInt("errors"));
+        assertTrue(json.has("history"));
+        assertEquals("Main ship", json.getJSONObject("scope").getString("profile"));
+        assertEquals("C999->A001\n", json.getJSONObject("scope").getString("script_key"));
+        assertEquals(0, json.getJSONObject("scope").getJSONArray("selected_crew_ids").length());
+        assertTrue(json.has("history"));
+    }
+
     @Test public void buildsOneNormalizedOrderedHistoryKey() throws Exception {
         JSONArray script = new JSONArray()
                 .put(new JSONObject().put("condition_code", " C001 ").put("action_code", " A001 "))
