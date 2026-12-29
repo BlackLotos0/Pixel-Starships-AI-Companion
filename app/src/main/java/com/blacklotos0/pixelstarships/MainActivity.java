@@ -15,6 +15,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.content.Context;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -57,21 +58,97 @@ public final class MainActivity extends Activity {
     }
 
     private View createScreen() {
-        ScrollView scrollView = new ScrollView(this);
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        int padding = dp(18);
-        page.setPadding(padding, padding, padding, padding);
-        scrollView.addView(page);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int padding = dp(12);
+        root.setPadding(padding, padding, padding, padding);
 
         TextView title = new TextView(this);
         title.setText("Pixel Starships — помощник");
-        title.setTextSize(24);
+        title.setTextSize(23);
         title.setTypeface(null, Typeface.BOLD);
-        page.addView(title);
-        addText(page, "Каталоги команд доступны офлайн. Выбирайте только пункты списка; коды C/A — индексы локального каталога, не игровые ID. Симулятор приближённый и не является точной копией игры.");
+        root.addView(title);
+        addText(root, "Офлайн-каталоги, анализ ИИ и приближённый симулятор боёв.");
 
-        Button exportBackup = addButton(page, "Экспорт резервной копии");
+        LinearLayout tabBar = new LinearLayout(this);
+        tabBar.setOrientation(LinearLayout.HORIZONTAL);
+        root.addView(tabBar);
+        FrameLayout content = new FrameLayout(this);
+        root.addView(content, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        ScrollView aiScroll = new ScrollView(this);
+        LinearLayout aiPage = new LinearLayout(this);
+        aiPage.setOrientation(LinearLayout.VERTICAL);
+        aiPage.setPadding(0, dp(8), 0, dp(8));
+        aiScroll.addView(aiPage);
+
+        ScrollView crewScroll = new ScrollView(this);
+        LinearLayout crewPage = new LinearLayout(this);
+        crewPage.setOrientation(LinearLayout.VERTICAL);
+        crewPage.setPadding(0, dp(8), 0, dp(8));
+        crewScroll.addView(crewPage);
+
+        ScrollView shipScroll = new ScrollView(this);
+        LinearLayout shipPage = new LinearLayout(this);
+        shipPage.setOrientation(LinearLayout.VERTICAL);
+        shipPage.setPadding(0, dp(8), 0, dp(8));
+        shipScroll.addView(shipPage);
+
+        ScrollView catalogScroll = new ScrollView(this);
+        LinearLayout catalogPage = new LinearLayout(this);
+        catalogPage.setOrientation(LinearLayout.VERTICAL);
+        catalogPage.setPadding(0, dp(8), 0, dp(8));
+        catalogScroll.addView(catalogPage);
+
+        content.addView(aiScroll, new FrameLayout.LayoutParams(-1, -1));
+        content.addView(crewScroll, new FrameLayout.LayoutParams(-1, -1));
+        content.addView(shipScroll, new FrameLayout.LayoutParams(-1, -1));
+        content.addView(catalogScroll, new FrameLayout.LayoutParams(-1, -1));
+        crewScroll.setVisibility(View.GONE);
+        shipScroll.setVisibility(View.GONE);
+        catalogScroll.setVisibility(View.GONE);
+
+        preferences = new AppPreferencesStore(this);
+        backupManager = new PreferencesBackupManager(this);
+        aiEditor = new AiEditorController(this, preferences, message -> {
+            if (resultView != null) resultView.setText(message);
+        });
+        roomCatalogController = new RoomCatalogController(this, executor, preferences);
+        pixyShipCatalogRepository = new PixyShipCatalogRepository(this, executor);
+        shipBuilderController = new ShipBuilderController(this, this, roomCatalogController,
+                pixyShipCatalogRepository, preferences, () -> {
+                    aiEditor.onProfileChanged();
+                    if (simulatorController != null) simulatorController.onProfileChanged();
+                });
+        historyController = new BattleHistoryController(this, this, preferences,
+                () -> aiEditor.currentScriptKey(),
+                () -> simulatorController.getCandidates(), message -> {
+                    if (resultView != null) resultView.setText(message);
+                });
+        simulatorController = new SimulatorController(this, preferences, historyController, message -> {
+            if (resultView != null) resultView.setText(message);
+        });
+
+        aiPage.addView(aiEditor.createView());
+        Button diagnoseButton = addButton(aiPage, "Проверить сценарий ИИ");
+        diagnoseButton.setOnClickListener(view -> diagnose());
+
+        simulatorController.addCandidateField(crewPage);
+        historyController.addCrewField(crewPage);
+        simulatorController.addComparisonFields(crewPage);
+        simulatorController.addCompareButton(crewPage);
+        historyController.addTrainingControls(crewPage);
+
+        addText(shipPage, "Конструктор сохраняет корабли отдельно в профилях. Черновик восстанавливается автоматически.");
+        Button shipBuilderButton = addButton(shipPage, "Открыть конструктор корабля");
+        shipBuilderButton.setOnClickListener(view -> shipBuilderController.openShipBuilder());
+
+        Button roomCatalogButton = addButton(catalogPage, "Открыть каталог отсеков");
+        roomCatalogButton.setOnClickListener(view -> roomCatalogController.openRoomCatalog());
+        addHeading(catalogPage, "Резервная копия данных");
+        addText(catalogPage, "Экспортируйте файл перед переустановкой или переносом приложения на другое устройство.");
+        Button exportBackup = addButton(catalogPage, "Экспорт резервной копии");
         exportBackup.setOnClickListener(view -> {
             Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -79,7 +156,7 @@ public final class MainActivity extends Activity {
             intent.putExtra(Intent.EXTRA_TITLE, "pixel-starships-companion-backup.json");
             startActivityForResult(intent, REQUEST_EXPORT_BACKUP);
         });
-        Button importBackup = addButton(page, "Импорт резервной копии");
+        Button importBackup = addButton(catalogPage, "Импорт резервной копии");
         importBackup.setOnClickListener(view -> {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -87,46 +164,35 @@ public final class MainActivity extends Activity {
             startActivityForResult(intent, REQUEST_IMPORT_BACKUP);
         });
 
-        preferences = new AppPreferencesStore(this);
-        backupManager = new PreferencesBackupManager(this);
-        aiEditor = new AiEditorController(this, preferences, message -> {
-            if (resultView != null) resultView.setText(message);
-        });
-        page.addView(aiEditor.createView());
-        roomCatalogController = new RoomCatalogController(this, executor, preferences);
-        pixyShipCatalogRepository = new PixyShipCatalogRepository(this, executor);
-        shipBuilderController = new ShipBuilderController(this, this, roomCatalogController, pixyShipCatalogRepository, preferences, () -> {
-            aiEditor.onProfileChanged();
-            if (simulatorController != null) simulatorController.onProfileChanged();
-        });
-        historyController = new BattleHistoryController(this, this, preferences, () -> aiEditor.currentScriptKey(),
-                () -> simulatorController.getCandidates(), message -> {
-                    if (resultView != null) resultView.setText(message);
-                });
-        simulatorController = new SimulatorController(this, preferences, historyController, message -> {
-            if (resultView != null) resultView.setText(message);
-        });
-        simulatorController.addCandidateField(page);
-        historyController.addCrewField(page);
-        simulatorController.addComparisonFields(page);
-
-        Button diagnoseButton = addButton(page, "Проверить правила ИИ");
-        diagnoseButton.setOnClickListener(view -> diagnose());
-        simulatorController.addCompareButton(page);
-
-        Button roomCatalogButton = addButton(page, "Открыть каталог всех отсеков");
-        roomCatalogButton.setOnClickListener(view -> roomCatalogController.openRoomCatalog());
-        Button shipBuilderButton = addButton(page, "Мои корабли — макет и сохранения");
-        shipBuilderButton.setOnClickListener(view -> shipBuilderController.openShipBuilder());
-
-        historyController.addTrainingControls(page);
-
+        Button aiTab = addTabButton(tabBar, "ИИ");
+        Button crewTab = addTabButton(tabBar, "Экипаж");
+        Button shipTab = addTabButton(tabBar, "Корабль");
+        Button catalogTab = addTabButton(tabBar, "Каталог");
+        aiTab.setOnClickListener(view -> showTab(aiScroll, crewScroll, shipScroll, catalogScroll, 0));
+        crewTab.setOnClickListener(view -> showTab(aiScroll, crewScroll, shipScroll, catalogScroll, 1));
+        shipTab.setOnClickListener(view -> showTab(aiScroll, crewScroll, shipScroll, catalogScroll, 2));
+        catalogTab.setOnClickListener(view -> showTab(aiScroll, crewScroll, shipScroll, catalogScroll, 3));
 
         resultView = new TextView(this);
-        resultView.setTextSize(16);
-        resultView.setPadding(0, dp(18), 0, dp(20));
-        page.addView(resultView);
-        return scrollView;
+        resultView.setTextSize(14);
+        resultView.setPadding(0, dp(8), 0, dp(8));
+        root.addView(resultView);
+        return root;
+    }
+
+    private Button addTabButton(LinearLayout parent, String title) {
+        Button button = new Button(this);
+        button.setText(title);
+        button.setAllCaps(false);
+        parent.addView(button, new LinearLayout.LayoutParams(0, -2, 1f));
+        return button;
+    }
+
+    private void showTab(View ai, View crew, View ship, View catalog, int selected) {
+        ai.setVisibility(selected == 0 ? View.VISIBLE : View.GONE);
+        crew.setVisibility(selected == 1 ? View.VISIBLE : View.GONE);
+        ship.setVisibility(selected == 2 ? View.VISIBLE : View.GONE);
+        catalog.setVisibility(selected == 3 ? View.VISIBLE : View.GONE);
     }
 
     @Override
