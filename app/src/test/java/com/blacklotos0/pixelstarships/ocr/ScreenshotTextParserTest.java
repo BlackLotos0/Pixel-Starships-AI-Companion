@@ -45,6 +45,13 @@ public class ScreenshotTextParserTest {
         assertEquals("A001", command.getString("action_code"));
     }
 
+    @Test public void doesNotGuessMisreadCatalogueCodes() throws Exception {
+        ScreenshotTextParser.ParseResult result = parser.parse(
+                "Cool | A001", conditions, actions, null);
+        assertEquals(0, result.getCommandCount());
+        assertFalse(result.getWarnings().isEmpty());
+    }
+
     @Test public void matchesRussianNamesOnSameLine() throws Exception {
         ScreenshotTextParser.ParseResult result = parser.parse("Нет — Увеличить мощность на 1", conditions, actions, null);
         assertEquals(1, result.getCommandCount());
