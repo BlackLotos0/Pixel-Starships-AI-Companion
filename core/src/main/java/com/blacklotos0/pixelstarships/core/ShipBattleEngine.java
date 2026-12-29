@@ -66,7 +66,7 @@ public final class ShipBattleEngine {
             resolveProjectiles(projectiles,a,d,tick,events,hitRandom);
             if(a.hullHp>=0 && d.hullHp>=0 && (a.hullHp<=0 || d.hullHp<=0)) {
                 boolean aDead=a.hullHp<=0, dDead=d.hullHp<=0;
-                String winner=aDead?(dDead?null:d.source.id):d.source.id;
+                String winner=aDead?(dDead?null:d.source.id):(dDead?a.source.id:null);
                 boolean draw=aDead && dDead;
                 events.add(new Event(tick,"","","",EventType.BATTLE_FINISHED,draw?"Both hulls destroyed.":"Winner: "+winner));
                 return new Result(tick+1,winner,false,draw,events,limitations);
