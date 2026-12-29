@@ -1,0 +1,26 @@
+{
+  "id": "TASK-20261229-f01-research-audit",
+  "title": "Fix profile research availability in AI script audit",
+  "owner": "agent-3",
+  "status": "active",
+  "created_at": "2026-12-29T18:37:30Z",
+  "files": [
+    "coordination/active/TASK-20261229-f01-research-audit.json",
+    "app/src/main/java/com/blacklotos0/pixelstarships/AiEditorController.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/SimulatorController.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/MainActivity.java",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/AiScriptAudit.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/CoreSelfTest.java"
+  ],
+  "summary": "Pass the active profile's saved completed-research set from AiEditorController into SimulatorController and evaluate each AI row's required research against that set. Preserve fail-closed behavior when a required research is absent; do not infer research completion from the UI filter being disabled.",
+  "verification": [
+    "Run the coordination guard before source edits.",
+    "Add core regression tests for required research absent, present, and no research requirement.",
+    "Run :core:selfTest and Android assembleDebug through GitHub Actions.",
+    "Verify the audit F-01 entry is updated only after implementation and tests pass."
+  ],
+  "notes": [
+    "The saved available_research list is manually maintained per profile in AiEditorController; it is the app's current source of research evidence, not an automatic game-account sync.",
+    "No source changes have been made yet."
+  ]
+}
