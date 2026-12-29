@@ -64,6 +64,7 @@ final class BattleSnapshotMapper {
             Double damage=item.has("weapon_damage")?item.optDouble("weapon_damage",-1): -1;
             Double hullDamage=item.has("hull_damage")?item.optDouble("hull_damage",-1): -1;
             Double shieldDamage=item.has("shield_damage")?item.optDouble("shield_damage",-1): -1;
+            Double apDamage=item.has("ap_damage")?item.optDouble("ap_damage",-1): -1;
             boolean bypassShield=item.optBoolean("bypass_shield",false);
             BattleShipModel.Weapon weapon=null;
             int reloadTicks=item.has("reload_ticks")?item.optInt("reload_ticks",-1):(timer==null?-1:timer.reloadTicks);
@@ -78,7 +79,7 @@ final class BattleSnapshotMapper {
                 if(travel!=null && travel<0)travel=null; if(hitChance!=null && (hitChance<0 || hitChance>1))hitChance=null;
                 weapon=new BattleShipModel.Weapon(reloadTicks,cooldownTicks,damage>=0?damage:null,travel,hitChance,
                         item.optString("damage_type",""),initialReload,hullDamage>=0?hullDamage:null,
-                        shieldDamage>=0?shieldDamage:null,bypassShield);
+                        shieldDamage>=0?shieldDamage:null,bypassShield,apDamage>=0?apDamage:null);
             } else if (isWeaponName(name)) limitations.add(name+": exact reload timer отсутствует; оружейный цикл пропущен.");
             if (weapon!=null && damage<0 && hullDamage<0) limitations.add(name+": system/hull damage не задан.");
             if (weapon!=null && (weapon.travelTicks==null || weapon.hitChance==null)) limitations.add(name+": projectile travel ticks / hit chance не заданы; попадание не рассчитывается.");

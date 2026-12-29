@@ -53,6 +53,7 @@ public final class CoreSelfTest {
         evaluatesCooldownAndReloadConditionsPerTick();
         absorbsDamageWithShieldAndSupportsBypass();
         blocksDamageWhenActiveShieldHpIsUnknown();
+        appliesApDamageThroughArmor();
         System.out.println("Core self-tests passed.");
     }
 
@@ -846,10 +847,14 @@ public final class CoreSelfTest {
         BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(target),
                 new BattleShipModel.BattleFlags(null, true, false, false, false), 10.0,
                 new BattleShipModel.ShieldState(5.0));
+        require(gun.weapon.shieldDamage != null && gun.weapon.shieldDamage == 2.0, "shield damage fixture must retain exact value");
+        require(defender.shield.currentHp == 5.0, "shield HP fixture must retain exact current value");
         ShipBattleEngine.Result absorbed = new ShipBattleEngine().simulate(attacker, defender, 2, 50);
+        StringBuilder eventDump = new StringBuilder();
+        for (ShipBattleEngine.Event event : absorbed.events) eventDump.append(event.type).append(": ").append(event.message).append(" | ");
         require(absorbed.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.SHIELD_DAMAGE
                         && e.message.contains("Shield HP 3.0")),
-                "active shield must absorb exact supplied shield damage");
+                "active shield must absorb exact supplied shield damage. Events: " + eventDump);
         require(absorbed.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED
                         && e.message.contains("System damage")),
                 "system damage must not pass through a still-active shield");
@@ -879,6 +884,23 @@ public final class CoreSelfTest {
                 "active shield with unknown HP must not be treated as absent");
         require(result.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED),
                 "damage must remain unresolved until shield HP is supplied");
+    }
+
+    private static void appliesApDamageThroughArmor() {
+        BattleShipModel.Room reactor = new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1,
+                -1, 1, 10, null, "", null);
+        BattleShipModel.Room gun = new BattleShipModel.Room("gun", "Penetrator", "Weapon", 5, 1, 0, 1, 1,
+                1, 1, null, null, 1, "target", new BattleShipModel.Weapon(1, 0, null, 0, 1.0, "AP", 1,
+                null, null, false, 5.0));
+        BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(reactor, gun));
+        BattleShipModel.Room target = new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1,
+                -1, 1, 10, 100, 100, -1, 2, 22.0, "", null, Collections.<BattleShipModel.AiRow>emptyList());
+        BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(target),
+                new BattleShipModel.BattleFlags(null, false, false, false, false));
+        ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 2, 50);
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED
+                        && e.message.contains("AP damage 5.0") && e.message.contains("target HP 95.0")),
+                "AP damage must bypass adjacent armor without applying System Damage reduction");
     }
 
 }

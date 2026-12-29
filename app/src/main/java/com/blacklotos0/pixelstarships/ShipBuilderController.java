@@ -430,6 +430,8 @@ JSONObject currentSnapshot() {
                         cooling.setHint("Cooling ticks (0 если нет)"); cooling.setText(existingRoom.has("cooldown_ticks") ? String.valueOf(existingRoom.optInt("cooldown_ticks")) : ""); settings.addView(cooling);
                         EditText initialReload = new EditText(activity); initialReload.setSingleLine(true); initialReload.setInputType(InputType.TYPE_CLASS_NUMBER);
                         initialReload.setHint("Остаток reload при старте (0 = готово)"); initialReload.setText(existingRoom.has("initial_reload_ticks") ? String.valueOf(existingRoom.optInt("initial_reload_ticks")) : ""); settings.addView(initialReload);
+                        EditText apDamage = new EditText(activity); apDamage.setSingleLine(true); apDamage.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                        apDamage.setHint("AP Damage (armor bypass)"); apDamage.setText(existingRoom.has("ap_damage") ? String.valueOf(existingRoom.optDouble("ap_damage")) : ""); settings.addView(apDamage);
                         EditText shieldDamage = new EditText(activity); shieldDamage.setSingleLine(true); shieldDamage.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
                         shieldDamage.setHint("Shield Damage (если известен)"); shieldDamage.setText(existingRoom.has("shield_damage") ? String.valueOf(existingRoom.optDouble("shield_damage")) : ""); settings.addView(shieldDamage);
                         Spinner bypassShield = new Spinner(activity);
@@ -470,6 +472,7 @@ JSONObject currentSnapshot() {
                                         String damageValue = damage.getText().toString().trim();
                                         String hullDamageValue = hullDamage.getText().toString().trim();
                                         String shieldDamageValue = shieldDamage.getText().toString().trim();
+                                        String apDamageValue = apDamage.getText().toString().trim();
                                         String travelValue = travel.getText().toString().trim(), hitValue = hitChance.getText().toString().trim();
                                         String reloadValue = reload.getText().toString().trim(), coolingValue = cooling.getText().toString().trim();
                                         String initialReloadValue = initialReload.getText().toString().trim();
@@ -481,6 +484,7 @@ JSONObject currentSnapshot() {
                                         if (!damageValue.isEmpty() && Double.parseDouble(damageValue.replace(',', '.')) < 0) throw new IllegalArgumentException("Урон не может быть отрицательным.");
                                         if (!hullDamageValue.isEmpty() && Double.parseDouble(hullDamageValue.replace(',', '.')) < 0) throw new IllegalArgumentException("Hull Damage не может быть отрицательным.");
                                         if (!shieldDamageValue.isEmpty() && Double.parseDouble(shieldDamageValue.replace(',', '.')) < 0) throw new IllegalArgumentException("Shield Damage не может быть отрицательным.");
+                                        if (!apDamageValue.isEmpty() && Double.parseDouble(apDamageValue.replace(',', '.')) < 0) throw new IllegalArgumentException("AP Damage не может быть отрицательным.");
                                         if (!reloadValue.isEmpty() && Integer.parseInt(reloadValue) <= 0) throw new IllegalArgumentException("Reload ticks должен быть положительным.");
                                         if (!coolingValue.isEmpty() && Integer.parseInt(coolingValue) < 0) throw new IllegalArgumentException("Cooling ticks не может быть отрицательным.");
                                         if (!initialReloadValue.isEmpty() && (reloadValue.isEmpty() || Integer.parseInt(initialReloadValue) < 0 || Integer.parseInt(initialReloadValue) > Integer.parseInt(reloadValue))) throw new IllegalArgumentException("Initial reload должен быть от 0 до Reload ticks.");
@@ -494,6 +498,7 @@ JSONObject currentSnapshot() {
                                         if (damageValue.isEmpty()) existingRoom.remove("weapon_damage"); else existingRoom.put("weapon_damage", Double.parseDouble(damageValue.replace(',', '.')));
                                         if (hullDamageValue.isEmpty()) existingRoom.remove("hull_damage"); else existingRoom.put("hull_damage", Double.parseDouble(hullDamageValue.replace(',', '.')));
                                         if (shieldDamageValue.isEmpty()) existingRoom.remove("shield_damage"); else existingRoom.put("shield_damage", Double.parseDouble(shieldDamageValue.replace(',', '.')));
+                                        if (apDamageValue.isEmpty()) existingRoom.remove("ap_damage"); else existingRoom.put("ap_damage", Double.parseDouble(apDamageValue.replace(',', '.')));
                                         existingRoom.put("bypass_shield", bypassShield.getSelectedItemPosition() == 1);
                                         if (reloadValue.isEmpty()) existingRoom.remove("reload_ticks"); else existingRoom.put("reload_ticks", Integer.parseInt(reloadValue));
                                         if (coolingValue.isEmpty()) existingRoom.remove("cooldown_ticks"); else existingRoom.put("cooldown_ticks", Integer.parseInt(coolingValue));
