@@ -1,0 +1,16 @@
+{
+  "id": "TASK-20261229-repo-audit",
+  "title": "Third AI repository audit: architecture, simulator, energy, AI analysis and CI",
+  "owner": "agent-3",
+  "status": "active",
+  "created_at": "2026-12-29T18:24:00Z",
+  "files": [
+    "coordination/active/TASK-20261229-repo-audit.json"
+  ],
+  "summary": "Perform a read-only end-to-end audit of the current Pixel-Starships-AI-Companion implementation, focusing on ship-builder to battle-simulator data flow, actual room/crew/AI participation, energy allocation, mechanics analysis, persistence and CI. Record reproducible findings and propose isolated follow-up fixes without modifying files owned by other agents.",
+  "verification": [],
+  "notes": [
+    "Initial phase is read-only; source files are not locked for modification.",
+    "Any code fix requires a separate task with explicit file locks after ownership checks."
+  ]
+}
