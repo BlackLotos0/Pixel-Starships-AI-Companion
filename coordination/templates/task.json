@@ -1,0 +1,12 @@
+{
+  "id": "TASK-YYYYMMDD-short-name",
+  "title": "Short, specific task title",
+  "owner": "agent-or-contributor-id",
+  "status": "active",
+  "created_at": "2026-01-01T00:00:00Z",
+  "files": [
+    "path/to/file-being-changed"
+  ],
+  "summary": "Expected outcome and boundaries of the work.",
+  "verification": []
+}

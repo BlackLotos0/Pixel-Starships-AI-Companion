@@ -1,0 +1,33 @@
+name: Coordination guard
+
+on:
+  push:
+    paths:
+      - 'AGENTS.md'
+      - 'coordination/**'
+      - 'scripts/coordination_guard.py'
+      - '.github/workflows/coordination.yml'
+  pull_request:
+    paths:
+      - 'AGENTS.md'
+      - 'coordination/**'
+      - 'scripts/coordination_guard.py'
+      - '.github/workflows/coordination.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  coordination-guard:
+    name: Validate task ownership and file locks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate coordination records and detect conflicts
+        run: python scripts/coordination_guard.py
