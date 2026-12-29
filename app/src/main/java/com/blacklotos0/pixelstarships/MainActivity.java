@@ -5,10 +5,14 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import java.io.InputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.io.IOException;
 import org.json.JSONException;
 import android.graphics.Typeface;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.text.InputType;
 import android.os.Bundle;
 import android.view.View;
@@ -21,10 +25,6 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-import com.google.mlkit.vision.common.InputImage;
-import com.google.mlkit.vision.text.TextRecognition;
-import com.google.mlkit.vision.text.TextRecognizer;
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
 import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
 
@@ -35,6 +35,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
+import java.util.Locale;
+import com.googlecode.tesseract.android.TessBaseAPI;
 
 public final class MainActivity extends Activity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -215,7 +220,7 @@ public final class MainActivity extends Activity {
         addText(catalogPage, "Токен не входит в резервную копию приложения и не записывается в репозиторий. Для публичного репозитория загруженные записи будут видны всем.");
 
         addHeading(catalogPage, "Распознавание текста со скриншота");
-        addText(catalogPage, "Выберите скриншот из галереи. Текст распознаётся на устройстве; изображение никуда не отправляется. После распознавания можно передать подходящие значения экипажа и параметров боя в симулятор.");
+        addText(catalogPage, "Выберите скриншот из галереи. Распознаётся русский текст прямо на устройстве. При первом запуске скачивается русская модель OCR (~3,9 МБ); изображения не отправляются.");
         addButton(catalogPage, "Выбрать скриншот и распознать текст").setOnClickListener(view -> {
             Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             picker.addCategory(Intent.CATEGORY_OPENABLE);
@@ -281,6 +286,99 @@ public final class MainActivity extends Activity {
         catalog.setVisibility(selected == 3 ? View.VISIBLE : View.GONE);
     }
 
+    private void recognizeRussianScreenshot(Uri uri) {
+        if (resultView != null) resultView.setText("Подготавливаю русское распознавание…");
+        executor.execute(() -> {
+            TessBaseAPI tess = new TessBaseAPI();
+            Bitmap bitmap = null;
+            try {
+                File dataRoot = ensureRussianOcrModel();
+                if (!tess.init(dataRoot.getAbsolutePath(), "rus"))
+                    throw new IOException("Не удалось инициализировать русскую модель OCR.");
+                try (InputStream input = getContentResolver().openInputStream(uri)) {
+                    if (input == null) throw new IOException("Не удалось открыть выбранное изображение.");
+                    BitmapFactory.Options bounds = new BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    BitmapFactory.decodeStream(input, null, bounds);
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw new IOException("Файл не является корректным изображением.");
+                    int sample = 1;
+                    while (Math.max(bounds.outWidth / sample, bounds.outHeight / sample) > 2400) sample *= 2;
+                    BitmapFactory.Options options = new BitmapFactory.Options();
+                    options.inSampleSize = sample;
+                    try (InputStream imageInput = getContentResolver().openInputStream(uri)) {
+                        bitmap = BitmapFactory.decodeStream(imageInput, null, options);
+                    }
+                }
+                if (bitmap == null) throw new IOException("Не удалось декодировать изображение.");
+                tess.setImage(bitmap);
+                String recognized = tess.getUTF8Text();
+                final String output = recognized == null ? "" : recognized;
+                runOnUiThread(() -> {
+                    if (screenshotTextInput != null) screenshotTextInput.setText(output);
+                    if (resultView != null) resultView.setText(output.trim().isEmpty()
+                            ? "Русский текст не найден. Попробуйте более чёткий скриншот."
+                            : "Русский текст распознан. Проверьте результат и нажмите «Передать данные в симулятор».");
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> { if (resultView != null) resultView.setText("Ошибка русского OCR: " + error.getMessage()); });
+            } finally {
+                if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+                tess.recycle();
+            }
+        });
+    }
+
+    private File ensureRussianOcrModel() throws Exception {
+        File root = new File(getFilesDir(), "tesseract");
+        File data = new File(root, "tessdata");
+        if (!data.exists() && !data.mkdirs()) throw new IOException("Не удалось создать каталог русской модели OCR.");
+        File model = new File(data, "rus.traineddata");
+        final String expectedSha256 = "e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225";
+        if (model.isFile() && expectedSha256.equals(sha256(model))) return root;
+        File temporary = new File(data, "rus.traineddata.download");
+        HttpURLConnection connection = (HttpURLConnection) new URL(
+                "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/rus.traineddata").openConnection();
+        connection.setConnectTimeout(15000);
+        connection.setReadTimeout(30000);
+        connection.setInstanceFollowRedirects(true);
+        try {
+            connection.connect();
+            int length = connection.getContentLength();
+            if (length != 3861738) throw new IOException("Неожиданный размер русской модели OCR.");
+            try (InputStream input = connection.getInputStream(); FileOutputStream output = new FileOutputStream(temporary)) {
+                byte[] buffer = new byte[16384];
+                int read;
+                long total = 0;
+                while ((read = input.read(buffer)) != -1) {
+                    total += read;
+                    if (total > 5000000) throw new IOException("Размер модели OCR превышает допустимый предел.");
+                    output.write(buffer, 0, read);
+                }
+                output.getFD().sync();
+                if (total != 3861738) throw new IOException("Русская модель OCR скачана не полностью.");
+            }
+        } finally { connection.disconnect(); }
+        if (!expectedSha256.equals(sha256(temporary))) {
+            temporary.delete();
+            throw new IOException("Контрольная сумма русской модели OCR не совпала.");
+        }
+        if (model.exists() && !model.delete()) throw new IOException("Не удалось заменить повреждённую модель OCR.");
+        if (!temporary.renameTo(model)) throw new IOException("Не удалось сохранить русскую модель OCR.");
+        return root;
+    }
+
+    private static String sha256(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream input = new java.io.FileInputStream(file)) {
+            byte[] buffer = new byte[16384];
+            int read;
+            while ((read = input.read(buffer)) != -1) digest.update(buffer, 0, read);
+        }
+        StringBuilder hex = new StringBuilder();
+        for (byte value : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", value & 0xff));
+        return hex.toString();
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
@@ -295,26 +393,7 @@ public final class MainActivity extends Activity {
                 if (resultView != null) resultView.setText("Ошибка экспорта: " + error.getMessage());
             }
         } else if (requestCode == REQUEST_IMPORT_SCREENSHOT) {
-            if (resultView != null) resultView.setText("Распознаю текст на устройстве…");
-            try {
-                InputImage image = InputImage.fromFilePath(this, uri);
-                TextRecognizer recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
-                recognizer.process(image)
-                        .addOnSuccessListener(result -> {
-                            String recognized = result.getText();
-                            if (screenshotTextInput != null) screenshotTextInput.setText(recognized);
-                            if (resultView != null) resultView.setText(recognized.trim().isEmpty()
-                                    ? "Текст не найден. Попробуйте скриншот с более чётким текстом."
-                                    : "Распознавание завершено. Проверьте результат и исправьте возможные ошибки OCR.");
-                            recognizer.close();
-                        })
-                        .addOnFailureListener(error -> {
-                            if (resultView != null) resultView.setText("Не удалось распознать изображение: " + error.getMessage());
-                            recognizer.close();
-                        });
-            } catch (Exception error) {
-                if (resultView != null) resultView.setText("Не удалось открыть изображение: " + error.getMessage());
-            }
+            recognizeRussianScreenshot(uri);
         } else if (requestCode == REQUEST_IMPORT_BACKUP) {
             new AlertDialog.Builder(this)
                     .setTitle("Восстановить резервную копию?")
