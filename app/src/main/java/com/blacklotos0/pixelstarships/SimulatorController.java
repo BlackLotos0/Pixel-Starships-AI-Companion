@@ -638,11 +638,13 @@ private void simulate() {
                 if (result.getPersonalBattles() > 0) {
                     text.append(" → с вашими боями ")
                             .append(String.format(Locale.getDefault(), "%.1f%%", result.getEstimatedWinRate() * 100))
-                            .append(" (").append(result.getPersonalBattles()).append(" боёв, ±")
-                            .append(String.format(Locale.getDefault(), "%.1f", result.getIntervalHalfWidth())).append(" п.п.)");
+                            .append(" (").append(result.getPersonalBattles()).append(" боёв; итоговый 95% ±")
+                            .append(String.format(Locale.getDefault(), "%.1f", result.getIntervalHalfWidth()))
+                            .append(" п.п.; симуляция ±")
+                            .append(String.format(Locale.getDefault(), "%.1f", result.getMonteCarloIntervalHalfWidth())).append(" п.п.)");
                 } else {
-                    text.append("; ваших боёв нет (±")
-                            .append(String.format(Locale.getDefault(), "%.1f", result.getIntervalHalfWidth())).append(" п.п.)");
+                    text.append("; ваших боёв нет (95% симуляция ±")
+                            .append(String.format(Locale.getDefault(), "%.1f", result.getMonteCarloIntervalHalfWidth())).append(" п.п.)");
                 }
                 text.append("; прогонов: ").append(result.getTrials()).append("\n");
             }

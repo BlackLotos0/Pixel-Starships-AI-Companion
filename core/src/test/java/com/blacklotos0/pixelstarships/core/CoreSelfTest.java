@@ -343,7 +343,13 @@ public final class CoreSelfTest {
                         .equals(BattleSimulator.crewKey(b.getCrew().split(" \\+ ")[0], b.getCrew().split(" \\+ ")[1]))) {
                     require(a.getSimulationLowerBound() == b.getSimulationLowerBound()
                                     && a.getSimulationUpperBound() == b.getSimulationUpperBound(),
-                            "same pair must receive same simulation interval regardless of candidate order");
+                            "same pair must receive same posterior interval regardless of candidate order");
+                    require(a.getMonteCarloLowerBound() == b.getMonteCarloLowerBound()
+                                    && a.getMonteCarloUpperBound() == b.getMonteCarloUpperBound(),
+                            "same pair must receive same Monte Carlo interval regardless of candidate order");
+                    require(a.getMonteCarloLowerBound() <= a.getModelWinRate()
+                                    && a.getMonteCarloUpperBound() >= a.getModelWinRate(),
+                            "Monte Carlo interval must contain the observed model win rate");
                 }
             }
         }
@@ -357,6 +363,11 @@ public final class CoreSelfTest {
                 "adaptive simulation must use between 250 and 2000 trials");
         require(result.getTrials() % 250 == 0, "adaptive simulation must stop only at a 250-trial batch boundary");
         require(result.getIntervalHalfWidth() >= 0, "posterior interval half-width must be non-negative");
+        require(result.getMonteCarloIntervalHalfWidth() <= 2.0 + 1e-9 || result.getTrials() == 2000,
+                "Monte Carlo interval must reach 2 percentage points or stop at 2000 trials");
+        require(result.getMonteCarloLowerBound() > result.getPosteriorLowerBound()
+                        || result.getMonteCarloUpperBound() < result.getPosteriorUpperBound(),
+                "Monte Carlo and Bayesian posterior intervals must remain distinct");
         SimulationResult renamed = new BattleSimulator().compareCrew(
                 Arrays.asList(new CrewCandidate("Other X", 50), new CrewCandidate("Other Y", 50)),
                 50, 50, 50, 50).get(0);
