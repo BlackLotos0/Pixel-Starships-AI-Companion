@@ -52,6 +52,48 @@ public final class CrewFeedbackAggregator {
         return Collections.unmodifiableMap(result);
     }
 
+    /**
+     * Aggregates outcomes for each named participant. These are outcomes of battles
+     * in which the member participated, not a causal estimate of that member's impact.
+     */
+    public static Map<String, CrewMemberFeedback> aggregateByMember(List<BattleRecord> records,
+                                                                    String activeRulesKey,
+                                                                    String activeProfile) {
+        if (records == null || records.isEmpty()) return Collections.emptyMap();
+        Map<String, int[]> totals = new HashMap<>();
+        String rules = activeRulesKey == null ? "" : activeRulesKey;
+        String profile = activeProfile == null ? "" : activeProfile;
+        for (BattleRecord record : records) {
+            if (record == null || !rules.equals(record.rulesKey)
+                    || !BattleHistoryProfileMatcher.belongsToProfile(record.profile, profile)) continue;
+            String[] names = splitMembers(record.crew);
+            if (names == null) continue;
+            for (String name : names) {
+                int[] values = totals.computeIfAbsent(name, ignored -> new int[3]);
+                values[0]++;
+                if (record.won) values[1]++;
+                values[2] += record.rating;
+            }
+        }
+        Map<String, CrewMemberFeedback> result = new HashMap<>();
+        for (Map.Entry<String, int[]> entry : totals.entrySet()) {
+            int[] values = entry.getValue();
+            result.put(entry.getKey(), new CrewMemberFeedback(values[0], values[1],
+                    values[2] / (double) values[0]));
+        }
+        return Collections.unmodifiableMap(result);
+    }
+
+    private static String[] splitMembers(String crew) {
+        if (crew == null || crew.trim().isEmpty()) return null;
+        String[] names = crew.trim().split("\\s*\\+\\s*", 2);
+        if (names.length != 2 || names[0].trim().isEmpty() || names[1].trim().isEmpty()) return null;
+        String first = names[0].trim();
+        String second = names[1].trim();
+        if (first.equalsIgnoreCase(second)) return null;
+        return new String[]{first, second};
+    }
+
     public static String crewKey(String playedCrew) {
         String[] names = playedCrew.trim().split("\\s*\\+\\s*", 2);
         if (names.length != 2 || names[0].trim().isEmpty() || names[1].trim().isEmpty()) {

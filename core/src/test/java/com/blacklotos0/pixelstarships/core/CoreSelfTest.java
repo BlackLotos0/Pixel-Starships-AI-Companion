@@ -21,6 +21,7 @@ public final class CoreSelfTest {
         usesSharedScenarioRandomnessAndWilsonIntervals();
         learnsFromPersonalCrewFeedback();
         keepsRecommendationRatingSeparateFromWinProbability();
+        aggregatesIndividualCrewParticipationSeparately();
         acceptsPlayedCrewPairOutsideCurrentCandidates();
         rejectsInvalidRatings();
         System.out.println("Core self-tests passed.");
@@ -272,6 +273,26 @@ public final class CoreSelfTest {
         require(new CrewFeedback(20, 0, 5.0).posteriorWinRate(prior)
                         < new CrewFeedback(20, 0, 1.0).posteriorWinRate(prior) + 1e-12,
                 "loss-only evidence must lower the posterior regardless of rating");
+    }
+
+    private static void aggregatesIndividualCrewParticipationSeparately() {
+        List<CrewFeedbackAggregator.BattleRecord> records = Arrays.asList(
+                new CrewFeedbackAggregator.BattleRecord("rules", "Profile", "Alice + Bob", true, 5),
+                new CrewFeedbackAggregator.BattleRecord("rules", "Profile", "Alice + Carol", false, 3),
+                new CrewFeedbackAggregator.BattleRecord("rules", "Other", "Alice + Dan", true, 4),
+                new CrewFeedbackAggregator.BattleRecord("old-rules", "Profile", "Bob + Dan", true, 5));
+        java.util.Map<String, CrewMemberFeedback> stats =
+                CrewFeedbackAggregator.aggregateByMember(records, "rules", "Profile");
+        CrewMemberFeedback alice = stats.get("Alice");
+        CrewMemberFeedback bob = stats.get("Bob");
+        require(alice != null && alice.getBattles() == 2 && alice.getWins() == 1,
+                "member totals must include each matching battle once");
+        require(Math.abs(alice.getObservedWinRate() - 0.5) < 1e-12
+                        && Math.abs(alice.getAverageRating() - 4.0) < 1e-12,
+                "member stats must report observed outcomes and average battle rating");
+        require(bob != null && bob.getBattles() == 1 && bob.getWins() == 1,
+                "the second participant must receive participation stats");
+        require(!stats.containsKey("Dan"), "other profiles and rules must be excluded");
     }
 
     private static void acceptsPlayedCrewPairOutsideCurrentCandidates() {
