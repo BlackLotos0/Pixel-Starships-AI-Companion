@@ -222,6 +222,8 @@ final class SimulatorController {
 
     void onProfileChanged() {
         selectedRosterNames.clear();
+        if (crewInput != null) crewInput.setText("");
+        if (newCrewMemberInput != null) newCrewMemberInput.setText("");
         loadRoster();
         renderRoster();
         historyController.onCrewRosterChanged();
@@ -266,13 +268,13 @@ final class SimulatorController {
             CrewCandidate incoming = parsed.get(0);
             for (int i = 0; i < savedRoster.size(); i++) {
                 if (savedRoster.get(i).getName().equalsIgnoreCase(incoming.getName())) {
-                    savedRoster.set(i, incoming); persistRoster(); renderRoster(); historyController.onCrewRosterChanged();
+                    savedRoster.set(i, incoming); persistRoster(); syncSelectedRosterInput(); renderRoster(); historyController.onCrewRosterChanged();
                     newCrewMemberInput.setText("");
                     resultSink.accept("Оценка члена экипажа обновлена."); return;
                 }
             }
             savedRoster.add(incoming);
-            persistRoster(); renderRoster(); historyController.onCrewRosterChanged(); newCrewMemberInput.setText("");
+            persistRoster(); syncSelectedRosterInput(); renderRoster(); historyController.onCrewRosterChanged(); newCrewMemberInput.setText("");
             resultSink.accept("Член экипажа добавлен в профиль «" + activeProfile() + "».");
         } catch (IllegalArgumentException error) { resultSink.accept(error.getMessage()); }
     }
@@ -293,7 +295,7 @@ final class SimulatorController {
             remove.setText("×");
             remove.setOnClickListener(view -> {
                 savedRoster.remove(candidate); selectedRosterNames.remove(key);
-                persistRoster(); renderRoster(); historyController.onCrewRosterChanged();
+                persistRoster(); syncSelectedRosterInput(); renderRoster(); historyController.onCrewRosterChanged();
             });
             row.addView(remove, new LinearLayout.LayoutParams(host.dp(52), -2));
             rosterContainer.addView(row);
@@ -312,6 +314,14 @@ final class SimulatorController {
             if (selectedRosterNames.size() >= 2) selectedRosterNames.clear();
             selectedRosterNames.add(key);
         }
+        syncSelectedRosterInput();
+        renderRoster();
+        resultSink.accept(selectedRosterNames.size() == 2
+                ? "Выбрана пара экипажа для сравнения." : "Выбрано: " + selectedRosterNames.size() + " из 2.");
+    }
+
+    private void syncSelectedRosterInput() {
+        if (crewInput == null) return;
         StringBuilder chosen = new StringBuilder();
         for (CrewCandidate member : savedRoster) {
             if (selectedRosterNames.contains(member.getName().toLowerCase(Locale.ROOT))) {
@@ -319,10 +329,34 @@ final class SimulatorController {
                 chosen.append(member.getName()).append('=').append(member.getRating());
             }
         }
-        if (chosen.length() > 0) crewInput.setText(chosen.toString());
+        crewInput.setText(chosen.toString());
+    }
+
+    void restoreRosterSelectionFromInput() {
+        if (crewInput == null) return;
+        selectedRosterNames.clear();
+        try {
+            List<CrewCandidate> entered = parseCandidates(crewInput.getText().toString());
+            if (!entered.isEmpty() && entered.size() <= 2) {
+                Set<String> restored = new HashSet<>();
+                boolean allFound = true;
+                for (CrewCandidate member : entered) {
+                    CrewCandidate savedMatch = null;
+                    for (CrewCandidate saved : savedRoster) {
+                        if (saved.getName().equalsIgnoreCase(member.getName())) {
+                            savedMatch = saved;
+                            break;
+                        }
+                    }
+                    if (savedMatch == null) { allFound = false; break; }
+                    restored.add(savedMatch.getName().toLowerCase(Locale.ROOT));
+                }
+                if (allFound) selectedRosterNames.addAll(restored);
+            }
+        } catch (IllegalArgumentException ignored) {
+            // Keep the restored text intact; invalid input remains visible for correction.
+        }
         renderRoster();
-        resultSink.accept(selectedRosterNames.size() == 2
-                ? "Выбрана пара экипажа для сравнения." : "Выбрано: " + selectedRosterNames.size() + " из 2.");
     }
 
     void addComparisonFields(LinearLayout page) {
