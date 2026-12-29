@@ -1,0 +1,16 @@
+{
+  "id": "openai-gpt6-core-migration",
+  "title": "Account 2 — Core schema and battle-history migration hardening",
+  "goal": "Implement and verify Issue #15: explicit outer and nested schema-version policy, safe/idempotent v1-to-v2 migration, preservation of unsupported or malformed history, focused tests, and an evidence-based report.",
+  "paths": [
+    "coordination/active/openai-gpt6-core-migration.json",
+    "coordination/reports/test-account2-core-migration.md",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/BattleContext.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/BattleHistoryController.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/BattleContextContractTest.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/BattleHistoryMigrationTest.java",
+    "app/src/test/"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
