@@ -43,16 +43,19 @@ final class BattleSnapshotMapper {
             if (name.isEmpty()) { limitations.add("Room row "+i+": пустое имя."); continue; }
             int x=item.optInt("x",0),y=item.optInt("y",0);
             String id=item.optString("id",name)+"@"+x+","+y;
+            boolean armorPlacement=isArmorPlacement(name+" "+item.optString("type",""));
             Energy known=energy.get(key(name,level));
             Integer generator=known!=null && "generator".equalsIgnoreCase(known.role)?known.power:null;
-            int maxPower=known!=null && "consumer".equalsIgnoreCase(known.role)?known.power:-1;
-            int requested=item.has("power")?item.optInt("power",-1):-1;
-            int priority=item.has("priority")?item.optInt("priority",0):0;
+            int maxPower=armorPlacement?0:(known!=null && "consumer".equalsIgnoreCase(known.role)?known.power:-1);
+            int requested=armorPlacement?0:(item.has("power")?item.optInt("power",-1):-1);
+            int priority=armorPlacement?50:(item.has("priority")?item.optInt("priority",0):0);
             Integer hp=item.has("hp") && item.optInt("hp",0)>0?item.optInt("hp"):null;
-            if (known==null) limitations.add(name+" Lv"+level+": exact energy record отсутствует.");
-            else if (known.source!=null && !known.source.toLowerCase(Locale.ROOT).contains("user"))
+            Integer maxHp=item.has("max_hp") && item.optInt("max_hp",0)>0?item.optInt("max_hp"):null;
+            if(hp!=null && maxHp==null)limitations.add(name+": max HP not supplied; room HP percentage Conditions are unknown.");
+            if (known==null && !armorPlacement) limitations.add(name+" Lv"+level+": exact energy record отсутствует.");
+            else if (known!=null && known.source!=null && !known.source.toLowerCase(Locale.ROOT).contains("user"))
                 limitations.add(name+" Lv"+level+": energy record source="+known.source+" (third-party catalogue, verify in-game).");
-            if (generator==null && (requested<0 || priority<1 || priority>50)) limitations.add(name+" Lv"+level+": фактические Power/Priority не заданы (Power="+requested+", Priority="+priority+").");
+            if (!armorPlacement && generator==null && (requested<0 || priority<1 || priority>50)) limitations.add(name+" Lv"+level+": фактические Power/Priority не заданы (Power="+requested+", Priority="+priority+").");
             Timer timer=timers.get(name.toLowerCase(Locale.ROOT));
             Double damage=item.has("weapon_damage")?item.optDouble("weapon_damage",-1): -1;
             Double hullDamage=item.has("hull_damage")?item.optDouble("hull_damage",-1): -1;
@@ -87,21 +90,26 @@ final class BattleSnapshotMapper {
             }
             try {
                 rooms.add(new BattleShipModel.Room(id,name,item.optString("type",""),level,x,y,
-                        item.optInt("width",0),item.optInt("height",0),requested,priority,generator,hp,maxPower,
+                        item.optInt("width",0),item.optInt("height",0),requested,priority,generator,hp,maxHp,maxPower,
                         armorData.blocks,armorData.protectionPerBlock,item.optString("target_room_id",""),weapon,roomAi));
             } catch (IllegalArgumentException error) { limitations.add(name+": "+error.getMessage()); }
         }
         if (rooms.isEmpty()) limitations.add("В макете нет пригодных для симуляции отсеков.");
         return new Result(new BattleShipModel(shipId,snapshot.optString("name","Ship"),rooms,flags,hullHp),limitations);
     }
+    private static boolean isArmorPlacement(String name) {
+        String n=name.toLowerCase(Locale.ROOT);
+        return n.contains("armor") || n.contains("armour") || n.contains("брон");
+    }
+
     private static ArmorData adjacentArmor(JSONObject target,JSONArray placements) {
         int x=target.optInt("x",0),y=target.optInt("y",0),w=target.optInt("width",0),h=target.optInt("height",0);
         if(w<=0 || h<=0)return new ArmorData(null,null);
         int blocks=0; boolean allLevel16=true, invalidArmorGeometry=false;
         for(int i=0;i<placements.length();i++) {
             JSONObject armor=placements.optJSONObject(i); if(armor==null)continue;
-            String name=armor.optString("name","").toLowerCase(Locale.ROOT);
-            if(!(name.contains("armor") || name.contains("armour") || name.contains("брон")))continue;
+            String name=armor.optString("name","")+" "+armor.optString("type","");
+            if(!isArmorPlacement(name))continue;
             int ax=armor.optInt("x",0),ay=armor.optInt("y",0),aw=armor.optInt("width",0),ah=armor.optInt("height",0);
             if(aw<=0 || ah<=0) { invalidArmorGeometry=true; continue; }
             int overlap=0;

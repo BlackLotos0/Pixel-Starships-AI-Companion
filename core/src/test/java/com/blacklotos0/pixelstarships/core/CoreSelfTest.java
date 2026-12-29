@@ -48,6 +48,9 @@ public final class CoreSelfTest {
         destroyedTargetDoesNotCancelInFlightHullDamage();
         appliesCommunityArmorFormulaOnlyWhenEnabled();
         distinguishesCloakRoomPresenceFromActiveCloak();
+        evaluatesCurrentAndTargetRoomHpConditions();
+        passiveArmorDoesNotBlockEnergyAllocation();
+        evaluatesCooldownAndReloadConditionsPerTick();
         System.out.println("Core self-tests passed.");
     }
 
@@ -511,7 +514,8 @@ public final class CoreSelfTest {
                 new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1, -1, 1, 10, null, "", null),
                 new BattleShipModel.Room("gun", "Bolter", "Weapon", 5, 1, 0, 1, 1, 1, 1, null, null, "target", new BattleShipModel.Weapon(2, 0, 2.0, 0, 1.0, "kinetic", 2))));
         BattleShipModel defender = new BattleShipModel("B", "Defender", Arrays.asList(
-                new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1, -1, 1, 10, 10, -1, 0, 0.0, "", null, Collections.<BattleShipModel.AiRow>emptyList())));
+                new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1, -1, 1, 10, 10, -1, 0, 0.0, "", null, Collections.<BattleShipModel.AiRow>emptyList())),
+                new BattleShipModel.BattleFlags(null, false, false, false, false));
         ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 3, 50);
         long shots = result.events.stream().filter(e -> e.type == ShipBattleEngine.EventType.WEAPON_FIRED).count();
         long damage = result.events.stream().filter(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED).count();
@@ -611,7 +615,8 @@ public final class CoreSelfTest {
         BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(reactor, weapon));
         BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(
                 new BattleShipModel.Room("shield", "Shield Generator", "Defence", 14, 0, 0, 1, 1,
-                        -1, 1, 10, 10, -1, 0, 0.0, "", null, Collections.<BattleShipModel.AiRow>emptyList())));
+                        -1, 1, 10, 10, -1, 0, 0.0, "", null, Collections.<BattleShipModel.AiRow>emptyList())),
+                new BattleShipModel.BattleFlags(null, false, false, false, false));
         ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 2, 50);
         require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.AI_ROW_EXECUTED
                         && e.message.contains("target set to unique enemy shield room")),
@@ -672,7 +677,7 @@ public final class CoreSelfTest {
                 BattleShipModel.BattleFlags.unknown(), 10.0);
         BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(
                 new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1,
-                        -1, 1, 10, null, "", null)), BattleShipModel.BattleFlags.unknown(), 2.0);
+                        -1, 1, 10, null, "", null)), new BattleShipModel.BattleFlags(null, false, false, false, false), 2.0);
         ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 2, 50);
         require(result.winnerShipId.equals("A") && !result.durationExpired,
                 "known direct hull damage must end battle when defender Hull HP reaches zero");
@@ -768,6 +773,64 @@ public final class CoreSelfTest {
         long skipped = result.events.stream().filter(e -> e.type == ShipBattleEngine.EventType.AI_ROW_SKIPPED).count();
         require(executed == 2 && skipped == 2,
                 "cloak presence conditions must be independent from active cloak state");
+    }
+
+    private static void evaluatesCurrentAndTargetRoomHpConditions() {
+        BattleShipModel.Room reactor = new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1,
+                -1, 1, 10, null, "", null);
+        BattleShipModel.Room weapon = new BattleShipModel.Room("weapon", "Bolter", "Weapon", 5, 1, 0, 1, 1,
+                1, 1, null, 20, 100, 3, 0, 0.0, "target", null, Arrays.asList(
+                new BattleShipModel.AiRow(0, 5, "C159", "A036"),
+                new BattleShipModel.AiRow(1, 5, "C160", "A037"),
+                new BattleShipModel.AiRow(2, 5, "C106", "A036"),
+                new BattleShipModel.AiRow(3, 5, "C107", "A037")));
+        BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(reactor, weapon));
+        BattleShipModel.Room target = new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1,
+                0, 1, null, 80, 100, 1, 0, 0.0, "", null, Collections.<BattleShipModel.AiRow>emptyList());
+        BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(target));
+        ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 4, 50);
+        long executed = result.events.stream().filter(e -> e.type == ShipBattleEngine.EventType.AI_ROW_EXECUTED).count();
+        long skipped = result.events.stream().filter(e -> e.type == ShipBattleEngine.EventType.AI_ROW_SKIPPED).count();
+        require(executed == 2 && skipped == 2,
+                "current and target room HP percentage conditions must use exact current/max HP");
+    }
+
+    private static void passiveArmorDoesNotBlockEnergyAllocation() {
+        BattleShipModel.Room reactor = new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1,
+                -1, 1, 2, null, "", null);
+        BattleShipModel.Room armor = new BattleShipModel.Room("armor", "Armor", "Armor", 16, 1, 0, 1, 1,
+                0, 50, null, null, 0, 0, 0.0, "", null, Collections.<BattleShipModel.AiRow>emptyList());
+        BattleShipModel.Room weapon = new BattleShipModel.Room("weapon", "Bolter", "Weapon", 5, 2, 0, 1, 1,
+                1, 1, null, null, 1, "target", new BattleShipModel.Weapon(1, 0, null, "unknown"));
+        BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(reactor, armor, weapon));
+        BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(
+                new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1,
+                        -1, 1, 2, null, "", null)));
+        ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 1, 50);
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_ALLOCATED && e.roomId.equals("weapon")),
+                "passive Armor geometry must not prevent known weapon power allocation");
+        require(result.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.UNSUPPORTED_MECHANIC
+                        && e.message.contains("Energy allocation stopped")),
+                "passive Armor placements must not make ship energy state incomplete");
+    }
+
+    private static void evaluatesCooldownAndReloadConditionsPerTick() {
+        BattleShipModel.Room reactor = new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1,
+                -1, 1, 10, null, "", null);
+        BattleShipModel.Room weapon = new BattleShipModel.Room("weapon", "Bolter", "Weapon", 5, 1, 0, 1, 1,
+                1, 1, null, 10, 10, 1, 0, 0.0, "target",
+                new BattleShipModel.Weapon(2, 2, 1.0, 0, 1.0, "system", 0), Arrays.asList(
+                new BattleShipModel.AiRow(0, 5, "C181", "A004"),
+                new BattleShipModel.AiRow(1, 5, "C143", "A036"),
+                new BattleShipModel.AiRow(2, 5, "C180", "A004")));
+        BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(reactor, weapon));
+        BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(
+                new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1,
+                        -1, 1, 10, 10, -1, 0, 0.0, "", null, Collections.<BattleShipModel.AiRow>emptyList())),
+                new BattleShipModel.BattleFlags(null, false, false, false, false));
+        ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 3, 50);
+        long executed = result.events.stream().filter(e -> e.type == ShipBattleEngine.EventType.AI_ROW_EXECUTED).count();
+        require(executed == 3, "reload/cooldown conditions must read the room state at the start of each tick");
     }
 
 }

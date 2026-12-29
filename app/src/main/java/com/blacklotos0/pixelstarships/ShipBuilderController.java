@@ -422,6 +422,8 @@ JSONObject currentSnapshot() {
                         priority.setHint("Priority 1–50 (пусто = неизвестно)"); priority.setText(existingRoom.has("priority") ? String.valueOf(existingRoom.optInt("priority")) : ""); settings.addView(priority);
                         EditText hp = new EditText(activity); hp.setSingleLine(true); hp.setInputType(InputType.TYPE_CLASS_NUMBER);
                         hp.setHint("HP отсека (только подтверждённое значение)"); hp.setText(existingRoom.has("hp") ? String.valueOf(existingRoom.optInt("hp")) : ""); settings.addView(hp);
+                        EditText maxHp = new EditText(activity); maxHp.setSingleLine(true); maxHp.setInputType(InputType.TYPE_CLASS_NUMBER);
+                        maxHp.setHint("Максимальный HP отсека (если известен)"); maxHp.setText(existingRoom.has("max_hp") ? String.valueOf(existingRoom.optInt("max_hp")) : ""); settings.addView(maxHp);
                         EditText reload = new EditText(activity); reload.setSingleLine(true); reload.setInputType(InputType.TYPE_CLASS_NUMBER);
                         reload.setHint("Reload ticks (точное значение) "); reload.setText(existingRoom.has("reload_ticks") ? String.valueOf(existingRoom.optInt("reload_ticks")) : ""); settings.addView(reload);
                         EditText cooling = new EditText(activity); cooling.setSingleLine(true); cooling.setInputType(InputType.TYPE_CLASS_NUMBER);
@@ -458,7 +460,8 @@ JSONObject currentSnapshot() {
                                 .setPositiveButton("Сохранить параметры", (alert, which) -> {
                                     try {
                                         String powerValue = power.getText().toString().trim(), priorityValue = priority.getText().toString().trim();
-                                        String hpValue = hp.getText().toString().trim(), damageValue = damage.getText().toString().trim();
+                                        String hpValue = hp.getText().toString().trim(), maxHpValue = maxHp.getText().toString().trim();
+                                        String damageValue = damage.getText().toString().trim();
                                         String hullDamageValue = hullDamage.getText().toString().trim();
                                         String travelValue = travel.getText().toString().trim(), hitValue = hitChance.getText().toString().trim();
                                         String reloadValue = reload.getText().toString().trim(), coolingValue = cooling.getText().toString().trim();
@@ -466,6 +469,8 @@ JSONObject currentSnapshot() {
                                         if (!powerValue.isEmpty() && (Integer.parseInt(powerValue) < 0 || Integer.parseInt(powerValue) > 6)) throw new IllegalArgumentException("Power должен быть от 0 до 6.");
                                         if (!priorityValue.isEmpty() && (Integer.parseInt(priorityValue) < 1 || Integer.parseInt(priorityValue) > 50)) throw new IllegalArgumentException("Priority должен быть от 1 до 50.");
                                         if (!hpValue.isEmpty() && Integer.parseInt(hpValue) <= 0) throw new IllegalArgumentException("HP должен быть положительным.");
+                                        if (!maxHpValue.isEmpty() && Integer.parseInt(maxHpValue) <= 0) throw new IllegalArgumentException("Max HP должен быть положительным.");
+                                        if (!hpValue.isEmpty() && !maxHpValue.isEmpty() && Integer.parseInt(hpValue) > Integer.parseInt(maxHpValue)) throw new IllegalArgumentException("Current HP не может превышать Max HP.");
                                         if (!damageValue.isEmpty() && Double.parseDouble(damageValue.replace(',', '.')) < 0) throw new IllegalArgumentException("Урон не может быть отрицательным.");
                                         if (!hullDamageValue.isEmpty() && Double.parseDouble(hullDamageValue.replace(',', '.')) < 0) throw new IllegalArgumentException("Hull Damage не может быть отрицательным.");
                                         if (!reloadValue.isEmpty() && Integer.parseInt(reloadValue) <= 0) throw new IllegalArgumentException("Reload ticks должен быть положительным.");
@@ -477,6 +482,7 @@ JSONObject currentSnapshot() {
                                         if (powerValue.isEmpty()) existingRoom.remove("power"); else existingRoom.put("power", Integer.parseInt(powerValue));
                                         if (priorityValue.isEmpty()) existingRoom.remove("priority"); else existingRoom.put("priority", Integer.parseInt(priorityValue));
                                         if (hpValue.isEmpty()) existingRoom.remove("hp"); else existingRoom.put("hp", Integer.parseInt(hpValue));
+                                        if (maxHpValue.isEmpty()) existingRoom.remove("max_hp"); else existingRoom.put("max_hp", Integer.parseInt(maxHpValue));
                                         if (damageValue.isEmpty()) existingRoom.remove("weapon_damage"); else existingRoom.put("weapon_damage", Double.parseDouble(damageValue.replace(',', '.')));
                                         if (hullDamageValue.isEmpty()) existingRoom.remove("hull_damage"); else existingRoom.put("hull_damage", Double.parseDouble(hullDamageValue.replace(',', '.')));
                                         if (reloadValue.isEmpty()) existingRoom.remove("reload_ticks"); else existingRoom.put("reload_ticks", Integer.parseInt(reloadValue));

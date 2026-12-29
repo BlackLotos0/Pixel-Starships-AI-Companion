@@ -36,8 +36,11 @@ public final class ShipBattleEngine {
         }
     }
     private static final class RuntimeRoom {
-        final BattleShipModel.Room source; double hp; int allocated,reload,cooldown,requestedPower,aiPointer; String targetRoomId; boolean destroyed;
-        RuntimeRoom(BattleShipModel.Room room) { source=room; hp=room.hitPoints==null?-1.0:room.hitPoints.doubleValue(); reload=room.weapon==null?0:(room.weapon.initialReloadTicks==null?-1:room.weapon.initialReloadTicks); cooldown=0; requestedPower=room.requestedPower; targetRoomId=room.targetRoomId; }
+        final BattleShipModel.Room source; double hp,maxHp; int allocated,reload,cooldown,requestedPower,aiPointer; String targetRoomId; boolean destroyed;
+        RuntimeRoom(BattleShipModel.Room room) { source=room; hp=room.hitPoints==null?-1.0:room.hitPoints.doubleValue();
+            maxHp=room.maxHitPoints==null?-1.0:room.maxHitPoints.doubleValue();
+            reload=room.weapon==null?0:(room.weapon.initialReloadTicks==null?-1:room.weapon.initialReloadTicks);
+            cooldown=0; requestedPower=room.requestedPower; targetRoomId=room.targetRoomId; }
     }
     private static final class RuntimeShip {
         final BattleShipModel source; final Map<String,RuntimeRoom> rooms=new LinkedHashMap<>();
@@ -82,10 +85,12 @@ public final class ShipBattleEngine {
         if (ship.source.hullHp==null) limitations.add(ship.source.name+": Hull HP неизвестно; победитель не может быть определён по Direct Hull Damage.");
         if (ship.rooms.isEmpty()) limitations.add(ship.source.name+": макет не содержит отсеков.");
         for (RuntimeRoom room:ship.rooms.values()) {
-            if (room.source.hitPoints==null) limitations.add(ship.source.name+" / "+room.source.name+": HP неизвестно; уничтожение отсека не рассчитывается.");
-            if (room.source.adjacentArmorBlocks==null) limitations.add(ship.source.name+" / "+room.source.name+": adjacent armor geometry unknown.");
-            else if (room.source.adjacentArmorBlocks>0 && room.source.armorPerBlock==null)
-                limitations.add(ship.source.name+" / "+room.source.name+": armor per block unknown for this level.");
+            if (!isArmorRoom(room.source)) {
+                if (room.source.hitPoints==null) limitations.add(ship.source.name+" / "+room.source.name+": HP неизвестно; уничтожение отсека не рассчитывается.");
+                if (room.source.adjacentArmorBlocks==null) limitations.add(ship.source.name+" / "+room.source.name+": adjacent armor geometry unknown.");
+                else if (room.source.adjacentArmorBlocks>0 && room.source.armorPerBlock==null)
+                    limitations.add(ship.source.name+" / "+room.source.name+": armor per block unknown for this level.");
+            }
             if (room.requestedPower<0 && room.source.generatorOutput==null) limitations.add(ship.source.name+" / "+room.source.name+": роль/мощность неизвестна.");
             if (room.source.weapon!=null && room.source.weapon.damage==null && room.source.weapon.hullDamage==null)
                 limitations.add(ship.source.name+" / "+room.source.name+": system/hull damage неизвестен; попадание не наносит расчётный урон.");
@@ -102,6 +107,9 @@ public final class ShipBattleEngine {
             if(Boolean.TRUE.equals(defender.source.flags.ownCloakActive)) {
                 events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
                         EventType.PROJECTILE_MISSED,"Active ship Cloak caused the incoming projectile to miss."));
+            } else if(defender.source.flags.ownCloakActive==null && !Boolean.FALSE.equals(defender.source.flags.ownHasCloak)) {
+                events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
+                        EventType.UNSUPPORTED_MECHANIC,"Projectile impact unresolved: defender Cloak presence/activity is unknown."));
             } else if(random.nextDouble()>projectile.hitChance) {
                 events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
                         EventType.PROJECTILE_MISSED,"Projectile missed using the supplied hit chance."));
@@ -154,7 +162,7 @@ public final class ShipBattleEngine {
             if (rows.isEmpty()) continue;
             BattleShipModel.AiRow row=rows.get(room.aiPointer%rows.size());
             room.aiPointer=(room.aiPointer+1)%rows.size();
-            Boolean condition=evaluateCondition(row.conditionCode,ship);
+            Boolean condition=evaluateCondition(row.conditionCode,ship,room,enemy);
             if (condition==null) {
                 unknown[0]=true; events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.AI_ROW_UNKNOWN,
                         "AI row "+(row.order+1)+": Condition "+row.conditionCode+" требует неизвестного battle state."));
@@ -174,8 +182,9 @@ public final class ShipBattleEngine {
         }
     }
 
-    private static Boolean evaluateCondition(String code,RuntimeShip ship) {
+    private static Boolean evaluateCondition(String code,RuntimeShip ship,RuntimeRoom room,RuntimeShip enemy) {
         BattleShipModel.BattleFlags flags=ship.source.flags;
+        RuntimeRoom target=room.targetRoomId.isEmpty()?null:enemy.rooms.get(room.targetRoomId);
         switch(code) {
             case "C001": return true;
             case "C065": return ship.specialPowerAvailable==null?null:!ship.specialPowerAvailable;
@@ -204,8 +213,78 @@ public final class ShipBattleEngine {
             case "C608": return flags.enemyShieldPercent==null?null:flags.enemyShieldPercent>75;
             case "C609": return flags.enemyShieldPercent==null?null:flags.enemyShieldPercent<100;
             case "C610": return flags.enemyShieldPercent==null?null:flags.enemyShieldPercent>=100;
+            case "C085": return allEnemyRoomsState(enemy,true);
+            case "C086": return allEnemyRoomsState(enemy,false);
+            case "C105": return target==null || target.hp<0?null:target.hp>0;
+            case "C106": return targetPercent(target,25,true);
+            case "C107": return targetPercent(target,25,false);
+            case "C108": return targetPercent(target,50,true);
+            case "C109": return targetPercent(target,50,false);
+            case "C110": return targetPercent(target,75,true);
+            case "C111": return targetPercent(target,75,false);
+            case "C112": return targetPercent(target,100,false);
+            case "C113": return targetFull(target);
+            case "C088": return target==null?null:matchesCategory(target.source,"superweapon");
+            case "C089": return target==null?null:!matchesCategory(target.source,"superweapon");
+            case "C142": return room.source.weapon==null?null:room.cooldown<=0;
+            case "C143": return room.source.weapon==null?null:room.cooldown>0;
+            case "C144": return cooldownPercent(room,25,true);
+            case "C145": return cooldownPercent(room,25,false);
+            case "C146": return cooldownPercent(room,50,true);
+            case "C147": return cooldownPercent(room,50,false);
+            case "C148": return cooldownPercent(room,75,true);
+            case "C149": return cooldownPercent(room,75,false);
+            case "C157": return room.hp<0?null:room.destroyed || room.hp<=0;
+            case "C158": return room.hp<0?null:room.hp>0;
+            case "C159": return currentRoomPercent(room,25,true);
+            case "C160": return currentRoomPercent(room,25,false);
+            case "C161": return currentRoomPercent(room,50,true);
+            case "C162": return currentRoomPercent(room,50,false);
+            case "C163": return currentRoomPercent(room,75,true);
+            case "C164": return currentRoomPercent(room,75,false);
+            case "C165": return currentRoomPercent(room,100,false);
+            case "C166": return currentRoomFull(room);
+            case "C180": return room.source.weapon==null?null:(room.reload<0?null:room.reload>0);
+            case "C181": return room.source.weapon==null?null:(room.reload<0?null:room.reload==0);
             default: return null;
         }
+    }
+
+    private static boolean isArmorRoom(BattleShipModel.Room room) {
+        String name=(room.name+" "+room.type).toLowerCase(java.util.Locale.ROOT);
+        return name.contains("armor") || name.contains("armour") || name.contains("брон");
+    }
+
+    private static Boolean allEnemyRoomsState(RuntimeShip enemy,boolean undamaged) {
+        if(enemy.rooms.isEmpty())return false;
+        for(RuntimeRoom room:enemy.rooms.values()) {
+            if(isArmorRoom(room.source))continue;
+            if(room.hp<0 || room.maxHp<=0)return null;
+            if(undamaged && room.hp<room.maxHp)return false;
+            if(!undamaged && room.hp>0)return false;
+        }
+        return true;
+    }
+
+    private static Boolean currentRoomPercent(RuntimeRoom room,double threshold,boolean lessOrEqual) {
+        if(room.hp<0 || room.maxHp<=0)return null;
+        double percent=room.hp*100.0/room.maxHp; return lessOrEqual?percent<=threshold:percent>threshold;
+    }
+    private static Boolean currentRoomFull(RuntimeRoom room) {
+        if(room.hp<0 || room.maxHp<=0)return null; return room.hp>=room.maxHp;
+    }
+    private static Boolean targetPercent(RuntimeRoom target,double threshold,boolean lessOrEqual) {
+        if(target==null || target.hp<0 || target.maxHp<=0)return null;
+        double percent=target.hp*100.0/target.maxHp; return lessOrEqual?percent<=threshold:percent>threshold;
+    }
+    private static Boolean targetFull(RuntimeRoom target) {
+        if(target==null || target.hp<0 || target.maxHp<=0)return null; return target.hp>=target.maxHp;
+    }
+    private static Boolean cooldownPercent(RuntimeRoom room,double threshold,boolean lessOrEqual) {
+        if(room.source.weapon==null)return null;
+        if(room.source.weapon.cooldownTicks==0)return lessOrEqual;
+        double percent=room.cooldown*100.0/room.source.weapon.cooldownTicks;
+        return lessOrEqual?percent<=threshold:percent>threshold;
     }
 
     private static String executeAction(String code,RuntimeRoom room,RuntimeShip ship,RuntimeShip enemy) {

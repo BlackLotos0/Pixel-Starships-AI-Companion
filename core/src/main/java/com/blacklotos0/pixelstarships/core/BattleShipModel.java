@@ -62,7 +62,7 @@ public final class BattleShipModel {
     public static final class Room {
         public final String id, name, type, targetRoomId;
         public final int level, x, y, width, height, requestedPower, priority;
-        public final Integer generatorOutput, hitPoints;
+        public final Integer generatorOutput, hitPoints, maxHitPoints;
         public final int maxPower;
         public final Integer adjacentArmorBlocks;
         public final Double armorPerBlock;
@@ -88,17 +88,25 @@ public final class BattleShipModel {
         public Room(String id,String name,String type,int level,int x,int y,int width,int height,
                     int requestedPower,int priority,Integer generatorOutput,Integer hitPoints,int maxPower,
                     Integer adjacentArmorBlocks,Double armorPerBlock,String targetRoomId,Weapon weapon,List<AiRow> aiRows) {
+            this(id,name,type,level,x,y,width,height,requestedPower,priority,generatorOutput,hitPoints,null,maxPower,
+                    adjacentArmorBlocks,armorPerBlock,targetRoomId,weapon,aiRows);
+        }
+        public Room(String id,String name,String type,int level,int x,int y,int width,int height,
+                    int requestedPower,int priority,Integer generatorOutput,Integer hitPoints,Integer maxHitPoints,int maxPower,
+                    Integer adjacentArmorBlocks,Double armorPerBlock,String targetRoomId,Weapon weapon,List<AiRow> aiRows) {
             if (id==null || id.trim().isEmpty()) throw new IllegalArgumentException("Room id is required");
             if (name==null || name.trim().isEmpty()) throw new IllegalArgumentException("Room name is required");
             if (level<0 || x<0 || y<0 || width<0 || height<0 || requestedPower < -1) throw new IllegalArgumentException("Invalid room geometry or power");
             if (generatorOutput!=null && generatorOutput<0) throw new IllegalArgumentException("Generator output cannot be negative");
             if (hitPoints!=null && hitPoints<=0) throw new IllegalArgumentException("Room HP must be positive");
+            if (maxHitPoints!=null && maxHitPoints<=0) throw new IllegalArgumentException("Room max HP must be positive");
+            if (hitPoints!=null && maxHitPoints!=null && hitPoints>maxHitPoints) throw new IllegalArgumentException("Current room HP cannot exceed max HP");
             this.id=id.trim(); this.name=name.trim(); this.type=type==null?"":type.trim(); this.level=level;
             this.x=x; this.y=y; this.width=width; this.height=height; this.requestedPower=requestedPower;
             if (maxPower < -1) throw new IllegalArgumentException("Invalid maximum power");
             if(adjacentArmorBlocks!=null && adjacentArmorBlocks<0)throw new IllegalArgumentException("Armor block count cannot be negative");
             if(armorPerBlock!=null && armorPerBlock<0)throw new IllegalArgumentException("Armor per block cannot be negative");
-            this.priority=priority; this.generatorOutput=generatorOutput; this.hitPoints=hitPoints; this.maxPower=maxPower;
+            this.priority=priority; this.generatorOutput=generatorOutput; this.hitPoints=hitPoints; this.maxHitPoints=maxHitPoints; this.maxPower=maxPower;
             this.adjacentArmorBlocks=adjacentArmorBlocks; this.armorPerBlock=armorPerBlock;
             this.targetRoomId=targetRoomId==null?"":targetRoomId.trim(); this.weapon=weapon;
             this.aiRows=Collections.unmodifiableList(new ArrayList<>(aiRows==null?Collections.<AiRow>emptyList():aiRows));
