@@ -32,6 +32,7 @@ import android.widget.TextView;
 
 import com.blacklotos0.pixelstarships.core.AiRuleCatalog;
 import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
+import com.blacklotos0.pixelstarships.core.BattleHistoryStats;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -1609,16 +1610,20 @@ public final class MainActivity extends Activity {
             return;
         }
 
+        List<BattleHistoryStats.Record> records = new ArrayList<>();
         for (int i = 0; i < history.length(); i++) {
             JSONObject item = history.optJSONObject(i);
-            if (item != null && currentRules.equals(item.optString("rules"))) {
-                if (item.optBoolean("won")) {
-                    wins++;
-                } else {
-                    losses++;
-                }
-            }
+            if (item == null) continue;
+            records.add(new BattleHistoryStats.Record(
+                    item.optString("profile", ""),
+                    item.optString("rules", ""),
+                    item.optBoolean("won")
+            ));
         }
+        BattleHistoryStats.Summary historyStats = new BattleHistoryStats().summarize(
+                records, activeProfile(), currentRules);
+        wins += historyStats.getWins();
+        losses += historyStats.getLosses();
 
         try {
             if (aiRuleCatalog == null) {
@@ -1641,20 +1646,27 @@ public final class MainActivity extends Activity {
             }
 
             List<String> findings = new StrategyAnalyzer().diagnose(catalog, rules, wins, losses);
-            StringBuilder text = new StringBuilder("Проверка:\n")
+            StringBuilder text = new StringBuilder("Проверка профиля «")
+                    .append(activeProfile()).append("»:\n")
                     .append("Каталог загружен: ").append(catalog.conditionCount()).append(" условий, ")
                     .append(catalog.actionCount()).append(" действий.\n")
                     .append("Коды C/A — внутренние индексы справочника, не игровые ID.\n");
             for (String finding : findings) {
                 text.append("• ").append(finding).append('\n');
             }
-            text.append("\nДля этих же правил в истории: ")
+            text.append("\nДля этого профиля и этих же правил в истории: ")
                     .append(wins).append(" побед, ").append(losses).append(" поражений.");
+            if (historyStats.getUnscopedLegacyRecords() > 0) {
+                text.append("\nСтарых записей с этими правилами без сохранённого профиля: ")
+                        .append(historyStats.getUnscopedLegacyRecords())
+                        .append(". Они не включены в статистику, поскольку их корабль определить нельзя.");
+            }
             resultView.setText(text.toString());
         } catch (IllegalArgumentException error) {
             resultView.setText("Не удалось проверить каталог или сценарий ИИ: " + error.getMessage());
         }
     }
+
 
     private static AiRuleCatalog.Entry toAnalyzerEntry(JSONObject entry) {
         return new AiRuleCatalog.Entry(
@@ -1697,6 +1709,7 @@ public final class MainActivity extends Activity {
             JSONArray crewIds = new JSONArray();
             for (CrewDesign design : selectedCrew) crewIds.put(design.getId());
             entry.put("rules", currentScriptKey());
+            entry.put("profile", activeProfile());
             entry.put("crew", crewCatalogController.getSelectedCrewSummary());
             entry.put("crewIds", crewIds);
             entry.put("crewDesignVersion", crewCatalogController.getCatalog().getMetadata().get("characterDesignVersion"));

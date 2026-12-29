@@ -14,6 +14,7 @@ public final class CoreSelfTest {
         reportsScriptLimitAndBattleHistory();
         rejectsInvalidBattleCounts();
         handlesLargeBattleCountsWithoutIntegerOverflow();
+        isolatesBattleHistoryByProfileAndScript();
         detectsPotentialSkipNextInteractionWithoutClaimingExecution();
         ranksOfficialCrewByVerifiedStats();
         comparesOfficialCrewStatTotalsWithoutSimulatingGameEffects();
@@ -116,6 +117,22 @@ public final class CoreSelfTest {
                 Collections.emptyList(), 1, Integer.MAX_VALUE);
         require(contains(findings, "поражений больше"),
                 "large battle counts must not overflow and suppress the history finding");
+    }
+
+    private static void isolatesBattleHistoryByProfileAndScript() {
+        List<BattleHistoryStats.Record> records = Arrays.asList(
+                new BattleHistoryStats.Record("Main ship", "C001->A001\n", true),
+                new BattleHistoryStats.Record("main ship", "C001->A001\n", false),
+                new BattleHistoryStats.Record("Alt ship", "C001->A001\n", true),
+                new BattleHistoryStats.Record("Main ship", "C001->A006\n", true),
+                new BattleHistoryStats.Record("", "C001->A001\n", true)
+        );
+        BattleHistoryStats.Summary summary = new BattleHistoryStats().summarize(
+                records, "Main ship", "C001->A001\n");
+        require(summary.getWins() == 1 && summary.getLosses() == 1,
+                "battle history must be scoped to the active profile and exact ordered script");
+        require(summary.getUnscopedLegacyRecords() == 1,
+                "legacy records without a profile must be reported separately, not assigned by guess");
     }
 
     private static void detectsPotentialSkipNextInteractionWithoutClaimingExecution() {
