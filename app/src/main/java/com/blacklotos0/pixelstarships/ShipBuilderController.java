@@ -57,8 +57,16 @@ JSONObject currentSnapshot() {
         String profile = activeProfile();
         String raw = preferences.getString(PROFILE_PREFERENCES,
                 preferences.profileKey(profile, "ship_draft"), "");
-        if (raw.isEmpty()) return null;
-        try { return new JSONObject(raw); }
+        if (!raw.isEmpty()) {
+            try { return new JSONObject(raw); }
+            catch (JSONException ignored) { return null; }
+        }
+        String selectedShip = preferences.getString(PROFILE_PREFERENCES,
+                preferences.profileKey(profile, "active_ship_name"), "");
+        if (selectedShip.isEmpty()) return null;
+        JSONObject saved = findSavedShip(profile, selectedShip);
+        if (saved == null) return null;
+        try { return new JSONObject(saved.toString()); }
         catch (JSONException ignored) { return null; }
     }
 
@@ -535,6 +543,8 @@ JSONObject currentSnapshot() {
                         builderStatus.setText("Сохранение не найдено для этого профиля.");
                         return;
                     }
+                    preferences.putString(PROFILE_PREFERENCES, "active_profile", profileName);
+                    preferences.putString(PROFILE_PREFERENCES, preferences.profileKey(profileName, "active_ship_name"), ship);
                     pushUndo.run();
                     shipName.setText(saved.optString("name"));
                     int hullId = saved.optInt("hull_id", -1);
@@ -551,6 +561,7 @@ JSONObject currentSnapshot() {
                             ? savedMask : "";
                     grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
                     saveDraft.run();
+                    onProfileChanged.run();
                     builderStatus.setText("Загружен макет из профиля «" + profileName + "».");
                 });
                 final boolean[] overwriteConfirmed = {false};
@@ -606,6 +617,7 @@ JSONObject currentSnapshot() {
                         }
                         updated.put(saved);
                         saveShipsForProfile(profileName, updated);
+                        preferences.putString(PROFILE_PREFERENCES, preferences.profileKey(profileName, "active_ship_name"), name);
                         activeDraftSnapshot = new JSONObject(saved.toString());
                         activeDraftProfile = profileName;
                         preferences.putString(PROFILE_PREFERENCES, "active_profile", profileName);
@@ -632,6 +644,10 @@ JSONObject currentSnapshot() {
                                     if (existing != null && !name.equals(existing.optString("name"))) updated.put(existing);
                                 }
                                 saveShipsForProfile(profileName, updated);
+                                String activeShip = preferences.getString(PROFILE_PREFERENCES,
+                                        preferences.profileKey(profileName, "active_ship_name"), "");
+                                if (name.equals(activeShip)) preferences.putString(PROFILE_PREFERENCES,
+                                        preferences.profileKey(profileName, "active_ship_name"), "");
                                 updateSavedShips.run();
                                 builderStatus.setText("Сохранение удалено из профиля «" + profileName + "».");
                             }).show();
