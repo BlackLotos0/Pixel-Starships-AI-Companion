@@ -59,7 +59,7 @@ final class OfflineCatalogCache {
         }
     }
 
-    static InputStream openRead(File filesDirectory, String filename) {
+    static InputStream openRead(File filesDirectory, String filename) throws IOException {
         return new AtomicFile(new File(filesDirectory, filename)).openRead();
     }
 }

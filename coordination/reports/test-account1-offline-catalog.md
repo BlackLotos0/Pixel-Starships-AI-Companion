@@ -51,15 +51,18 @@ validation does not publish releases.
   the room picker; 59 remaining room references, 8 with source-provided
   dimensions.
 - Energy snapshot inspection — no duplicate exact name/level pairs.
-- `:app:testDebugUnitTest :core:selfTest :app:assembleDebug` — **not run to
-  completion**. The first attempt used the installed Java 27 runtime, which
-  Gradle 8.9 cannot load. After installing and selecting JDK 17, Gradle
-  configuration could not resolve Android Gradle Plugin 8.7.3 from Google,
-  Maven Central, or the Plugin Portal; network DNS was unavailable. No test
-  result or Android build success is claimed. A PR CI run is required for
-  executable verification.
+- JDK 17 direct compilation and JUnitCore — all four changed test classes ran
+  successfully (**12 tests passed**); `CoreSelfTest` also passed when compiled
+  and run directly. The temporary app harness used Android API 35 classes and a
+  minimal `MainActivity` adapter; it is not a substitute for the Gradle Android
+  build.
+- `:app:testDebugUnitTest :core:selfTest :app:assembleDebug` — Gradle still
+  cannot configure because Android Gradle Plugin 8.7.3 is not cached and
+  `dl.google.com` cannot be resolved in this environment. Java 17 is installed.
+  No Gradle APK build result is claimed.
 - PR #34's first Android CI run is `action_required` with no jobs started;
-  repository approval is required before CI can execute.
+  the approval endpoint returned HTTP 403 because this same-repository PR is
+  not eligible for fork-run approval. No remote CI result is available.
 - Coordination guard — passed on the refreshed board. It reports advisory
   overlaps with Account #2's broad `app/src/test`, `app/build.gradle`, and
   Android workflow claim. Exact new test files, dependency declarations, and
