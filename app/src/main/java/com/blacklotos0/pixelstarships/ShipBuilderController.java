@@ -26,11 +26,15 @@ final class ShipBuilderController {
     private final MainActivity host;
     private final RoomCatalogController roomCatalog;
     private final PixyShipCatalogRepository pixyShipRepository;
+    private final AppPreferencesStore preferences;
     private final Runnable onProfileChanged;
 
-    ShipBuilderController(Activity activity, MainActivity host, RoomCatalogController roomCatalog, PixyShipCatalogRepository pixyShipRepository, Runnable onProfileChanged) {
+    ShipBuilderController(Activity activity, MainActivity host, RoomCatalogController roomCatalog,
+                          PixyShipCatalogRepository pixyShipRepository, AppPreferencesStore preferences,
+                          Runnable onProfileChanged) {
         this.activity = activity; this.host = host; this.roomCatalog = roomCatalog;
-        this.pixyShipRepository = pixyShipRepository; this.onProfileChanged = onProfileChanged;
+        this.pixyShipRepository = pixyShipRepository; this.preferences = preferences;
+        this.onProfileChanged = onProfileChanged;
     }
 
 void openShipBuilder() {
@@ -353,8 +357,7 @@ void openShipBuilder() {
                         }
                         updated.put(saved);
                         saveShipsForProfile(profileName, updated);
-                        activity.getSharedPreferences(PROFILE_PREFERENCES, Activity.MODE_PRIVATE)
-                                .edit().putString("active_profile", profileName).apply();
+                        preferences.putString(PROFILE_PREFERENCES, "active_profile", profileName);
                         updateSavedShips.run();
                         onProfileChanged.run();
                         builderStatus.setText("Макет «" + name + "» сохранён только в профиле «"
@@ -382,12 +385,7 @@ void openShipBuilder() {
     }
 
 private String activeProfile() {
-        return activity.getSharedPreferences(PROFILE_PREFERENCES, Activity.MODE_PRIVATE)
-                .getString("active_profile", "Мой профиль");
-    }
-
-private static String profileKey(String profile, String key) {
-        return "profile:" + profile.trim().toLowerCase(Locale.ROOT) + ":" + key;
+        return preferences.getString(PROFILE_PREFERENCES, "active_profile", "Мой профиль");
     }
 
 private static List<JSONObject> roomList(JSONArray rooms) {
@@ -484,8 +482,7 @@ private static int parseBoundedDimension(EditText input, int fallback) {
     }
 
 private JSONArray readSavedShips(String profile) {
-                String saved = activity.getSharedPreferences(PROFILE_PREFERENCES, Activity.MODE_PRIVATE)
-                        .getString(profileKey(profile, "ships"), "[]");
+                String saved = preferences.getString(PROFILE_PREFERENCES, preferences.profileKey(profile, "ships"), "[]");
                 try {
                     return new JSONArray(saved);
                 } catch (JSONException error) {
@@ -494,10 +491,7 @@ private JSONArray readSavedShips(String profile) {
     }
 
 private void saveShipsForProfile(String profile, JSONArray ships) {
-                activity.getSharedPreferences(PROFILE_PREFERENCES, Activity.MODE_PRIVATE)
-                        .edit()
-                        .putString(profileKey(profile, "ships"), ships.toString())
-                        .apply();
+                preferences.putString(PROFILE_PREFERENCES, preferences.profileKey(profile, "ships"), ships.toString());
     }
 
 private JSONObject findSavedShip(String profile, String name) {

@@ -2,7 +2,6 @@ package com.blacklotos0.pixelstarships;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.view.View;
@@ -49,6 +48,7 @@ import org.json.JSONException;
 public final class MainActivity extends Activity {
     private static final String PROFILE_PREFERENCES = "user_ship_profiles";
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private AppPreferencesStore preferences;
 
     private AiEditorController aiEditor;
     private RoomCatalogController roomCatalogController;
@@ -85,14 +85,15 @@ public final class MainActivity extends Activity {
         page.addView(title);
         addText(page, "Каталоги команд доступны офлайн. Выбирайте только пункты списка; коды C/A — индексы локального каталога, не игровые ID. Симулятор приближённый и не является точной копией игры.");
 
-        aiEditor = new AiEditorController(this, message -> {
+        preferences = new AppPreferencesStore(this);
+        aiEditor = new AiEditorController(this, preferences, message -> {
             if (resultView != null) resultView.setText(message);
         });
         page.addView(aiEditor.createView());
-        roomCatalogController = new RoomCatalogController(this, executor);
+        roomCatalogController = new RoomCatalogController(this, executor, preferences);
         pixyShipCatalogRepository = new PixyShipCatalogRepository(this, executor);
-        shipBuilderController = new ShipBuilderController(this, this, roomCatalogController, pixyShipCatalogRepository, () -> aiEditor.onProfileChanged());
-        historyController = new BattleHistoryController(this, this, () -> aiEditor.currentScriptKey(),
+        shipBuilderController = new ShipBuilderController(this, this, roomCatalogController, pixyShipCatalogRepository, preferences, () -> aiEditor.onProfileChanged());
+        historyController = new BattleHistoryController(this, this, preferences, () -> aiEditor.currentScriptKey(),
                 () -> simulatorController.getCandidates(), message -> {
                     if (resultView != null) resultView.setText(message);
                 });

@@ -30,6 +30,7 @@ final class AiEditorController {
     private static final String PROFILE_PREFERENCES = "user_ship_profiles";
     private final Activity activity;
     private final Consumer<String> status;
+    private final AppPreferencesStore preferences;
     private final Map<String, JSONObject> conditionEntries = new HashMap<>();
     private final Map<String, JSONObject> actionEntries = new HashMap<>();
     private AutoCompleteTextView conditionSelector;
@@ -38,8 +39,8 @@ final class AiEditorController {
     private JSONArray currentScript = new JSONArray();
     private AiRuleCatalog catalog = new AiRuleCatalog(Collections.emptyList());
 
-    AiEditorController(Activity activity, Consumer<String> status) {
-        this.activity = activity; this.status = status;
+    AiEditorController(Activity activity, AppPreferencesStore preferences, Consumer<String> status) {
+        this.activity = activity; this.preferences = preferences; this.status = status;
     }
 
     LinearLayout createView() {
@@ -110,8 +111,7 @@ final class AiEditorController {
 
     private void loadAiScript() {
         String profile = activeProfile();
-        String serialized = activity.getSharedPreferences(PROFILE_PREFERENCES, Activity.MODE_PRIVATE)
-                .getString(profileKey(profile, "ai_script"), "[]");
+        String serialized = preferences.getString(PROFILE_PREFERENCES, preferences.profileKey(profile, "ai_script"), "[]");
         try { currentScript = new JSONArray(serialized); }
         catch (JSONException error) {
             currentScript = new JSONArray(); status.accept("Не удалось прочитать сценарий ИИ профиля «" + profile + "»: " + error.getMessage());
@@ -148,16 +148,11 @@ final class AiEditorController {
     }
 
     private void persistAiScript() {
-        activity.getSharedPreferences(PROFILE_PREFERENCES, Activity.MODE_PRIVATE).edit()
-                .putString(profileKey(activeProfile(), "ai_script"), currentScript.toString()).apply();
+        preferences.putString(PROFILE_PREFERENCES, preferences.profileKey(activeProfile(), "ai_script"), currentScript.toString());
     }
 
     private String activeProfile() {
-        return activity.getSharedPreferences(PROFILE_PREFERENCES, Activity.MODE_PRIVATE)
-                .getString("active_profile", "Мой профиль");
-    }
-    private static String profileKey(String profile, String key) {
-        return "profile:" + profile.trim().toLowerCase(Locale.ROOT) + ":" + key;
+        return preferences.getString(PROFILE_PREFERENCES, "active_profile", "Мой профиль");
     }
     private JSONObject createAiCommand(JSONObject condition, JSONObject action) throws JSONException {
         JSONObject command = new JSONObject();

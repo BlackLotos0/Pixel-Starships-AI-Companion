@@ -40,8 +40,11 @@ final class RoomCatalogController {
     private static final String PREFERENCES = "companion";
     private final Activity activity;
     private final Executor executor;
+    private final AppPreferencesStore preferences;
 
-    RoomCatalogController(Activity activity, Executor executor) { this.activity = activity; this.executor = executor; }
+    RoomCatalogController(Activity activity, Executor executor, AppPreferencesStore preferences) {
+        this.activity = activity; this.executor = executor; this.preferences = preferences;
+    }
 
 void openRoomCatalog() {
             AlertDialog dialog = new AlertDialog.Builder(activity)
@@ -296,8 +299,7 @@ JSONArray readCachedCatalog() {
         }
 
 private String readRoomCatalogCacheTime() {
-            long savedAt = activity.getSharedPreferences(PREFERENCES, Activity.MODE_PRIVATE)
-                    .getLong("room_catalog_saved_at", 0);
+            long savedAt = preferences.getLong(PREFERENCES, "room_catalog_saved_at", 0L);
             if (savedAt == 0) {
                 return "Время обновления неизвестно.";
             }
@@ -309,10 +311,7 @@ private void persistRoomCatalog(byte[] response) throws Exception {
                 output.write(response);
                 output.getFD().sync();
             }
-            activity.getSharedPreferences(PREFERENCES, Activity.MODE_PRIVATE)
-                    .edit()
-                    .putLong("room_catalog_saved_at", System.currentTimeMillis())
-                    .apply();
+            preferences.putLong(PREFERENCES, "room_catalog_saved_at", System.currentTimeMillis());
         }
 
 private static JSONArray parseRoomCatalog(byte[] response) throws JSONException {

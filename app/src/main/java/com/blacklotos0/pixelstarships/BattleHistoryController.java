@@ -24,6 +24,7 @@ final class BattleHistoryController {
     private static final String PREFERENCES = "companion";
     private final Activity activity;
     private final MainActivity host;
+    private final AppPreferencesStore preferences;
     private final Supplier<String> rulesKeySupplier;
     private final Supplier<List<CrewCandidate>> candidateSupplier;
     private final Consumer<String> resultSink;
@@ -31,9 +32,10 @@ final class BattleHistoryController {
     private android.widget.EditText ratingInput;
     private Spinner outcomeSpinner;
 
-    BattleHistoryController(Activity activity, MainActivity host, Supplier<String> rulesKeySupplier,
-                            Supplier<List<CrewCandidate>> candidateSupplier, Consumer<String> resultSink) {
-        this.activity = activity; this.host = host; this.rulesKeySupplier = rulesKeySupplier;
+    BattleHistoryController(Activity activity, MainActivity host, AppPreferencesStore preferences,
+                            Supplier<String> rulesKeySupplier, Supplier<List<CrewCandidate>> candidateSupplier,
+                            Consumer<String> resultSink) {
+        this.activity = activity; this.host = host; this.preferences = preferences; this.rulesKeySupplier = rulesKeySupplier;
         this.candidateSupplier = candidateSupplier; this.resultSink = resultSink;
     }
 
@@ -75,10 +77,7 @@ private void saveBattle() {
             entry.put("rating", rating);
             entry.put("timestamp", System.currentTimeMillis());
             history.put(entry);
-            activity.getSharedPreferences(PREFERENCES, Activity.MODE_PRIVATE)
-                    .edit()
-                    .putString("history", history.toString())
-                    .apply();
+            preferences.putString(PREFERENCES, "history", history.toString());
             resultSink.accept("Результат сохранён локально. Диагностика сможет учитывать историю для этих правил.");
         } catch (org.json.JSONException error) {
             resultSink.accept("Не удалось сохранить результат: " + error.getMessage());
@@ -88,7 +87,7 @@ private void saveBattle() {
     }
 
 JSONArray getHistory() throws org.json.JSONException {
-        String stored = activity.getSharedPreferences(PREFERENCES, Activity.MODE_PRIVATE).getString("history", "[]");
+        String stored = preferences.getString(PREFERENCES, "history", "[]");
         return new JSONArray(stored);
     }
 
