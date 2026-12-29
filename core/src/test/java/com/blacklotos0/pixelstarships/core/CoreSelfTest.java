@@ -341,8 +341,8 @@ public final class CoreSelfTest {
             for (SimulationResult b : reordered) {
                 if (BattleSimulator.crewKey(a.getCrew().split(" \\+ ")[0], a.getCrew().split(" \\+ ")[1])
                         .equals(BattleSimulator.crewKey(b.getCrew().split(" \\+ ")[0], b.getCrew().split(" \\+ ")[1]))) {
-                    require(a.getSimulationLowerBound() == b.getSimulationLowerBound()
-                                    && a.getSimulationUpperBound() == b.getSimulationUpperBound(),
+                    require(a.getPosteriorLowerBound() == b.getPosteriorLowerBound()
+                                    && a.getPosteriorUpperBound() == b.getPosteriorUpperBound(),
                             "same pair must receive same posterior interval regardless of candidate order");
                     require(a.getMonteCarloLowerBound() == b.getMonteCarloLowerBound()
                                     && a.getMonteCarloUpperBound() == b.getMonteCarloUpperBound(),
@@ -362,7 +362,7 @@ public final class CoreSelfTest {
         require(result.getTrials() >= 250 && result.getTrials() <= 2000,
                 "adaptive simulation must use between 250 and 2000 trials");
         require(result.getTrials() % 250 == 0, "adaptive simulation must stop only at a 250-trial batch boundary");
-        require(result.getIntervalHalfWidth() >= 0, "posterior interval half-width must be non-negative");
+        require(result.getPosteriorIntervalHalfWidth() >= 0, "posterior interval half-width must be non-negative");
         require(result.getMonteCarloIntervalHalfWidth() <= 2.0 + 1e-9 || result.getTrials() == 2000,
                 "Monte Carlo interval must reach 2 percentage points or stop at 2000 trials");
         require(result.getMonteCarloLowerBound() > result.getPosteriorLowerBound()
