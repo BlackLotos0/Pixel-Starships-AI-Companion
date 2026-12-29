@@ -2,7 +2,7 @@
   "id": "TASK-20261229-f01-research-audit",
   "title": "Fix profile research availability in AI script audit",
   "owner": "agent-3",
-  "status": "active",
+  "status": "completed",
   "created_at": "2026-12-29T18:37:30Z",
   "files": [
     "coordination/active/TASK-20261229-f01-research-audit.json",
@@ -14,13 +14,15 @@
   ],
   "summary": "Pass the active profile's saved completed-research set from AiEditorController into SimulatorController and evaluate each AI row's required research against that set. Preserve fail-closed behavior when a required research is absent; do not infer research completion from the UI filter being disabled.",
   "verification": [
-    "Run the coordination guard before source edits.",
-    "Add core regression tests for required research absent, present, and no research requirement.",
-    "Run :core:selfTest and Android assembleDebug through GitHub Actions.",
-    "Verify the audit F-01 entry is updated only after implementation and tests pass."
+    "Repository coordination guard passed after task registration: run 52587550537; 2 active tasks, no lock conflicts.",
+    "Android CI run 52587803380: :core:selfTest passed.",
+    "Android CI run 52587803380: :app:assembleDebug passed.",
+    "Android CI run 52587803380: APK package metadata and signature verification passed.",
+    "PR #23 opened against chore/ai-coordination-system; not merged into main."
   ],
   "notes": [
     "The saved available_research list is manually maintained per profile in AiEditorController; it is the app's current source of research evidence, not an automatic game-account sync.",
-    "No source changes have been made yet."
+    "No source changes have been made yet.",
+    "Completed F-01 implementation and regression tests. The Android CI emulator smoke-test and public release publication were still running at the last check; they are not required for the research-audit unit/build acceptance criteria."
   ]
 }
