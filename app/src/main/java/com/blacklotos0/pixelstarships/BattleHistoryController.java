@@ -8,6 +8,7 @@ import android.widget.Spinner;
 import android.widget.TextView;
 
 import com.blacklotos0.pixelstarships.core.BattleSimulator;
+import com.blacklotos0.pixelstarships.core.BattleHistoryProfileMatcher;
 import com.blacklotos0.pixelstarships.core.CrewCandidate;
 import com.blacklotos0.pixelstarships.core.CrewFeedback;
 
@@ -138,7 +139,7 @@ void addScenarioComparison(LinearLayout page, Supplier<Map<String, String>> desc
             JSONArray history = getHistory();
             for (int i = 0; i < history.length(); i++) {
                 JSONObject item = history.optJSONObject(i);
-                if (item == null || !profile.equals(item.optString("profile", ""))) continue;
+                if (item == null || !BattleHistoryProfileMatcher.belongsToProfile(item.optString("profile", ""), profile)) continue;
                 int[] stats = totals.get(item.optString("rules", ""));
                 if (stats == null) continue;
                 stats[1]++;
@@ -239,7 +240,7 @@ Map<String, com.blacklotos0.pixelstarships.core.CrewFeedback> getFeedbackByCrew(
             }
             if (!currentRules.equals(item.optString("rules", ""))) continue;
             String savedProfile = item.optString("profile", "");
-            if (!savedProfile.isEmpty() && !currentProfile.equals(savedProfile)) continue;
+            if (!BattleHistoryProfileMatcher.belongsToProfile(savedProfile, currentProfile)) continue;
             String playedCrew = item.optString("crew", "");
             if (playedCrew.isEmpty()) {
                 continue;

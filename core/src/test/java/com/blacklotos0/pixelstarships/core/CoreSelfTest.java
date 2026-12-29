@@ -15,6 +15,7 @@ public final class CoreSelfTest {
         diagnosesNamedScenarioByPersistedKey();
         separatesNamedScenarioCommandVersions();
         keepsLegacyNamedScenarioBattlesAsUnknownVersion();
+        matchesProfilelessLegacyBattlesConsistently();
         ranksCrewCandidatesDeterministically();
         learnsFromPersonalCrewFeedback();
         rejectsInvalidRatings();
@@ -170,6 +171,18 @@ public final class CoreSelfTest {
                 "diagnostics must label legacy battle totals as unknown version");
     }
 
+    private static void matchesProfilelessLegacyBattlesConsistently() {
+        require(BattleHistoryProfileMatcher.belongsToProfile("", "Active"),
+                "profile-less legacy battles must be included for the active profile");
+        require(BattleHistoryProfileMatcher.belongsToProfile(null, "Active"),
+                "null legacy profile must be treated as profile-less");
+        require(BattleHistoryProfileMatcher.belongsToProfile("Active", "Active"),
+                "matching named profile must be included");
+        require(!BattleHistoryProfileMatcher.belongsToProfile("Other", "Active"),
+                "battles from another named profile must remain excluded");
+        require(!BattleHistoryProfileMatcher.belongsToProfile("", ""),
+                "empty active profile must not absorb legacy battles");
+    }
     private static void ranksCrewCandidatesDeterministically() {
         BattleSimulator simulator = new BattleSimulator();
         List<SimulationResult> first = simulator.compareCrew(
