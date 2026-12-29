@@ -40,7 +40,9 @@ The test dependencies reuse the already owner-approved JUnit 4.13.2 and
 tool was not available in this session; the package-specific REST probe also
 returned 404, so no independent advisory result is claimed.
 Android CI now invokes `:app:testDebugUnitTest` between the Core self-test and
-APK build, so these new unit tests are included in PR CI.
+APK build, so these new unit tests are included in PR CI. Debug release
+publishing and signed release builds are limited to pushes on `main`; PR
+validation does not publish releases.
 
 ## Verification
 
@@ -56,6 +58,8 @@ APK build, so these new unit tests are included in PR CI.
   Maven Central, or the Plugin Portal; network DNS was unavailable. No test
   result or Android build success is claimed. A PR CI run is required for
   executable verification.
+- PR #34's first Android CI run is `action_required` with no jobs started;
+  repository approval is required before CI can execute.
 - Coordination guard — passed on the refreshed board. It reports advisory
   overlaps with Account #2's broad `app/src/test`, `app/build.gradle`, and
   Android workflow claim. Exact new test files, dependency declarations, and
