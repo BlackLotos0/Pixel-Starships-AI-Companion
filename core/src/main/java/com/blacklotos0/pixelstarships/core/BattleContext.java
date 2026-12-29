@@ -7,16 +7,6 @@ import java.util.Map;
 /** Immutable, versioned snapshot of the model inputs and forecasts used for one crew comparison. */
 public final class BattleContext {
     public static final int SCHEMA_VERSION = 2;
-
-    /** Returns whether this build can safely interpret the supplied context schema. */
-    public static boolean isSupportedSchemaVersion(int version) {
-        return version == SCHEMA_VERSION;
-    }
-
-    /** Version 1 is a known migration source; future or invalid versions are not. */
-    public static boolean isMigratableSchemaVersion(int version) {
-        return version == 1 || isSupportedSchemaVersion(version);
-    }
     private final int yourAttack, yourDefense, enemyAttack, enemyDefense;
     private final double baseModelWinProbability, modelWinProbability;
     private final Map<String, Integer> crewRatings;
