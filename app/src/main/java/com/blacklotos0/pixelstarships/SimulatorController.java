@@ -5,7 +5,6 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 
 import com.blacklotos0.pixelstarships.core.BattleSimulator;
-import com.blacklotos0.pixelstarships.core.BattleContext;
 import com.blacklotos0.pixelstarships.core.AiScriptAudit;
 import com.blacklotos0.pixelstarships.core.EnergyBalanceCalculator;
 import com.blacklotos0.pixelstarships.core.CrewCandidate;
@@ -407,19 +406,6 @@ private void simulate() {
                     crew, attack, defense, enemyAttack, enemyDefense,
                     historyController.getFeedbackByCrew()
             );
-            java.util.Map<String, BattleContext> contexts = new java.util.HashMap<>();
-            for (SimulationResult result : results) {
-                String label = result.getCrew();
-                int separator = label.indexOf(" + ");
-                if (separator > 0 && separator + 3 < label.length()) {
-                    String firstName = label.substring(0, separator);
-                    String secondName = label.substring(separator + 3);
-                    contexts.put(BattleSimulator.crewKey(firstName, secondName),
-                            new BattleContext(attack, defense, enemyAttack, enemyDefense,
-                                    result.getEstimatedWinRate()));
-                }
-            }
-            historyController.setLatestModelContexts(contexts, rulesKeySupplier.get(), activeProfile());
             java.util.Map<String, com.blacklotos0.pixelstarships.core.CrewMemberFeedback> memberFeedback =
                     historyController.getFeedbackByMember();
             java.util.Set<String> shownMembers = new java.util.LinkedHashSet<>();
@@ -428,7 +414,7 @@ private void simulate() {
                     .append("; структурно корректных: ").append(aiAudit.structurallyValidRows)
                     .append("; допускаемых к исполнению по подтверждённой семантике: ").append(aiAudit.executableRows)
                     .append("\nAI runtime пока блокирует неподтверждённые команды и строки без привязки к отсеку.\n")
-                    .append("Оценка экипажа (условная модель, 500 прогонов; НЕ симуляция боя кораблей):\n");
+                    .append("Оценка экипажа (условная модель, 500 прогонов; НЕ симуляция боя кораблей; результат не записывается как игровой бой):\n");
             for (String finding : aiAudit.findings) text.append("• ").append(finding).append("\n");
             appendEnergyDiagnostics(text, shipSnapshot);
             for (int i = 0; i < Math.min(5, results.size()); i++) {
