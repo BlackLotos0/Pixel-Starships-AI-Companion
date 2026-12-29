@@ -94,6 +94,15 @@ public class AiScriptAnalysisServiceTest {
         assertEquals("C001->A001\nC002->A002\n", AiScriptAnalysisService.scriptKey(script));
     }
 
+    @Test public void historyKeyPreservesMalformedRowPositions() throws Exception {
+        JSONArray script = new JSONArray()
+                .put(new JSONObject().put("condition_code", "C001").put("action_code", "A001"))
+                .put(JSONObject.NULL)
+                .put(new JSONObject().put("condition_code", "C002").put("action_code", "A002"));
+        assertEquals("C001->A001\n<null-row>\nC002->A002\n",
+                AiScriptAnalysisService.scriptKey(script));
+    }
+
     @Test public void rejectsMissingCatalogAndEmptyScript() throws Exception {
         try {
             new AiScriptAnalysisService().analyze(null, new JSONArray().put(new JSONObject()),

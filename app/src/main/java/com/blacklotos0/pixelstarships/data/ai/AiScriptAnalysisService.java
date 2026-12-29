@@ -74,7 +74,10 @@ public final class AiScriptAnalysisService {
         if (script == null) return key.toString();
         for (int i = 0; i < script.length(); i++) {
             JSONObject command = script.optJSONObject(i);
-            if (command == null) continue;
+            if (command == null) {
+                key.append("<null-row>\n");
+                continue;
+            }
             key.append(command.optString("condition_code", "").trim())
                     .append("->")
                     .append(command.optString("action_code", "").trim())
