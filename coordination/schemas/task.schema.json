@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Repository coordination claim",
+  "description": "Advisory ownership metadata for one bounded task. This is not an atomic lock.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -26,6 +27,7 @@
     },
     "paths": {
       "type": "array",
+      "description": "Repository-relative paths the task is allowed to modify. No wildcards, absolute paths, or dot segments.",
       "items": {
         "type": "string",
         "minLength": 1
@@ -34,6 +36,7 @@
     },
     "exclusive_actions": {
       "type": "array",
+      "description": "Exact-name exclusive operations such as release-publication. Conflicts block the guard.",
       "items": {
         "type": "string",
         "pattern": "^[a-z0-9][a-z0-9-]{1,63}$"
@@ -41,6 +44,7 @@
       "uniqueItems": true
     },
     "status": {
+      "type": "string",
       "enum": [
         "active",
         "blocked",
@@ -49,7 +53,8 @@
       ]
     },
     "blocked_by": {
-      "type": "string"
+      "type": "string",
+      "minLength": 1
     }
   }
 }
