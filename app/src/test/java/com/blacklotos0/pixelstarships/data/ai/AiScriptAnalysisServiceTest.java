@@ -39,6 +39,8 @@ public class AiScriptAnalysisServiceTest {
         assertEquals(1, report.getHistoryStats().getWins());
         assertEquals(0, report.getHistoryStats().getLosses());
         assertTrue(report.getHistoryStats().isFilteredByCrewPair());
+        assertNotNull(report.getDiagnostics());
+        assertEquals(report.getDiagnostics().size(), report.getFindings().size());
     }
 
     @Test public void malformedOutcomeIsNotCountedAsLoss() throws Exception {

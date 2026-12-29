@@ -62,9 +62,9 @@ public final class AiScriptAnalysisService {
         String scriptKey = scriptKey(script);
         BattleHistoryStats.Summary stats = new BattleHistoryStats().summarize(
                 records, activeProfile, scriptKey, selectedCrewIds);
-        List<String> findings = new StrategyAnalyzer().diagnose(
+        List<StrategyAnalyzer.Diagnostic> diagnostics = new StrategyAnalyzer().analyze(
                 catalog, rules, stats.getWins(), stats.getLosses());
-        return new AnalysisReport(catalog.conditionCount(), catalog.actionCount(), findings, stats);
+        return new AnalysisReport(catalog.conditionCount(), catalog.actionCount(), diagnostics, stats);
     }
 
     public static String scriptKey(JSONArray script) {
@@ -84,18 +84,24 @@ public final class AiScriptAnalysisService {
     public static final class AnalysisReport {
         private final int conditionCount;
         private final int actionCount;
+        private final List<StrategyAnalyzer.Diagnostic> diagnostics;
         private final List<String> findings;
         private final BattleHistoryStats.Summary historyStats;
 
-        AnalysisReport(int conditionCount, int actionCount, List<String> findings,
+        AnalysisReport(int conditionCount, int actionCount,
+                       List<StrategyAnalyzer.Diagnostic> diagnostics,
                        BattleHistoryStats.Summary historyStats) {
             this.conditionCount = conditionCount;
             this.actionCount = actionCount;
-            this.findings = Collections.unmodifiableList(new ArrayList<>(findings));
+            this.diagnostics = Collections.unmodifiableList(new ArrayList<>(diagnostics));
+            List<String> messages = new ArrayList<>();
+            for (StrategyAnalyzer.Diagnostic diagnostic : diagnostics) messages.add(diagnostic.getMessage());
+            this.findings = Collections.unmodifiableList(messages);
             this.historyStats = historyStats;
         }
         public int getConditionCount() { return conditionCount; }
         public int getActionCount() { return actionCount; }
+        public List<StrategyAnalyzer.Diagnostic> getDiagnostics() { return diagnostics; }
         public List<String> getFindings() { return findings; }
         public BattleHistoryStats.Summary getHistoryStats() { return historyStats; }
     }

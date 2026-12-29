@@ -15,6 +15,7 @@ public final class CoreSelfTest {
         rejectsInvalidBattleCounts();
         handlesLargeBattleCountsWithoutIntegerOverflow();
         isolatesBattleHistoryByProfileAndScript();
+        exposesStructuredAnalyzerDiagnostics();
         detectsPotentialSkipNextInteractionWithoutClaimingExecution();
         ranksOfficialCrewByVerifiedStats();
         comparesOfficialCrewStatTotalsWithoutSimulatingGameEffects();
@@ -145,6 +146,28 @@ public final class CoreSelfTest {
         require(aggregate.getWins() == 2 && aggregate.getLosses() == 1
                         && aggregate.getDistinctCrewPairCount() == 2,
                 "unfiltered history must report distinct crew-pair count without mixing unknown pairs");
+    }
+
+    private static void exposesStructuredAnalyzerDiagnostics() {
+        StrategyAnalyzer analyzer = new StrategyAnalyzer();
+        List<StrategyAnalyzer.Diagnostic> diagnostics = analyzer.analyze(sampleCatalog(),
+                Collections.singletonList(new StrategyAnalyzer.Rule("C999", "A001", "Old name", "Action")),
+                0, 0);
+        StrategyAnalyzer.Diagnostic unknown = null;
+        for (StrategyAnalyzer.Diagnostic diagnostic : diagnostics) {
+            if ("UNKNOWN_CONDITION".equals(diagnostic.getCode())) {
+                unknown = diagnostic;
+                break;
+            }
+        }
+        require(unknown != null, "unknown condition must have a stable diagnostic code");
+        require(unknown.getSeverity() == StrategyAnalyzer.Severity.ERROR,
+                "unknown condition must be marked as an error");
+        require(unknown.getLineNumber() == 1, "diagnostic must preserve the 1-based rule line");
+        require(contains(analyzer.diagnose(sampleCatalog(),
+                        Collections.singletonList(new StrategyAnalyzer.Rule("C999", "A001", "Old name", "Action")),
+                        0, 0), unknown.getMessage()),
+                "legacy message-only diagnostics must preserve structured diagnostic messages");
     }
 
     private static void detectsPotentialSkipNextInteractionWithoutClaimingExecution() {
