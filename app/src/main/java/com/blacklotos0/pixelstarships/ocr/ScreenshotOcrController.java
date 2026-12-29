@@ -55,7 +55,7 @@ public final class ScreenshotOcrController implements AutoCloseable {
                 if (closed) return;
                 extractedFieldsInput.setText(result.getText());
                 extractionSummaryView.setText("Локальный Tesseract OCR (" + result.getLanguage() + "), уверенность "
-                        + result.getConfidence() + "%, изображение " + result.getImageWidth() + "×" + result.getImageHeight()
+                        + result.getConfidence() + "%, изображение " + result.getWidth() + "×" + result.getHeight()
                         + ". Текст пока не сопоставлен с командами — нажмите «Сопоставить OCR с каталогом».");
                 resultView.setText("Текст извлечён локально. Проверьте его и выполните сопоставление с каталогом.");
             }
