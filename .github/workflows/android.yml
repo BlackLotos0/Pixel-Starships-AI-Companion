@@ -23,10 +23,8 @@ jobs:
       - name: Install Android SDK
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
       - name: Test core and build debug APK
-        run: gradle :core:selfTest :app:assembleDebug
+        run: bash ./gradlew :core:selfTest :app:assembleDebug
       - name: Publish debug APK
         uses: actions/upload-artifact@v4
         with:
