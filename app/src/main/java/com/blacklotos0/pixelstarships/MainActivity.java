@@ -47,6 +47,7 @@ import java.util.concurrent.Executors;
 import org.json.JSONException;
 
 public final class MainActivity extends Activity {
+    private static final int MAX_ROOM_CATALOG_BYTES = 8 * 1024 * 1024;
     private static final String SHIP_CATALOG_URL = "https://pixyship.com/api/ships";
     private static final String SHIP_CATALOG_CACHE = "ship_catalog.json";
     private static final String PREFERENCES = "companion";
