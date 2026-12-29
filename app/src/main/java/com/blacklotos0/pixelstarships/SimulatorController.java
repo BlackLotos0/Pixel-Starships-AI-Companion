@@ -196,6 +196,9 @@ private void simulate() {
                 }
             }
             historyController.setLatestModelContexts(contexts);
+            java.util.Map<String, com.blacklotos0.pixelstarships.core.CrewMemberFeedback> memberFeedback =
+                    historyController.getFeedbackByMember();
+            java.util.Set<String> shownMembers = new java.util.LinkedHashSet<>();
             StringBuilder text = new StringBuilder("Оценка модели (500 прогонов на вариант):\n");
             for (int i = 0; i < Math.min(5, results.size()); i++) {
                 SimulationResult result = results.get(i);
@@ -206,6 +209,25 @@ private void simulate() {
                         .append(String.format(Locale.getDefault(), "%.1f–%.1f%%",
                                 result.getSimulationLowerBound() * 100, result.getSimulationUpperBound() * 100))
                         .append("; ваших боёв: ").append(result.getPersonalBattles()).append(")\n");
+                int separator = result.getCrew().indexOf(" + ");
+                if (separator > 0 && separator + 3 < result.getCrew().length()) {
+                    shownMembers.add(result.getCrew().substring(0, separator).trim());
+                    shownMembers.add(result.getCrew().substring(separator + 3).trim());
+                }
+            }
+            if (!shownMembers.isEmpty()) {
+                text.append("\nСтатистика участия членов экипажа (по сохранённым боям):\n");
+                for (String member : shownMembers) {
+                    com.blacklotos0.pixelstarships.core.CrewMemberFeedback feedback = memberFeedback.get(member);
+                    if (feedback == null) continue;
+                    text.append(member).append(" — ").append(feedback.getWins()).append(" побед из ")
+                            .append(feedback.getBattles()).append(" боёв; средняя оценка: ")
+                            .append(String.format(Locale.getDefault(), "%.2f/5", feedback.getAverageRating()))
+                            .append("; доля побед: ")
+                            .append(String.format(Locale.getDefault(), "%.1f%%", feedback.getObservedWinRate() * 100))
+                            .append("\n");
+                }
+                text.append("Показатели описывают результаты боёв с участием персонажа, а не его отдельный причинный вклад.\n");
             }
             text.append("\nЭто условная оценка для сравнения введённых вариантов, не прогноз реального боя.");
             resultSink.accept(text.toString());

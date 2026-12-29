@@ -265,6 +265,23 @@ Map<String, com.blacklotos0.pixelstarships.core.CrewFeedback> getFeedbackByCrew(
                 records, currentRules, currentProfile);
     }
 
+Map<String, com.blacklotos0.pixelstarships.core.CrewMemberFeedback> getFeedbackByMember()
+        throws org.json.JSONException {
+    List<com.blacklotos0.pixelstarships.core.CrewFeedbackAggregator.BattleRecord> records = new ArrayList<>();
+    JSONArray history = getHistory();
+    for (int i = 0; i < history.length(); i++) {
+        JSONObject item = history.optJSONObject(i);
+        if (item == null) continue;
+        records.add(new com.blacklotos0.pixelstarships.core.CrewFeedbackAggregator.BattleRecord(
+                item.optString("rules", ""), item.optString("profile", ""),
+                item.optString("crew", ""), item.optBoolean("won"), item.optInt("rating", 3)));
+    }
+    String currentRules = rulesKeySupplier.get();
+    String currentProfile = preferences.getString("user_ship_profiles", "active_profile", "Мой профиль");
+    return com.blacklotos0.pixelstarships.core.CrewFeedbackAggregator.aggregateByMember(
+            records, currentRules, currentProfile);
+}
+
 private static String playedCrewKey(String playedCrew) {
         return com.blacklotos0.pixelstarships.core.PlayedCrewPair.key(playedCrew);
     }
