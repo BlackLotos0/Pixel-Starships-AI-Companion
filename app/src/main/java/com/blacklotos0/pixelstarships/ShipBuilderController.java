@@ -422,6 +422,12 @@ JSONObject currentSnapshot() {
                         priority.setHint("Priority 1–50 (пусто = неизвестно)"); priority.setText(existingRoom.has("priority") ? String.valueOf(existingRoom.optInt("priority")) : ""); settings.addView(priority);
                         EditText hp = new EditText(activity); hp.setSingleLine(true); hp.setInputType(InputType.TYPE_CLASS_NUMBER);
                         hp.setHint("HP отсека (только подтверждённое значение)"); hp.setText(existingRoom.has("hp") ? String.valueOf(existingRoom.optInt("hp")) : ""); settings.addView(hp);
+                        EditText reload = new EditText(activity); reload.setSingleLine(true); reload.setInputType(InputType.TYPE_CLASS_NUMBER);
+                        reload.setHint("Reload ticks (точное значение) "); reload.setText(existingRoom.has("reload_ticks") ? String.valueOf(existingRoom.optInt("reload_ticks")) : ""); settings.addView(reload);
+                        EditText cooling = new EditText(activity); cooling.setSingleLine(true); cooling.setInputType(InputType.TYPE_CLASS_NUMBER);
+                        cooling.setHint("Cooling ticks (0 если нет)"); cooling.setText(existingRoom.has("cooldown_ticks") ? String.valueOf(existingRoom.optInt("cooldown_ticks")) : ""); settings.addView(cooling);
+                        EditText initialReload = new EditText(activity); initialReload.setSingleLine(true); initialReload.setInputType(InputType.TYPE_CLASS_NUMBER);
+                        initialReload.setHint("Остаток reload при старте (0 = готово)"); initialReload.setText(existingRoom.has("initial_reload_ticks") ? String.valueOf(existingRoom.optInt("initial_reload_ticks")) : ""); settings.addView(initialReload);
                         EditText damage = new EditText(activity); damage.setSingleLine(true); damage.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
                         damage.setHint("Урон оружия (только подтверждённое значение)"); damage.setText(existingRoom.has("weapon_damage") ? String.valueOf(existingRoom.optDouble("weapon_damage")) : ""); settings.addView(damage);
                         EditText travel = new EditText(activity); travel.setSingleLine(true); travel.setInputType(InputType.TYPE_CLASS_NUMBER);
@@ -452,10 +458,15 @@ JSONObject currentSnapshot() {
                                         String powerValue = power.getText().toString().trim(), priorityValue = priority.getText().toString().trim();
                                         String hpValue = hp.getText().toString().trim(), damageValue = damage.getText().toString().trim();
                                         String travelValue = travel.getText().toString().trim(), hitValue = hitChance.getText().toString().trim();
+                                        String reloadValue = reload.getText().toString().trim(), coolingValue = cooling.getText().toString().trim();
+                                        String initialReloadValue = initialReload.getText().toString().trim();
                                         if (!powerValue.isEmpty() && (Integer.parseInt(powerValue) < 0 || Integer.parseInt(powerValue) > 6)) throw new IllegalArgumentException("Power должен быть от 0 до 6.");
                                         if (!priorityValue.isEmpty() && (Integer.parseInt(priorityValue) < 1 || Integer.parseInt(priorityValue) > 50)) throw new IllegalArgumentException("Priority должен быть от 1 до 50.");
                                         if (!hpValue.isEmpty() && Integer.parseInt(hpValue) <= 0) throw new IllegalArgumentException("HP должен быть положительным.");
                                         if (!damageValue.isEmpty() && Double.parseDouble(damageValue.replace(',', '.')) < 0) throw new IllegalArgumentException("Урон не может быть отрицательным.");
+                                        if (!reloadValue.isEmpty() && Integer.parseInt(reloadValue) <= 0) throw new IllegalArgumentException("Reload ticks должен быть положительным.");
+                                        if (!coolingValue.isEmpty() && Integer.parseInt(coolingValue) < 0) throw new IllegalArgumentException("Cooling ticks не может быть отрицательным.");
+                                        if (!initialReloadValue.isEmpty() && (reloadValue.isEmpty() || Integer.parseInt(initialReloadValue) < 0 || Integer.parseInt(initialReloadValue) > Integer.parseInt(reloadValue))) throw new IllegalArgumentException("Initial reload должен быть от 0 до Reload ticks.");
                                         if (!travelValue.isEmpty() && Integer.parseInt(travelValue) < 0) throw new IllegalArgumentException("Время полёта не может быть отрицательным.");
                                         if (!hitValue.isEmpty() && (Double.parseDouble(hitValue.replace(',', '.')) < 0 || Double.parseDouble(hitValue.replace(',', '.')) > 1)) throw new IllegalArgumentException("Вероятность попадания должна быть от 0 до 1.");
                                         pushUndo.run();
@@ -463,6 +474,9 @@ JSONObject currentSnapshot() {
                                         if (priorityValue.isEmpty()) existingRoom.remove("priority"); else existingRoom.put("priority", Integer.parseInt(priorityValue));
                                         if (hpValue.isEmpty()) existingRoom.remove("hp"); else existingRoom.put("hp", Integer.parseInt(hpValue));
                                         if (damageValue.isEmpty()) existingRoom.remove("weapon_damage"); else existingRoom.put("weapon_damage", Double.parseDouble(damageValue.replace(',', '.')));
+                                        if (reloadValue.isEmpty()) existingRoom.remove("reload_ticks"); else existingRoom.put("reload_ticks", Integer.parseInt(reloadValue));
+                                        if (coolingValue.isEmpty()) existingRoom.remove("cooldown_ticks"); else existingRoom.put("cooldown_ticks", Integer.parseInt(coolingValue));
+                                        if (initialReloadValue.isEmpty()) existingRoom.remove("initial_reload_ticks"); else existingRoom.put("initial_reload_ticks", Integer.parseInt(initialReloadValue));
                                         if (travelValue.isEmpty()) existingRoom.remove("projectile_travel_ticks"); else existingRoom.put("projectile_travel_ticks", Integer.parseInt(travelValue));
                                         if (hitValue.isEmpty()) existingRoom.remove("hit_chance"); else existingRoom.put("hit_chance", Double.parseDouble(hitValue.replace(',', '.')));
                                         String targetId = targetIds.get(target.getSelectedItemPosition());

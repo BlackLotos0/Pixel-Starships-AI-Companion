@@ -42,6 +42,7 @@ public final class CoreSelfTest {
         allocatesEnergyByPriorityAndBlocksAmbiguousTies();
         executesUniqueEnemyRoomTargetAction();
         evaluatesShieldPercentageAiConditions();
+        preservesAndReallocatesPartialEnergyAcrossTicks();
         System.out.println("Core self-tests passed.");
     }
 
@@ -503,7 +504,7 @@ public final class CoreSelfTest {
     private static void runsDeterministicTwoShipBattleTicks() {
         BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(
                 new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1, -1, 1, 10, null, "", null),
-                new BattleShipModel.Room("gun", "Bolter", "Weapon", 5, 1, 0, 1, 1, 1, 1, null, null, "target", new BattleShipModel.Weapon(2, 0, 2.0, 0, 1.0, "kinetic"))));
+                new BattleShipModel.Room("gun", "Bolter", "Weapon", 5, 1, 0, 1, 1, 1, 1, null, null, "target", new BattleShipModel.Weapon(2, 0, 2.0, 0, 1.0, "kinetic", 2))));
         BattleShipModel defender = new BattleShipModel("B", "Defender", Arrays.asList(
                 new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1, -1, 1, 10, 10, "", null)));
         ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 3, 50);
@@ -525,6 +526,8 @@ public final class CoreSelfTest {
                 "missing damage/HP must be reported as unsupported, never guessed");
         require(result.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED),
                 "unknown weapon damage or target HP must not produce calculated damage");
+        require(result.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.WEAPON_FIRED),
+                "unknown initial reload state must not assume the weapon is ready");
     }
 
     private static void executesVerifiedAiRowsInsideBattleTicks() {
@@ -550,7 +553,7 @@ public final class CoreSelfTest {
                 new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1,
                         -1, 1, 10, null, "", null),
                 new BattleShipModel.Room("gun", "Bolter", "Weapon", 5, 1, 0, 1, 1,
-                        1, 1, null, null, 3, "target", new BattleShipModel.Weapon(1, 0, 1.0, 0, 1.0, "kinetic")),
+                        1, 1, null, null, 3, "target", new BattleShipModel.Weapon(1, 0, 1.0, 0, 1.0, "kinetic", 1)),
                 new BattleShipModel.Room("unknown", "Unknown Room", "", 1, 2, 0, 1, 1,
                         -1, 0, null, null, "", null)));
         BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(
@@ -587,8 +590,8 @@ public final class CoreSelfTest {
                 2, 1, null, null, 2, "target", new BattleShipModel.Weapon(1, 0, null, "unknown"));
         BattleShipModel tiedAttacker = new BattleShipModel("C", "Tied", Arrays.asList(reactor, tieA, tieB));
         ShipBattleEngine.Result tieResult = new ShipBattleEngine().simulate(tiedAttacker, defender, 1, 50);
-        require(tieResult.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.UNSUPPORTED_MECHANIC
-                        && e.message.contains("равной группы")),
+        require(tieResult.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_UNCERTAIN
+                        && e.message.contains("equal Priority")),
                 "undersupplied equal-priority group must be marked ambiguous");
         require(tieResult.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_ALLOCATED),
                 "no arbitrary order may be assigned within an undersupplied equal-priority group");
@@ -598,7 +601,7 @@ public final class CoreSelfTest {
         BattleShipModel.Room reactor = new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1,
                 -1, 1, 10, null, "", null);
         BattleShipModel.Room weapon = new BattleShipModel.Room("weapon", "Bolter", "Weapon", 5, 1, 0, 1, 1,
-                1, 1, null, null, 2, "", new BattleShipModel.Weapon(1, 0, 1.0, 0, 1.0, "kinetic"),
+                1, 1, null, null, 2, "", new BattleShipModel.Weapon(1, 0, 1.0, 0, 1.0, "kinetic", 1),
                 Collections.singletonList(new BattleShipModel.AiRow(0, 5, "C001", "A093")));
         BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(reactor, weapon));
         BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(
@@ -631,6 +634,28 @@ public final class CoreSelfTest {
         long executed = result.events.stream().filter(e -> e.type == ShipBattleEngine.EventType.AI_ROW_EXECUTED).count();
         long skipped = result.events.stream().filter(e -> e.type == ShipBattleEngine.EventType.AI_ROW_SKIPPED).count();
         require(executed == 2 && skipped == 2, "shield percentage conditions must evaluate exact threshold comparisons");
+    }
+
+    private static void preservesAndReallocatesPartialEnergyAcrossTicks() {
+        BattleShipModel.Room reactor = new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1,
+                -1, 1, 3, null, "", null);
+        BattleShipModel.Room high = new BattleShipModel.Room("high", "Bolter", "Weapon", 5, 1, 0, 1, 1,
+                2, 1, null, null, 2, "", null, Arrays.asList(
+                new BattleShipModel.AiRow(0, 5, "C001", "A004"),
+                new BattleShipModel.AiRow(1, 5, "C001", "A036")));
+        BattleShipModel.Room low = new BattleShipModel.Room("low", "Railgun", "Weapon", 1, 2, 0, 1, 1,
+                2, 2, null, null, 2, "", null);
+        BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(reactor, high, low));
+        BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(
+                new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1,
+                        -1, 1, 10, null, "", null)));
+        ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 2, 50);
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_ALLOCATED
+                        && e.roomId.equals("low") && e.message.contains("Partial Power allocation 1/2")),
+                "single lower-priority room must receive remaining partial power");
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_ALLOCATED
+                        && e.roomId.equals("low") && e.message.contains("increased to 2")),
+                "released power must fill the existing partial allocation without resetting other rooms");
     }
 
 }

@@ -55,15 +55,21 @@ final class BattleSnapshotMapper {
             Timer timer=timers.get(name.toLowerCase(Locale.ROOT));
             Double damage=item.has("weapon_damage")?item.optDouble("weapon_damage",-1): -1;
             BattleShipModel.Weapon weapon=null;
-            if (timer!=null && timer.reloadTicks>0) {
-                limitations.add(name+": reload timer is catalogued without a room-level scope; per-level applicability is unverified.");
+            int reloadTicks=item.has("reload_ticks")?item.optInt("reload_ticks",-1):(timer==null?-1:timer.reloadTicks);
+            int cooldownTicks=item.has("cooldown_ticks")?item.optInt("cooldown_ticks",-1):(timer==null?0:timer.cooldownTicks);
+            Integer initialReload=item.has("initial_reload_ticks")?item.optInt("initial_reload_ticks",-1):null;
+            if(initialReload!=null && initialReload<0)initialReload=null;
+            if(reloadTicks>0 && cooldownTicks>=0) {
+                if(!item.has("reload_ticks") && timer!=null)
+                    limitations.add(name+": reload timer is catalogued without a room-level scope; per-level applicability is unverified.");
                 Integer travel=item.has("projectile_travel_ticks")?item.optInt("projectile_travel_ticks",-1):null;
                 Double hitChance=item.has("hit_chance")?item.optDouble("hit_chance",-1):null;
                 if(travel!=null && travel<0)travel=null; if(hitChance!=null && (hitChance<0 || hitChance>1))hitChance=null;
-                weapon=new BattleShipModel.Weapon(timer.reloadTicks,timer.cooldownTicks,damage>=0?damage:null,travel,hitChance,item.optString("damage_type",""));
-            } else if (isWeaponName(name)) limitations.add(name+": подтверждённый reload timer отсутствует; оружейный цикл пропущен.");
+                weapon=new BattleShipModel.Weapon(reloadTicks,cooldownTicks,damage>=0?damage:null,travel,hitChance,item.optString("damage_type",""),initialReload);
+            } else if (isWeaponName(name)) limitations.add(name+": exact reload timer отсутствует; оружейный цикл пропущен.");
             if (weapon!=null && damage<0) limitations.add(name+": урон не задан; выстрелы не уменьшают HP.");
             if (weapon!=null && (weapon.travelTicks==null || weapon.hitChance==null)) limitations.add(name+": projectile travel ticks / hit chance не заданы; попадание не рассчитывается.");
+            if (weapon!=null && weapon.initialReloadTicks==null) limitations.add(name+": initial reload state не задан; первое firing event заблокировано.");
             if (hp==null) limitations.add(name+": HP не задано; уничтожение этого отсека не рассчитывается.");
             List<BattleShipModel.AiRow> roomAi=new ArrayList<>();
             if (aiScript!=null) for (int ai=0;ai<aiScript.length();ai++) {

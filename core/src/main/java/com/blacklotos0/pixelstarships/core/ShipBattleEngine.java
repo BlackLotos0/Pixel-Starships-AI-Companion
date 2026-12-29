@@ -13,7 +13,7 @@ import java.util.Random;
 /** Deterministic two-ship tick engine. It never invents missing weapon, HP or energy values. */
 public final class ShipBattleEngine {
     public static final int TICKS_PER_SECOND=40;
-    public enum EventType { AI_ROW_EXECUTED, AI_ROW_SKIPPED, AI_ROW_UNKNOWN, AI_ROW_UNSUPPORTED, ENERGY_ALLOCATED, POWER_STARVED, WEAPON_READY, WEAPON_FIRED, PROJECTILE_HIT, PROJECTILE_MISSED, DAMAGE_APPLIED, ROOM_DESTROYED, UNSUPPORTED_MECHANIC, BATTLE_FINISHED }
+    public enum EventType { AI_ROW_EXECUTED, AI_ROW_SKIPPED, AI_ROW_UNKNOWN, AI_ROW_UNSUPPORTED, ENERGY_ALLOCATED, ENERGY_UNCERTAIN, POWER_STARVED, WEAPON_READY, WEAPON_FIRED, PROJECTILE_HIT, PROJECTILE_MISSED, DAMAGE_APPLIED, ROOM_DESTROYED, UNSUPPORTED_MECHANIC, BATTLE_FINISHED }
     public static final class Event {
         public final int tick; public final String shipId,roomId,targetRoomId,message; public final EventType type;
         Event(int tick,String shipId,String roomId,String targetRoomId,EventType type,String message) {
@@ -37,11 +37,11 @@ public final class ShipBattleEngine {
     }
     private static final class RuntimeRoom {
         final BattleShipModel.Room source; double hp; int allocated,reload,cooldown,requestedPower,aiPointer; String targetRoomId; boolean destroyed;
-        RuntimeRoom(BattleShipModel.Room room) { source=room; hp=room.hitPoints==null?-1.0:room.hitPoints.doubleValue(); reload=room.weapon==null?0:room.weapon.reloadTicks; cooldown=0; requestedPower=room.requestedPower; targetRoomId=room.targetRoomId; }
+        RuntimeRoom(BattleShipModel.Room room) { source=room; hp=room.hitPoints==null?-1.0:room.hitPoints.doubleValue(); reload=room.weapon==null?0:(room.weapon.initialReloadTicks==null?-1:room.weapon.initialReloadTicks); cooldown=0; requestedPower=room.requestedPower; targetRoomId=room.targetRoomId; }
     }
     private static final class RuntimeShip {
         final BattleShipModel source; final Map<String,RuntimeRoom> rooms=new LinkedHashMap<>();
-        Boolean specialPowerAvailable;
+        Boolean specialPowerAvailable; boolean energyStateKnown=true;
         RuntimeShip(BattleShipModel ship) { source=ship; specialPowerAvailable=ship.flags.specialPowerAvailable; for (BattleShipModel.Room room:ship.rooms) rooms.put(room.id,new RuntimeRoom(room)); }
     }
 
@@ -198,7 +198,8 @@ public final class ShipBattleEngine {
         }
         int applied=Math.min(requested,room.source.maxPower);
         int previous=room.requestedPower; room.requestedPower=applied;
-        if(previous>0 && applied==0 && room.source.weapon!=null) room.reload=room.source.weapon.reloadTicks;
+        if(room.source.weapon!=null && ((previous>0 && applied==0) || (previous==0 && applied>0)))
+            room.reload=room.source.weapon.reloadTicks;
         return "Power "+previous+" → "+applied+(requested>applied?" (clamped to exact maxPower)":"");
     }
 
@@ -252,56 +253,94 @@ public final class ShipBattleEngine {
     }
 
     private static void allocateEnergy(RuntimeShip ship,int cap,int tick,List<Event> events,boolean[] unknown) {
-        int generation=0; boolean incomplete=false;
+        ship.energyStateKnown=true;
+        int generation=0; boolean incomplete=false; int allocatedTotal=0;
         List<RuntimeRoom> consumers=new ArrayList<>();
         for (RuntimeRoom room:ship.rooms.values()) {
-            room.allocated=0;
-            if (room.destroyed) continue;
-            if (room.source.generatorOutput!=null) generation+=room.source.generatorOutput;
-            else if (room.requestedPower<0) incomplete=true;
-            if (room.source.generatorOutput==null) {
-                if (room.requestedPower>=0 && room.source.priority>=1 && room.source.priority<=50
-                        && (room.source.maxPower<0 || room.requestedPower<=room.source.maxPower)) consumers.add(room);
-                else incomplete=true;
+            if (room.destroyed) {
+                if (room.allocated>0) events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.ENERGY_ALLOCATED,
+                        "Destroyed room released "+room.allocated+" power."));
+                room.allocated=0; continue;
             }
+            if (room.source.generatorOutput!=null) generation+=room.source.generatorOutput;
+            else {
+                if (room.requestedPower<0 || room.source.priority<1 || room.source.priority>50
+                        || (room.source.maxPower>=0 && room.requestedPower>room.source.maxPower)) incomplete=true;
+                else {
+                    if (room.allocated>room.requestedPower) {
+                        int released=room.allocated-room.requestedPower; room.allocated=room.requestedPower;
+                        events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.ENERGY_ALLOCATED,
+                                "Power request reduced; released "+released+" energy."));
+                    }
+                    consumers.add(room);
+                }
+            }
+            allocatedTotal+=room.allocated;
         }
         if (incomplete) {
+            ship.energyStateKnown=false;
             unknown[0]=true;
             events.add(new Event(tick,ship.source.id,"","",EventType.UNSUPPORTED_MECHANIC,
-                    "Energy allocation остановлен: есть комнаты с неизвестной ролью, Power или Priority."));
+                    "Energy allocation stopped: unknown room role, Power, Priority or exact maxPower."));
             return;
         }
-        int available=Math.min(cap,generation);
+        int available=Math.min(cap,generation)-allocatedTotal;
+        if (available<0) {
+            ship.energyStateKnown=false;
+            unknown[0]=true;
+            events.add(new Event(tick,ship.source.id,"","",EventType.UNSUPPORTED_MECHANIC,
+                    "Known generator output is below already allocated energy; exact power-loss selection is unverified."));
+            return;
+        }
         consumers.sort(Comparator.comparingInt((RuntimeRoom r)->r.source.priority).thenComparing(r->r.source.id));
         int index=0;
-        while (index<consumers.size()) {
+        while(index<consumers.size() && available>0) {
             int end=index+1, priority=consumers.get(index).source.priority;
-            while (end<consumers.size() && consumers.get(end).source.priority==priority) end++;
-            int demand=0; for (int i=index;i<end;i++) demand+=consumers.get(i).requestedPower;
-            if (demand>available) {
-                unknown[0]=true;
-                events.add(new Event(tick,ship.source.id,"","",EventType.UNSUPPORTED_MECHANIC,
-                        "Не хватает энергии для группы Priority "+priority+"; порядок распределения внутри равной группы не подтверждён."));
-                break;
-            }
-            for (int i=index;i<end;i++) {
-                RuntimeRoom room=consumers.get(i); room.allocated=room.requestedPower; available-=room.allocated;
+            while(end<consumers.size() && consumers.get(end).source.priority==priority)end++;
+            int demand=0; for(int i=index;i<end;i++) demand+=Math.max(0,consumers.get(i).requestedPower-consumers.get(i).allocated);
+            if(demand==0) { index=end; continue; }
+            if(available>=demand) {
+                for(int i=index;i<end;i++) {
+                    RuntimeRoom room=consumers.get(i); int add=Math.max(0,room.requestedPower-room.allocated);
+                    if(add>0) { room.allocated+=add; available-=add;
+                        events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.ENERGY_ALLOCATED,
+                                "Power allocation increased to "+room.allocated+" at Priority "+priority+".")); }
+                }
+            } else if(end-index==1) {
+                RuntimeRoom room=consumers.get(index); room.allocated+=available;
                 events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.ENERGY_ALLOCATED,
-                        "Power allocated="+room.allocated+"; Priority="+room.source.priority+"."));
+                        "Partial Power allocation "+room.allocated+"/"+room.requestedPower+" at Priority "+priority+"."));
+                available=0;
+            } else {
+                unknown[0]=true;
+                events.add(new Event(tick,ship.source.id,"","",EventType.ENERGY_UNCERTAIN,
+                        "Insufficient energy for multiple rooms at equal Priority "+priority+"; game allocation order is not predictable."));
+                break;
             }
             index=end;
         }
-        if (incomplete) unknown[0]=true;
-        for (RuntimeRoom room:consumers) {
-            if (room.allocated<room.requestedPower) events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.POWER_STARVED,
-                    "Запрошено "+room.requestedPower+", выделено "+room.allocated+"."));
-        }
+        for(RuntimeRoom room:consumers) if(room.allocated<room.requestedPower)
+            events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.POWER_STARVED,
+                    "Requested "+room.requestedPower+", allocated "+room.allocated+"."));
     }
 
     private static void fireReadyWeapons(RuntimeShip attacker,RuntimeShip defender,int tick,List<Event> events,boolean[] unknown,List<PendingProjectile> projectiles) {
         for (RuntimeRoom room:attacker.rooms.values()) {
             if (room.destroyed || room.source.weapon==null) continue;
-            if (room.allocated<=0) { if (room.reload!=room.source.weapon.reloadTicks) room.reload=room.source.weapon.reloadTicks; continue; }
+            if (!attacker.energyStateKnown) {
+                events.add(new Event(tick,attacker.source.id,room.source.id,"",EventType.UNSUPPORTED_MECHANIC,
+                        "Weapon tick skipped because ship energy allocation is unknown."));
+                continue;
+            }
+            if (room.allocated<=0) {
+                if (room.reload!=room.source.weapon.reloadTicks) room.reload=room.source.weapon.reloadTicks;
+                if (room.cooldown>0) room.cooldown--;
+                continue;
+            }
+            if (room.reload<0) {
+                unknown[0]=true; events.add(new Event(tick,attacker.source.id,room.source.id,"",EventType.UNSUPPORTED_MECHANIC,
+                        "Initial reload state is unknown; weapon cannot be assumed ready.")); continue;
+            }
             if (room.cooldown>0) { room.cooldown--; continue; }
             if (room.reload>0) { room.reload--; continue; }
             String targetId=room.targetRoomId;
