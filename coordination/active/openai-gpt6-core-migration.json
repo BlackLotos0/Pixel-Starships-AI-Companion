@@ -12,5 +12,6 @@
     "app/src/test"
   ],
   "exclusive_actions": [],
-  "status": "active"
+  "status": "blocked",
+  "blocked_by": "Need maintainer approval to add app/build.gradle test dependency; Issue #15 currently does not allow that path."
 }
