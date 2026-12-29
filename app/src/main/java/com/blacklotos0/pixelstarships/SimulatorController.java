@@ -20,6 +20,7 @@ import java.util.Locale;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /** Owns the crew comparison form and simulation invocation. */
 final class SimulatorController {
@@ -27,6 +28,7 @@ final class SimulatorController {
     private final Consumer<String> resultSink;
     private final BattleHistoryController historyController;
     private final AppPreferencesStore preferences;
+    private final Supplier<String> rulesKeySupplier;
     private EditText crewInput;
     private EditText newCrewMemberInput;
     private LinearLayout rosterContainer;
@@ -38,9 +40,11 @@ final class SimulatorController {
     private EditText enemyDefenseInput;
 
     SimulatorController(MainActivity host, AppPreferencesStore preferences,
-                        BattleHistoryController historyController, Consumer<String> resultSink) {
+                        BattleHistoryController historyController, Consumer<String> resultSink,
+                        Supplier<String> rulesKeySupplier) {
         this.host = host; this.preferences = preferences;
         this.historyController = historyController; this.resultSink = resultSink;
+        this.rulesKeySupplier = rulesKeySupplier;
     }
 
     void addCandidateField(LinearLayout page) {
@@ -280,7 +284,7 @@ private void simulate() {
                                     result.getEstimatedWinRate()));
                 }
             }
-            historyController.setLatestModelContexts(contexts);
+            historyController.setLatestModelContexts(contexts, rulesKeySupplier.get(), activeProfile());
             java.util.Map<String, com.blacklotos0.pixelstarships.core.CrewMemberFeedback> memberFeedback =
                     historyController.getFeedbackByMember();
             java.util.Set<String> shownMembers = new java.util.LinkedHashSet<>();

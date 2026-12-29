@@ -16,6 +16,8 @@ final class TrainingAnalysisClient {
     JSONObject fetchLatest() throws Exception {
         HttpURLConnection connection = (HttpURLConnection) new URL(REPORT_URL).openConnection();
         connection.setRequestMethod("GET");
+        connection.setUseCaches(false);
+        connection.setRequestProperty("Cache-Control", "no-cache");
         connection.setConnectTimeout(10000);
         connection.setReadTimeout(15000);
         connection.setRequestProperty("Accept", "application/json");

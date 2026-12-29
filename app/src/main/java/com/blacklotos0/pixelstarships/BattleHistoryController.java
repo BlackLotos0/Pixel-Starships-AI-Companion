@@ -49,6 +49,8 @@ final class BattleHistoryController {
     private TextView scenarioStatsView;
     private Supplier<Map<String, String>> scenarioDescriptorSupplier;
     private Map<String, BattleContext> latestModelContexts = new HashMap<>();
+    private String latestModelContextsRulesKey;
+    private String latestModelContextsProfile;
 
     BattleHistoryController(Activity activity, MainActivity host, AppPreferencesStore preferences,
                             Supplier<String> rulesKeySupplier, Supplier<List<CrewCandidate>> candidateSupplier,
@@ -57,8 +59,10 @@ final class BattleHistoryController {
         this.candidateSupplier = candidateSupplier; this.resultSink = resultSink; this.trainingRecordSink = trainingRecordSink;
     }
 
-    void setLatestModelContexts(Map<String, BattleContext> contexts) {
+    void setLatestModelContexts(Map<String, BattleContext> contexts, String rulesKey, String profile) {
         latestModelContexts = contexts == null ? new HashMap<>() : new HashMap<>(contexts);
+        latestModelContextsRulesKey = rulesKey;
+        latestModelContextsProfile = profile;
     }
 
     void addCrewField(LinearLayout page) {
@@ -111,8 +115,10 @@ private void saveBattle() {
                 resultSink.accept("Для поражения укажите причину или напишите «неизвестно».");
                 return;
             }
-            entry.put("rules", rulesKeySupplier.get());
-            entry.put("profile", preferences.getString("user_ship_profiles", "active_profile", "Мой профиль"));
+            String currentRulesKey = rulesKeySupplier.get();
+            String currentProfile = preferences.getString("user_ship_profiles", "active_profile", "Мой профиль");
+            entry.put("rules", currentRulesKey);
+            entry.put("profile", currentProfile);
             entry.put("crew", playedCrew);
             entry.put("won", won);
             entry.put("rating", rating);
@@ -120,7 +126,9 @@ private void saveBattle() {
             entry.put("loss_reason", won ? "" : lossReason);
             entry.put("timestamp", System.currentTimeMillis());
             entry.put("record_version", 2);
-            BattleContext modelContext = latestModelContexts.get(playedCrewKey(playedCrew));
+            BattleContext modelContext = currentRulesKey != null && currentRulesKey.equals(latestModelContextsRulesKey)
+                    && currentProfile.equals(latestModelContextsProfile)
+                    ? latestModelContexts.get(playedCrewKey(playedCrew)) : null;
             if (modelContext != null) {
                 JSONObject context = new JSONObject();
                 context.put("schema_version", BattleContext.SCHEMA_VERSION);

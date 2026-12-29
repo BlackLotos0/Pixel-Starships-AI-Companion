@@ -135,7 +135,7 @@ public final class MainActivity extends Activity {
                 }, this::onTrainingRecordSaved);
         simulatorController = new SimulatorController(this, preferences, historyController, message -> {
             if (resultView != null) resultView.setText(message);
-        });
+        }, () -> aiEditor.currentScriptKey());
 
         aiPage.addView(aiEditor.createView());
         historyController.addScenarioComparison(aiPage, aiEditor::scenarioDescriptors);
