@@ -606,6 +606,8 @@ JSONObject currentSnapshot() {
                         }
                         updated.put(saved);
                         saveShipsForProfile(profileName, updated);
+                        activeDraftSnapshot = new JSONObject(saved.toString());
+                        activeDraftProfile = profileName;
                         preferences.putString(PROFILE_PREFERENCES, "active_profile", profileName);
                         updateSavedShips.run();
                         onProfileChanged.run();
