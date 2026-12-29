@@ -2,6 +2,10 @@ package com.blacklotos0.pixelstarships;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.provider.MediaStore;
+import android.net.Uri;
+import android.graphics.Bitmap;
+import android.content.Intent;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -142,6 +146,23 @@ void openShipBuilder() {
                                 shipName.setText(name);
                                 saveButton.performClick();
                             }).show();
+                });
+                Button exportImageButton = host.addButton(content, "Экспортировать макет как изображение");
+                exportImageButton.setOnClickListener(view -> {
+                    if (grid.getWidth() <= 0 || grid.getHeight() <= 0) {
+                        builderStatus.setText("Макет ещё не готов к экспорту."); return;
+                    }
+                    Bitmap bitmap = Bitmap.createBitmap(grid.getWidth(), grid.getHeight(), Bitmap.Config.ARGB_8888);
+                    grid.draw(new android.graphics.Canvas(bitmap));
+                    String imageUrl = MediaStore.Images.Media.insertImage(activity.getContentResolver(), bitmap,
+                            "Pixel Starships layout " + System.currentTimeMillis(), "Макет корабля");
+                    bitmap.recycle();
+                    if (imageUrl == null) { builderStatus.setText("Не удалось сохранить изображение макета."); return; }
+                    Intent share = new Intent(Intent.ACTION_SEND);
+                    share.setType("image/*");
+                    share.putExtra(Intent.EXTRA_STREAM, Uri.parse(imageUrl));
+                    share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    activity.startActivity(Intent.createChooser(share, "Отправить макет"));
                 });
                 dialog.setView(scroll);
                 dialog.show();
