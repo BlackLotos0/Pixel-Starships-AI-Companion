@@ -9,12 +9,17 @@
   "brier_score": null,
   "calibration_buckets": [],
   "crew_rule_combinations": [],
+  "context_matched_crew_comparisons": [],
+  "candidate_simulator_tests": [],
+  "records_without_complete_numeric_battle_context": 0,
   "surprising_outcomes": [],
   "invalid_records": [],
   "limitations": [
     "Aggregates describe only uploaded records; they do not establish causation.",
     "Crew combinations with small sample counts are descriptive, not reliable rankings.",
     "Missing model probabilities are not inferred or reconstructed.",
-    "No room, ship, equipment or battle mechanics are inferred from absent fields."
+    "No room, ship, equipment or battle mechanics are inferred from absent fields.",
+    "Context-matched crew comparisons require identical rules and identical recorded attack/defense inputs.",
+    "A candidate simulator test is a hypothesis only; it is not an automatic training update or a causal claim."
   ]
 }
