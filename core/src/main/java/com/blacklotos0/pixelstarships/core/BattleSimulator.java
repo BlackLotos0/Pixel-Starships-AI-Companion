@@ -42,6 +42,7 @@ public final class BattleSimulator {
         }
 
         List<SimulationResult> results = new ArrayList<>();
+        long scenarioSeed = scenarioSeed(attack, defense, enemyAttack, enemyDefense);
         for (int first = 0; first < candidates.size(); first++) {
             for (int second = first + 1; second < candidates.size(); second++) {
                 CrewCandidate left = candidates.get(first);
@@ -49,25 +50,22 @@ public final class BattleSimulator {
                 String label = left.getName() + " + " + right.getName();
                 String key = crewKey(left.getName(), right.getName());
                 CrewFeedback feedback = feedbackByCrew.get(key);
-                double simulatedRate = simulatePair(left, right, attack, defense, enemyAttack, enemyDefense, label);
-                double adjustedRate = applyFeedback(simulatedRate, feedback);
+                TrialResult trialResult = simulatePair(left, right, attack, defense, enemyAttack, enemyDefense, scenarioSeed);
+                double adjustedRate = applyFeedback(trialResult.winRate, feedback);
                 results.add(new SimulationResult(
                         label,
                         adjustedRate,
                         TRIALS,
-                        feedback == null ? 0 : feedback.getBattles()
+                        feedback == null ? 0 : feedback.getBattles(),
+                        wilsonLowerBound(trialResult.wins, TRIALS),
+                        wilsonUpperBound(trialResult.wins, TRIALS)
                 ));
             }
         }
         if (results.isEmpty()) {
             CrewCandidate only = candidates.get(0);
             String label = only.getName();
-            results.add(new SimulationResult(
-                    label,
-                    simulateSolo(only, attack, defense, enemyAttack, enemyDefense, label),
-                    TRIALS,
-                    0
-            ));
+            results.add(simulateSolo(only, attack, defense, enemyAttack, enemyDefense, scenarioSeed));
         }
         results.sort(Comparator.comparingDouble(SimulationResult::getEstimatedWinRate).reversed());
         return results;
@@ -95,36 +93,41 @@ public final class BattleSimulator {
             int defense,
             int enemyAttack,
             int enemyDefense,
-            String label
+            long scenarioSeed
     ) {
         double crewRating = (first.getRating() + second.getRating()) / 2.0;
-        return runTrials(crewRating, attack, defense, enemyAttack, enemyDefense, label);
+        return runTrials(crewRating, attack, defense, enemyAttack, enemyDefense, scenarioSeed);
     }
 
-    private double simulateSolo(
+    private SimulationResult simulateSolo(
             CrewCandidate candidate,
             int attack,
             int defense,
             int enemyAttack,
             int enemyDefense,
-            String label
+            long scenarioSeed
     ) {
-        return runTrials(candidate.getRating(), attack, defense, enemyAttack, enemyDefense, label);
+        TrialResult trials = runTrials(candidate.getRating(), attack, defense, enemyAttack, enemyDefense, scenarioSeed);
+        return new SimulationResult(candidate.getName(), trials.winRate, TRIALS, 0,
+                wilsonLowerBound(trials.wins, TRIALS), wilsonUpperBound(trials.wins, TRIALS));
     }
 
-    private double runTrials(
+    private static long scenarioSeed(int attack, int defense, int enemyAttack, int enemyDefense) {
+        long seed = 0x9E3779B97F4A7C15L;
+        seed = 31L * seed + attack;
+        seed = 31L * seed + defense;
+        seed = 31L * seed + enemyAttack;
+        return 31L * seed + enemyDefense;
+    }
+
+    private TrialResult runTrials(
             double crewRating,
             int attack,
             int defense,
             int enemyAttack,
             int enemyDefense,
-            String label
+            long seed
     ) {
-        long seed = 31L * label.hashCode()
-                + attack * 17L
-                + defense * 29L
-                + enemyAttack * 37L
-                + enemyDefense * 43L;
         Random random = new Random(seed);
         int wins = 0;
         for (int trial = 0; trial < TRIALS; trial++) {
@@ -151,7 +154,33 @@ public final class BattleSimulator {
                 wins++;
             }
         }
-        return wins / (double) TRIALS;
+        return new TrialResult(wins, wins / (double) TRIALS);
+    }
+
+    /** Wilson score interval for Monte Carlo sampling uncertainty (95% confidence). */
+    private static double wilsonBound(int wins, int trials, boolean upper) {
+        if (trials <= 0) return upper ? 1.0 : 0.0;
+        final double z = 1.959963984540054;
+        double p = wins / (double) trials;
+        double z2 = z * z;
+        double denominator = 1.0 + z2 / trials;
+        double center = (p + z2 / (2.0 * trials)) / denominator;
+        double margin = z * Math.sqrt((p * (1.0 - p) / trials) + z2 / (4.0 * trials * trials)) / denominator;
+        return Math.max(0.0, Math.min(1.0, center + (upper ? margin : -margin)));
+    }
+
+    public static double wilsonLowerBound(int wins, int trials) {
+        return wilsonBound(wins, trials, false);
+    }
+
+    public static double wilsonUpperBound(int wins, int trials) {
+        return wilsonBound(wins, trials, true);
+    }
+
+    private static final class TrialResult {
+        final int wins;
+        final double winRate;
+        TrialResult(int wins, double winRate) { this.wins = wins; this.winRate = winRate; }
     }
 
     private static void validateRating(String label, int value) {

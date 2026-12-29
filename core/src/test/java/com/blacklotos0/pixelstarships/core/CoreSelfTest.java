@@ -18,6 +18,7 @@ public final class CoreSelfTest {
         matchesProfilelessLegacyBattlesConsistently();
         validatesVersionedBattleContext();
         ranksCrewCandidatesDeterministically();
+        usesSharedScenarioRandomnessAndWilsonIntervals();
         learnsFromPersonalCrewFeedback();
         rejectsInvalidRatings();
         System.out.println("Core self-tests passed.");
@@ -214,6 +215,33 @@ public final class CoreSelfTest {
         require(first.size() == 3, "expected every two-person crew pair");
         require(first.get(0).getEstimatedWinRate() >= first.get(1).getEstimatedWinRate(), "results must be ordered by estimated win rate");
         require(first.get(0).getEstimatedWinRate() == second.get(0).getEstimatedWinRate(), "simulations must be repeatable");
+    }
+
+    private static void usesSharedScenarioRandomnessAndWilsonIntervals() {
+        double low = BattleSimulator.wilsonLowerBound(250, 500);
+        double high = BattleSimulator.wilsonUpperBound(250, 500);
+        require(low < 0.5 && high > 0.5, "Wilson interval must contain the observed 50% rate");
+        require(low > 0.45 && high < 0.55, "500 trials should produce a plausible narrow 95% interval near 50%");
+        require(BattleSimulator.wilsonLowerBound(0, 500) >= 0.0, "lower interval must stay in probability bounds");
+        require(BattleSimulator.wilsonUpperBound(500, 500) <= 1.0, "upper interval must stay in probability bounds");
+
+        BattleSimulator simulator = new BattleSimulator();
+        List<SimulationResult> first = simulator.compareCrew(
+                Arrays.asList(new CrewCandidate("A", 40), new CrewCandidate("B", 60), new CrewCandidate("C", 80)),
+                65, 60, 55, 50);
+        List<SimulationResult> reordered = simulator.compareCrew(
+                Arrays.asList(new CrewCandidate("C", 80), new CrewCandidate("B", 60), new CrewCandidate("A", 40)),
+                65, 60, 55, 50);
+        for (SimulationResult a : first) {
+            for (SimulationResult b : reordered) {
+                if (BattleSimulator.crewKey(a.getCrew().split(" \+ ")[0], a.getCrew().split(" \+ ")[1])
+                        .equals(BattleSimulator.crewKey(b.getCrew().split(" \+ ")[0], b.getCrew().split(" \+ ")[1]))) {
+                    require(a.getSimulationLowerBound() == b.getSimulationLowerBound()
+                                    && a.getSimulationUpperBound() == b.getSimulationUpperBound(),
+                            "same pair must receive same simulation interval regardless of candidate order");
+                }
+            }
+        }
     }
 
     private static void learnsFromPersonalCrewFeedback() {

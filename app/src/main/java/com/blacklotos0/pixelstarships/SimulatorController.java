@@ -202,7 +202,10 @@ private void simulate() {
                 text.append(i + 1).append(". ").append(result.getCrew())
                         .append(" — ")
                         .append(String.format(Locale.getDefault(), "%.1f%%", result.getEstimatedWinRate() * 100))
-                        .append(" (ваших боёв: ").append(result.getPersonalBattles()).append(")\n");
+                        .append(" (95% интервал симуляции: ")
+                        .append(String.format(Locale.getDefault(), "%.1f–%.1f%%",
+                                result.getSimulationLowerBound() * 100, result.getSimulationUpperBound() * 100))
+                        .append("; ваших боёв: ").append(result.getPersonalBattles()).append(")\n");
             }
             text.append("\nЭто условная оценка для сравнения введённых вариантов, не прогноз реального боя.");
             resultSink.accept(text.toString());
