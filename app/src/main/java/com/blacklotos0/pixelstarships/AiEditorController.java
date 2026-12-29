@@ -130,7 +130,7 @@ final class AiEditorController {
     String currentScriptKey() {
         return "default".equals(activeScenarioId)
                 ? StrategyAnalyzer.scenarioKey(getRules())
-                : "profile:" + activeProfile() + ":scenario:" + activeScenarioId;
+                : StrategyAnalyzer.namedScenarioKey(activeProfile(), activeScenarioId, getRules());
     }
 
     private AutoCompleteTextView addAutocomplete(LinearLayout page, String label) {
@@ -424,11 +424,18 @@ final class AiEditorController {
                 try { script = new JSONArray(raw); } catch (JSONException error) { script = new JSONArray(); }
                 key = StrategyAnalyzer.scenarioKey(rulesFromScript(script));
             } else {
-                key = "profile:" + profile + ":scenario:" + scenario.id;
+                key = StrategyAnalyzer.namedScenarioKey(profile, scenario.id, rulesFromScript(
+                        readScenarioScript(profile, scenario.id)));
             }
             result.put(key, scenario.name);
         }
         return result;
+    }
+
+    private JSONArray readScenarioScript(String profile, String scenarioId) {
+        String raw = preferences.getString(PROFILE_PREFERENCES,
+                preferences.profileKey(profile, "ai_scenario_" + scenarioId), "[]");
+        try { return new JSONArray(raw); } catch (JSONException error) { return new JSONArray(); }
     }
 
     private List<StrategyAnalyzer.Rule> rulesFromScript(JSONArray script) {

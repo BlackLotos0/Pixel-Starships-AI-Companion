@@ -71,6 +71,13 @@ public final class StrategyAnalyzer {
                 catalog.actionCount(), wins, losses);
     }
 
+    /** Stable scenario identity plus exact rule content keeps battle statistics version-specific. */
+    public static String namedScenarioKey(String profile, String scenarioId, List<Rule> rules) {
+        return "profile:" + (profile == null ? "" : profile)
+                + ":scenario:" + (scenarioId == null ? "" : scenarioId)
+                + ":rules:" + scenarioKey(rules);
+    }
+
     public static String scenarioKey(List<Rule> rules) {
         StringBuilder key = new StringBuilder();
         if (rules != null) for (Rule rule : rules) {

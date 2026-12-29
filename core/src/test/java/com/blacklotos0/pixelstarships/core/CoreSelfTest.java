@@ -13,6 +13,7 @@ public final class CoreSelfTest {
         detectsRepeatedAndConflictingConditions();
         countsWinsAndLossesForExactScenario();
         diagnosesNamedScenarioByPersistedKey();
+        separatesNamedScenarioCommandVersions();
         ranksCrewCandidatesDeterministically();
         learnsFromPersonalCrewFeedback();
         rejectsInvalidRatings();
@@ -121,7 +122,7 @@ public final class CoreSelfTest {
     private static void diagnosesNamedScenarioByPersistedKey() {
         List<StrategyAnalyzer.Rule> rules = Collections.singletonList(
                 new StrategyAnalyzer.Rule("C033", "Room HP", "A006", "Target shield"));
-        String namedScenarioKey = "profile:My profile:scenario:scenario-123";
+        String namedScenarioKey = StrategyAnalyzer.namedScenarioKey("My profile", "scenario-123", rules);
         String contentKey = StrategyAnalyzer.scenarioKey(rules);
         List<StrategyAnalyzer.BattleRecord> history = Arrays.asList(
                 new StrategyAnalyzer.BattleRecord(namedScenarioKey, true),
@@ -131,6 +132,19 @@ public final class CoreSelfTest {
                 .analyze(rules, history, namedScenarioKey);
         require(result.getWins() == 1 && result.getLosses() == 1,
                 "named scenario diagnostics must use the exact persisted scenario key");
+    }
+
+    private static void separatesNamedScenarioCommandVersions() {
+        List<StrategyAnalyzer.Rule> original = Collections.singletonList(
+                new StrategyAnalyzer.Rule("C033", "Room HP", "A006", "Target shield"));
+        List<StrategyAnalyzer.Rule> edited = Collections.singletonList(
+                new StrategyAnalyzer.Rule("C033", "Room HP", "A034", "Special power"));
+        String originalKey = StrategyAnalyzer.namedScenarioKey("Profile", "scenario-1", original);
+        String editedKey = StrategyAnalyzer.namedScenarioKey("Profile", "scenario-1", edited);
+        require(!originalKey.equals(editedKey),
+                "editing named scenario commands must create a distinct battle-history key");
+        require(originalKey.equals(StrategyAnalyzer.namedScenarioKey("Profile", "scenario-1", original)),
+                "unchanged named scenario commands must retain the same history key");
     }
 
     private static void ranksCrewCandidatesDeterministically() {
