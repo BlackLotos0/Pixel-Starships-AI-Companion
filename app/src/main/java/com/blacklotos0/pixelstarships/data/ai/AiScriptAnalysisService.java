@@ -65,7 +65,7 @@ public final class AiScriptAnalysisService {
                 records, activeProfile, scriptKey, selectedCrewIds);
         List<StrategyAnalyzer.Diagnostic> diagnostics = new StrategyAnalyzer().analyze(
                 catalog, rules, stats.getWins(), stats.getLosses());
-        return new AnalysisReport(catalog.conditionCount(), catalog.actionCount(), rules, diagnostics, stats,
+        return new AnalysisReport(catalog, rules, diagnostics, stats,
                 activeProfile, scriptKey, selectedCrewIds);
     }
 
@@ -87,6 +87,7 @@ public final class AiScriptAnalysisService {
     }
 
     public static final class AnalysisReport {
+        private final AiRuleCatalog catalog;
         private final int conditionCount;
         private final int actionCount;
         private final List<StrategyAnalyzer.Rule> rules;
@@ -97,13 +98,14 @@ public final class AiScriptAnalysisService {
         private final String scriptKey;
         private final List<String> selectedCrewIds;
 
-        AnalysisReport(int conditionCount, int actionCount,
+        AnalysisReport(AiRuleCatalog catalog,
                        List<StrategyAnalyzer.Rule> rules,
                        List<StrategyAnalyzer.Diagnostic> diagnostics,
                        BattleHistoryStats.Summary historyStats, String activeProfile,
                        String scriptKey, List<String> selectedCrewIds) {
-            this.conditionCount = conditionCount;
-            this.actionCount = actionCount;
+            this.catalog = catalog;
+            this.conditionCount = catalog.conditionCount();
+            this.actionCount = catalog.actionCount();
             this.rules = Collections.unmodifiableList(new ArrayList<>(rules));
             this.diagnostics = Collections.unmodifiableList(new ArrayList<>(diagnostics));
             List<String> messages = new ArrayList<>();
@@ -120,6 +122,20 @@ public final class AiScriptAnalysisService {
         public List<StrategyAnalyzer.Diagnostic> getDiagnostics() { return diagnostics; }
         public List<String> getFindings() { return findings; }
         public BattleHistoryStats.Summary getHistoryStats() { return historyStats; }
+
+        private static void appendCatalogueProvenance(JSONObject row, String prefix,
+                                                       AiRuleCatalog.Entry entry) throws JSONException {
+            row.put(prefix + "_catalog_match", entry != null);
+            if (entry == null) return;
+            row.put(prefix + "_catalog_name_en", entry.getNameEn());
+            row.put(prefix + "_catalog_name_ru", entry.getNameRu());
+            row.put(prefix + "_catalog_description_ru", entry.getDescription());
+            row.put(prefix + "_required_research", entry.getRequiredResearch());
+            row.put(prefix + "_semantics_verified", entry.isSemanticsVerified());
+            row.put(prefix + "_source", entry.getSource());
+            row.put(prefix + "_description_source_class", entry.getDescriptionSourceClass());
+            row.put(prefix + "_description_source_url", entry.getDescriptionSourceUrl());
+        }
 
         /** Stable, machine-readable report; diagnostic messages remain supplementary display text. */
         public JSONObject toJson() throws JSONException {
@@ -139,8 +155,10 @@ public final class AiScriptAnalysisService {
                 if (rule != null) {
                     row.put("condition_code", rule.getConditionCode());
                     row.put("action_code", rule.getActionCode());
-                    row.put("condition_name", rule.getConditionName());
-                    row.put("action_name", rule.getActionName());
+                    row.put("condition_name_saved", rule.getConditionName());
+                    row.put("action_name_saved", rule.getActionName());
+                    appendCatalogueProvenance(row, "condition", catalog.condition(rule.getConditionCode()));
+                    appendCatalogueProvenance(row, "action", catalog.action(rule.getActionCode()));
                 }
                 ruleRows.put(row);
             }

@@ -17,7 +17,7 @@ public class AiScriptAnalysisServiceTest {
                 Collections.singletonList(new AiRuleCatalog.Entry(
                         "C001", "None", "Нет", "-", "", true, "test", "test", "")),
                 Collections.singletonList(new AiRuleCatalog.Entry(
-                        "A001", "Set No Target", "Не выбирать цель", "-", "", true, "test", "test", ""))
+                        "A001", "Set No Target", "Не выбирать цель", "-", "Test action description", true, "test", "test", ""))
         );
     }
 
@@ -81,6 +81,11 @@ public class AiScriptAnalysisServiceTest {
         assertEquals(1, json.getJSONArray("rules").length());
         assertEquals("C999", json.getJSONArray("rules").getJSONObject(0).getString("condition_code"));
         assertEquals("A001", json.getJSONArray("rules").getJSONObject(0).getString("action_code"));
+        assertFalse(json.getJSONArray("rules").getJSONObject(0).getBoolean("condition_catalog_match"));
+        assertTrue(json.getJSONArray("rules").getJSONObject(0).getBoolean("action_catalog_match"));
+        assertEquals("test", json.getJSONArray("rules").getJSONObject(0).getString("action_source"));
+        assertEquals("Test action description",
+                json.getJSONArray("rules").getJSONObject(0).getString("action_catalog_description_ru"));
         assertEquals("Main ship", json.getJSONObject("scope").getString("profile"));
         assertEquals("C999->A001\n", json.getJSONObject("scope").getString("script_key"));
         assertEquals(0, json.getJSONObject("scope").getJSONArray("selected_crew_ids").length());
