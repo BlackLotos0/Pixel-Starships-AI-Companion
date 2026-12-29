@@ -12,6 +12,7 @@ import android.widget.TextView;
 import android.view.View;
 
 import com.blacklotos0.pixelstarships.core.RoomDimensions;
+import com.blacklotos0.pixelstarships.core.ShipPlacementValidator;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -584,45 +585,13 @@ private static boolean placementsOverlap(JSONArray rooms, int x, int y, int widt
                 return placementsOverlap(rooms, x, y, width, height, -1);
     }
 
-private static boolean placementFitsMask(
-                    int x,
-                    int y,
-                    int width,
-                    int height,
-                    int columns,
-                    String mask
-    ) {
-                if (!mask.isEmpty() && (columns < 1 || mask.length() % columns != 0)) {
-                    return false;
-                }
-                if (mask.isEmpty()) {
-                    return true;
-                }
-
-                int maskRows = mask.length() / columns;
-                for (int dx = 0; dx < width; dx++) {
-                    for (int dy = 0; dy < height; dy++) {
-                        int column = x + dx;
-                        int row = y + dy;
-                        if (column >= columns || row >= maskRows || mask.charAt(row * columns + column) != '1') {
-                            return false;
-                        }
-                    }
-                }
-                return true;
-    }
+private static boolean placementFitsMask(int x, int y, int width, int height, int columns, String mask) {
+                 return ShipPlacementValidator.fitsMask(x, y, width, height, columns, mask);
+     }
 
 private static boolean isUsableHullMask(String mask, int columns, int rows) {
-        if (mask == null || mask.length() != columns * rows) {
-            return false;
-        }
-        for (int i = 0; i < mask.length(); i++) {
-            if (mask.charAt(i) != '0' && mask.charAt(i) != '1') {
-                return false;
-            }
-        }
-        return true;
-    }
+                 return ShipPlacementValidator.isValidMask(mask, columns, rows);
+     }
 
 private static int parseBoundedDimension(EditText input, int fallback) {
                 try {
@@ -717,41 +686,15 @@ private static boolean hasUnknownPlacementFootprint(JSONArray rooms) {
                  return false;
      }
 
-private static boolean placementsOverlap(
-                    JSONArray rooms,
-                    int x,
-                    int y,
-                    int width,
-                    int height,
-                    int excludedIndex
-    ) {
-                for (int i = 0; i < rooms.length(); i++) {
-                    if (i == excludedIndex) {
-                        continue;
-                    }
-                    JSONObject room = rooms.optJSONObject(i);
-                    if (room == null) {
-                        continue;
-                    }
-                    int roomWidth = room.optInt("width", 0);
-                    int roomHeight = room.optInt("height", 0);
-                    if (roomWidth <= 0 || roomHeight <= 0) {
-                        // Legacy records have no verified footprint. Keep their saved anchor
-                        // occupied, but do not block every other cell in the entire layout.
-                        if (x <= room.optInt("x") && x + width > room.optInt("x")
-                                && y <= room.optInt("y") && y + height > room.optInt("y")) {
-                            return true;
-                        }
-                        continue;
-                    }
-                    boolean overlaps = x < room.optInt("x") + roomWidth
-                            && x + width > room.optInt("x")
-                            && y < room.optInt("y") + roomHeight
-                            && y + height > room.optInt("y");
-                    if (overlaps) {
-                        return true;
-                    }
-                }
-                return false;
-    }
+private static boolean placementsOverlap(JSONArray rooms, int x, int y, int width, int height, int excludedIndex) {
+                 List<ShipPlacementValidator.Placement> existing = new ArrayList<>();
+                 for (int i = 0; i < rooms.length(); i++) {
+                     JSONObject room = rooms.optJSONObject(i);
+                     if (room == null) existing.add(null);
+                     else existing.add(new ShipPlacementValidator.Placement(
+                             room.optInt("x"), room.optInt("y"), room.optInt("width", 0), room.optInt("height", 0)));
+                 }
+                 return ShipPlacementValidator.overlaps(existing, x, y, width, height, excludedIndex);
+     }
+
 }

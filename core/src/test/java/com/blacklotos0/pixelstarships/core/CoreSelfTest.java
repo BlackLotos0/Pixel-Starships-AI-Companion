@@ -7,6 +7,7 @@ import java.util.List;
 public final class CoreSelfTest {
     public static void main(String[] args) {
         parsesVerifiedRoomDimensions();
+        validatesShipPlacementGeometry();
         analyzesCatalogCodesWithoutNumericIds();
         detectsRepeatedAndConflictingConditions();
         countsWinsAndLossesForExactScenario();
@@ -23,6 +24,23 @@ public final class CoreSelfTest {
         require(unicode[0] == 5 && unicode[1] == 2, "multiplication-sign room dimensions must parse");
         int[] unknown = RoomDimensions.parse("Уровень=1; Энергия=3");
         require(unknown[0] == 0 && unknown[1] == 0, "unknown room dimensions must not default to 1x1");
+    }
+
+    private static void validatesShipPlacementGeometry() {
+        String mask = "111111"; // 3 columns x 2 rows
+        require(ShipPlacementValidator.isValidMask(mask, 3, 2), "valid hull mask must be accepted");
+        require(ShipPlacementValidator.fitsMask(0, 0, 2, 2, 3, mask), "room inside hull mask must fit");
+        require(!ShipPlacementValidator.fitsMask(-1, 0, 1, 1, 3, mask), "negative placement must be rejected");
+        require(!ShipPlacementValidator.fitsMask(2, 0, 2, 1, 3, mask), "placement beyond hull bounds must be rejected");
+        require(!ShipPlacementValidator.fitsMask(0, 0, 1, 1, 3, "11x111"), "malformed hull mask must be rejected");
+        List<ShipPlacementValidator.Placement> rooms = Arrays.asList(
+                new ShipPlacementValidator.Placement(0, 0, 2, 1),
+                new ShipPlacementValidator.Placement(4, 1, 0, 0));
+        require(ShipPlacementValidator.overlaps(rooms, 1, 0, 1, 1, -1), "known room overlap must be detected");
+        require(!ShipPlacementValidator.overlaps(rooms, 3, 0, 1, 1, -1), "non-overlapping room must be allowed");
+        require(ShipPlacementValidator.overlaps(rooms, 4, 1, 1, 1, -1), "unknown legacy anchor must remain occupied");
+        require(!ShipPlacementValidator.overlaps(rooms, 5, 1, 1, 1, -1), "unknown legacy size must not block unrelated cells");
+        require(!ShipPlacementValidator.overlaps(rooms, 1, 0, 1, 1, 0), "moving room must ignore its own old placement");
     }
 
     private static AiRuleCatalog catalog() {
