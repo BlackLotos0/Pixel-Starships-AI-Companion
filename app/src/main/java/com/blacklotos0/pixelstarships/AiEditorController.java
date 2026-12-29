@@ -54,6 +54,7 @@ final class AiEditorController {
     private final Set<String> availableResearch = new HashSet<>();
     private final Set<String> researchOptions = new java.util.TreeSet<>();
     private boolean researchFilterActive;
+    private String selectedRoomContext = "";
     private JSONArray currentScript = new JSONArray();
     private AiRuleCatalog catalog = new AiRuleCatalog(Collections.emptyList());
 
@@ -290,6 +291,7 @@ final class AiEditorController {
         int position = templateSelector == null ? -1 : templateSelector.getSelectedItemPosition();
         if (position < 0 || position >= templates.size()) return;
         AiTemplate template = templates.get(position);
+        selectedRoomContext = template.room;
         new AlertDialog.Builder(activity).setTitle("Применить шаблон?")
                 .setMessage("Источник: пользовательская расшифровка игрового скриншота. Шаблон относится только к "
                         + template.room + " Lv" + template.level + ". Совместимость на других отсеках и уровнях не подтверждена. "
@@ -364,7 +366,7 @@ final class AiEditorController {
             description.setText((i + 1) + ". "
                     + command.optString("condition_name_ru", command.optString("condition_name"))
                     + " → " + command.optString("action_name_ru", command.optString("action_name"))
-                    + " [" + command.optString("condition_code") + " / "
+                    + " [" + command.optString("room_name", "отсек не задан") + "; " + command.optString("condition_code") + " / "
                     + command.optString("action_code") + "]");
             row.addView(description);
             LinearLayout actions = new LinearLayout(activity);
@@ -560,6 +562,7 @@ final class AiEditorController {
     }
     private JSONObject createAiCommand(JSONObject condition, JSONObject action) throws JSONException {
         JSONObject command = new JSONObject();
+        command.put("room_name", selectedRoomContext);
         command.put("condition_code", condition.optString("id"));
         command.put("condition_name", condition.optString("name_en"));
         command.put("condition_name_ru", condition.optString("name_ru"));
