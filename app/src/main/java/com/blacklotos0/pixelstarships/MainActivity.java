@@ -218,9 +218,7 @@ public final class MainActivity extends Activity {
                         try (InputStream input = getContentResolver().openInputStream(uri)) {
                             if (input == null) throw new IOException("Не удалось открыть файл.");
                             backupManager.restoreBackup(input);
-                            new AlertDialog.Builder(this)
-                                    .setMessage("Данные восстановлены. Перезапустите приложение, чтобы все экраны перечитали настройки.")
-                                    .setPositiveButton("Понятно", null).show();
+                            recreate();
                         } catch (IOException | JSONException error) {
                             new AlertDialog.Builder(this).setTitle("Ошибка импорта")
                                     .setMessage(error.getMessage()).setPositiveButton("OK", null).show();
