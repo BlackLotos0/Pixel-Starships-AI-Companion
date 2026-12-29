@@ -13,6 +13,8 @@ import android.widget.TextView;
 import android.view.View;
 import android.widget.Filter;
 
+import com.blacklotos0.pixelstarships.core.RoomDimensions;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -34,6 +36,7 @@ import javax.net.ssl.HttpsURLConnection;
 /** Owns the PixyShip room catalog UI, refresh pipeline, cache and filters. */
 final class RoomCatalogController {
     private static final int MAX_ROOM_CATALOG_BYTES = 8 * 1024 * 1024;
+    private static final int MAX_ROOM_CACHE_BYTES = MAX_ROOM_CATALOG_BYTES + 16 * 1024;
     private static final String ROOM_CATALOG_URL = "https://pixyship.com/api/rooms";
     private static final String ROOM_CATALOG_CACHE = "room_catalog.json";
     private static final String ROOM_CATALOG_ASSET = "room-catalog-snapshot.json";
@@ -291,8 +294,10 @@ JSONArray readAssetCatalog() {
     }
 
 JSONArray readCachedCatalog() {
-            try (InputStream input = activity.openFileInput(ROOM_CATALOG_CACHE)) {
-                return parseRoomCatalog(readBounded(input, MAX_ROOM_CATALOG_BYTES));
+            try (InputStream input = OfflineCatalogCache.openRead(
+                    activity.getFilesDir(), ROOM_CATALOG_CACHE)) {
+                byte[] cached = readBounded(input, MAX_ROOM_CACHE_BYTES);
+                return parseRoomCatalog(OfflineCatalogCache.unwrap(cached, "rooms"));
             } catch (Exception ignored) {
                 return null;
             }
@@ -307,33 +312,41 @@ private String readRoomCatalogCacheTime() {
         }
 
 private void persistRoomCatalog(byte[] response) throws Exception {
-            try (java.io.FileOutputStream output = activity.openFileOutput(ROOM_CATALOG_CACHE, Activity.MODE_PRIVATE)) {
-                output.write(response);
-                output.getFD().sync();
-            }
-            preferences.putLong(PREFERENCES, "room_catalog_saved_at", System.currentTimeMillis());
+            long savedAt = System.currentTimeMillis();
+            byte[] cache = OfflineCatalogCache.wrap("rooms", response, savedAt);
+            OfflineCatalogCache.writeAtomically(activity.getFilesDir(), ROOM_CATALOG_CACHE, cache);
+            preferences.putLong(PREFERENCES, "room_catalog_saved_at", savedAt);
         }
 
-private static JSONArray parseRoomCatalog(byte[] response) throws JSONException {
+static JSONArray parseRoomCatalog(byte[] response) throws JSONException {
             JSONObject root = new JSONObject(new String(response, StandardCharsets.UTF_8));
             Object data = root.has("data") ? root.opt("data") : root;
             JSONArray records = root.optJSONArray("records");
             if (records != null) {
                 JSONArray normalized = new JSONArray();
+                String snapshotHash = root.optString("source_sha256", "unknown").trim();
+                if (snapshotHash.isEmpty()) {
+                    snapshotHash = "unknown";
+                }
+                String snapshotKey = snapshotHash.substring(0, Math.min(12, snapshotHash.length()));
                 for (int i = 0; i < records.length(); i++) {
                     JSONObject record = records.optJSONObject(i);
-                    if (record == null) {
+                    if (record == null
+                            || "energy-snapshot.md".equalsIgnoreCase(record.optString("source_file", ""))
+                            || record.optString("room", "").trim().isEmpty()) {
                         continue;
                     }
                     JSONObject room = new JSONObject(record.toString());
-                    room.put("id", room.optString("room", "record-" + i) + "#" + i);
-                    room.put("name", room.optString("room", "Отсек"));
+                    room.put("id", "snapshot:" + snapshotKey + ":" + i);
+                    room.put("name", room.optString("room").trim());
                     room.put("type", room.optString("section", "неизвестный тип"));
-                    room.put("catalog_source", "database_snapshot");
+                    room.put("catalog_source", "user_provided_snapshot");
+                    room.put("catalog_snapshot_version", root.optInt("schema_version", 0));
+                    room.put("catalog_snapshot_sha256", snapshotHash);
                     normalized.put(room);
                 }
                 if (normalized.length() == 0) {
-                    throw new JSONException("Во встроенном снимке не найдено отсеков.");
+                    throw new JSONException("Во встроенном снимке не найдено записей каталога отсеков.");
                 }
                 return normalized;
             }
@@ -345,10 +358,11 @@ private static JSONArray parseRoomCatalog(byte[] response) throws JSONException 
             java.util.Iterator<String> keys = roomMap.keys();
             while (keys.hasNext()) {
                 String key = keys.next();
-                JSONObject room = roomMap.optJSONObject(key);
-                if (room == null || !room.has("id")) {
+                JSONObject sourceRoom = roomMap.optJSONObject(key);
+                if (sourceRoom == null || sourceRoom.optString("id", "").trim().isEmpty()) {
                     continue;
                 }
+                JSONObject room = new JSONObject(sourceRoom.toString());
                 room.put("catalog_source", "pixyship_api");
                 rooms.put(room);
             }
@@ -391,11 +405,22 @@ private String formatRoomDetails(JSONObject room) {
                         .append(room.optString("section", "не указан")).append('\n');
             }
             details.append("Источник: ").append(
-                    "database_snapshot".equals(room.optString("catalog_source"))
+                    "user_provided_snapshot".equals(room.optString("catalog_source"))
                             ? "снимок базы пользователя (возможны пробелы в параметрах)"
-                            : "PixyShip API"
+                            : "сторонний PixyShip API"
             ).append('\n');
-            details.append("\nВсе поля PixyShip:\n");
+            String source = room.optString("catalog_source", "");
+            if ("user_provided_snapshot".equals(source)) {
+                details.append("ID снимка — локальный идентификатор, не игровой ID.\n")
+                        .append("Версия снимка: ").append(room.optInt("catalog_snapshot_version", 0)).append('\n')
+                        .append("Исходный файл: ").append(room.optString("source_file", "не указан")).append('\n');
+            }
+            if (!hasUsableRoomDimensions(room)) {
+                details.append("Размер для размещения неизвестен; планировщик заблокирует размещение.\n");
+            } else {
+                details.append("Размеры сообщены источником и не подтверждены разработчиком игры.\n");
+            }
+            details.append("\nВсе поля источника:\n");
             try {
                 details.append(room.toString(2));
             } catch (JSONException error) {
@@ -403,6 +428,16 @@ private String formatRoomDetails(JSONObject room) {
             }
             return details.toString();
         }
+
+private static boolean hasUsableRoomDimensions(JSONObject room) {
+    int width = room.optInt("width", 0);
+    int height = room.optInt("height", 0);
+    if (width > 0 && height > 0) {
+        return true;
+    }
+    int[] parsed = RoomDimensions.parse(room.optString("values", ""));
+    return parsed[0] > 0 && parsed[1] > 0;
+}
 
 private final class RoomCatalogAdapter extends BaseAdapter implements android.widget.Filterable {
             private final List<JSONObject> source = new ArrayList<>();
