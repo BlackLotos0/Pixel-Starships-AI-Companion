@@ -380,33 +380,176 @@ JSONArray getHistory() throws org.json.JSONException {
         JSONArray migrated = new JSONArray();
         boolean changed = false;
         for (int i = 0; i < source.length(); i++) {
+            Object raw = source.get(i);
             JSONObject item = source.optJSONObject(i);
-            if (item == null) { migrated.put(source.get(i)); continue; }
-            JSONObject copy = new JSONObject(item.toString());
-            JSONObject legacy = copy.optJSONObject("model_context");
-            JSONObject context = copy.optJSONObject("ctx");
-            if (context == null && legacy != null) {
-                context = new JSONObject();
-                context.put("schema", BattleContext.SCHEMA_VERSION);
-                context.put("attack", legacy.optInt("your_attack", copy.optInt("attack", 0)));
-                context.put("defense", legacy.optInt("your_defense", copy.optInt("defense", 0)));
-                context.put("enemy_attack", legacy.optInt("enemy_attack", copy.optInt("enemy_attack", 0)));
-                context.put("enemy_defense", legacy.optInt("enemy_defense", copy.optInt("enemy_defense", 0)));
-                double oldPrediction = legacy.optDouble("model_win_probability", 0.5);
-                context.put("base_probability", oldPrediction);
-                JSONObject oldRatings = legacy.optJSONObject("ratings");
-                context.put("ratings", oldRatings == null ? new JSONObject() : new JSONObject(oldRatings.toString()));
-                copy.put("ctx", context);
-                if (!copy.has("predicted")) copy.put("predicted", oldPrediction);
-                changed = true;
+            if (item == null) {
+                migrated.put(raw);
+                continue;
             }
-            if (copy.optInt("schema", 1) < 2 || copy.optInt("record_version", 1) < 2) {
-                copy.put("schema", 2); copy.put("record_version", 2); changed = true;
+
+            int outerSchema = readSchemaVersion(item, "schema", 1);
+            int recordVersion = readSchemaVersion(item, "record_version", 1);
+            if (!BattleContext.isMigratableSchemaVersion(outerSchema)
+                    || !BattleContext.isMigratableSchemaVersion(recordVersion)) {
+                migrated.put(raw);
+                continue;
+            }
+
+            boolean hasContext = item.has("ctx");
+            boolean hasLegacyContext = item.has("model_context");
+            if (hasContext && hasLegacyContext) {
+                // Preserve both representations for explicit conflict resolution; never pick one silently.
+                migrated.put(raw);
+                continue;
+            }
+
+            JSONObject copy = new JSONObject(item.toString());
+            JSONObject context = null;
+            if (hasContext) {
+                context = item.optJSONObject("ctx");
+                if (context == null) {
+                    migrated.put(raw);
+                    continue;
+                }
+                int contextVersion = readSchemaVersion(context, "schema", -1);
+                if (contextVersion == 1) {
+                    context = migrateV1Context(context);
+                    if (context == null) {
+                        migrated.put(raw);
+                        continue;
+                    }
+                    copy.put("ctx", context);
+                } else if (BattleContext.isSupportedSchemaVersion(contextVersion)) {
+                    if (!isValidV2Context(context)) {
+                        migrated.put(raw);
+                        continue;
+                    }
+                } else {
+                    migrated.put(raw);
+                    continue;
+                }
+            } else if (hasLegacyContext) {
+                JSONObject legacy = item.optJSONObject("model_context");
+                if (legacy == null) {
+                    migrated.put(raw);
+                    continue;
+                }
+                context = migrateLegacyModelContext(legacy, item);
+                if (context == null) {
+                    migrated.put(raw);
+                    continue;
+                }
+                copy.put("ctx", context);
+                Double oldPrediction = readProbability(legacy, "model_win_probability");
+                if (oldPrediction != null && !copy.has("predicted")) copy.put("predicted", oldPrediction);
+            }
+
+            if (outerSchema != BattleContext.SCHEMA_VERSION
+                    || recordVersion != BattleContext.SCHEMA_VERSION) {
+                copy.put("schema", BattleContext.SCHEMA_VERSION);
+                copy.put("record_version", BattleContext.SCHEMA_VERSION);
+            }
+            if (hasLegacyContext || hasContext && readSchemaVersion(item.optJSONObject("ctx"), "schema", -1) == 1
+                    || outerSchema != BattleContext.SCHEMA_VERSION
+                    || recordVersion != BattleContext.SCHEMA_VERSION) {
+                changed = true;
             }
             migrated.put(copy);
         }
         if (changed) preferences.putString(PREFERENCES, "history", migrated.toString());
         return migrated;
+    }
+
+    private static int readSchemaVersion(JSONObject object, String key, int defaultValue) {
+        if (object == null || !object.has(key)) return defaultValue;
+        Object raw = object.opt(key);
+        if (!(raw instanceof Number)) return -1;
+        double value = ((Number) raw).doubleValue();
+        if (Double.isNaN(value) || Double.isInfinite(value) || value != Math.rint(value)
+                || value < Integer.MIN_VALUE || value > Integer.MAX_VALUE) return -1;
+        return (int) value;
+    }
+
+    private static Integer readRating(JSONObject object, String key) {
+        if (object == null || !object.has(key)) return null;
+        Object raw = object.opt(key);
+        if (!(raw instanceof Number)) return null;
+        double value = ((Number) raw).doubleValue();
+        if (Double.isNaN(value) || Double.isInfinite(value) || value != Math.rint(value)
+                || value < 0 || value > 100) return null;
+        return (int) value;
+    }
+
+    private static Double readProbability(JSONObject object, String key) {
+        if (object == null || !object.has(key)) return null;
+        Object raw = object.opt(key);
+        if (!(raw instanceof Number)) return null;
+        double value = ((Number) raw).doubleValue();
+        return Double.isNaN(value) || Double.isInfinite(value) || value < 0.0 || value > 1.0
+                ? null : value;
+    }
+
+    private static boolean isValidV2Context(JSONObject context) {
+        return readRating(context, "attack") != null
+                && readRating(context, "defense") != null
+                && readRating(context, "enemy_attack") != null
+                && readRating(context, "enemy_defense") != null
+                && readProbability(context, "base_probability") != null
+                && (!context.has("ratings") || context.optJSONObject("ratings") != null);
+    }
+
+    private static JSONObject migrateV1Context(JSONObject legacy) throws JSONException {
+        JSONObject migrated = new JSONObject(legacy.toString());
+        String[][] aliases = {
+                {"attack", "your_attack"}, {"defense", "your_defense"},
+                {"enemy_attack", "opponent_attack"}, {"enemy_defense", "opponent_defense"}
+        };
+        for (String[] pair : aliases) {
+            if (!migrated.has(pair[0]) && migrated.has(pair[1])) migrated.put(pair[0], migrated.opt(pair[1]));
+        }
+        if (!migrated.has("base_probability") && migrated.has("model_win_probability")) {
+            migrated.put("base_probability", migrated.opt("model_win_probability"));
+        }
+        if (!isValidV2ContextFields(migrated)) return null;
+        if (migrated.has("ratings") && migrated.optJSONObject("ratings") == null) return null;
+        migrated.put("schema", BattleContext.SCHEMA_VERSION);
+        return migrated;
+    }
+
+    private static boolean isValidV2ContextFields(JSONObject context) {
+        return readRating(context, "attack") != null
+                && readRating(context, "defense") != null
+                && readRating(context, "enemy_attack") != null
+                && readRating(context, "enemy_defense") != null
+                && readProbability(context, "base_probability") != null;
+    }
+
+    private static JSONObject migrateLegacyModelContext(JSONObject legacy, JSONObject record) throws JSONException {
+        Integer attack = readRating(legacy, "your_attack");
+        if (attack == null) attack = readRating(record, "attack");
+        Integer defense = readRating(legacy, "your_defense");
+        if (defense == null) defense = readRating(record, "defense");
+        Integer enemyAttack = readRating(legacy, "enemy_attack");
+        if (enemyAttack == null) enemyAttack = readRating(record, "enemy_attack");
+        Integer enemyDefense = readRating(legacy, "enemy_defense");
+        if (enemyDefense == null) enemyDefense = readRating(record, "enemy_defense");
+        Double probability = readProbability(legacy, "model_win_probability");
+        if (attack == null || defense == null || enemyAttack == null || enemyDefense == null || probability == null) {
+            return null;
+        }
+        if (legacy.has("ratings") && legacy.optJSONObject("ratings") == null) return null;
+
+        JSONObject context = new JSONObject();
+        context.put("schema", BattleContext.SCHEMA_VERSION);
+        context.put("attack", attack);
+        context.put("defense", defense);
+        context.put("enemy_attack", enemyAttack);
+        context.put("enemy_defense", enemyDefense);
+        context.put("base_probability", probability);
+        JSONObject ratings = legacy.optJSONObject("ratings");
+        if (ratings != null) context.put("ratings", new JSONObject(ratings.toString()));
+        else context.put("ratings", new JSONObject());
+        return context;
     }
 
 Map<String, com.blacklotos0.pixelstarships.core.CrewFeedback> getFeedbackByCrew()
