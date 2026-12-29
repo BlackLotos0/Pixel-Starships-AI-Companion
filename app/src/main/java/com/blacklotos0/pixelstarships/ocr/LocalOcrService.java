@@ -1,6 +1,7 @@
 package com.blacklotos0.pixelstarships.ocr;
 
 import android.content.ContentResolver;
+import android.content.res.AssetFileDescriptor;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -28,6 +29,7 @@ public final class LocalOcrService implements AutoCloseable {
     private static final String LANGUAGES = "eng+rus";
     private static final int MAX_DIMENSION = 3200;
     private static final long MAX_PIXELS = 12_000_000L;
+    private static final long MAX_IMAGE_BYTES = 32L * 1024L * 1024L;
     private static final String ENG_SHA256 = "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2";
     private static final String RUS_SHA256 = "e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225";
     private static final String ENG_URL = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/eng.traineddata";
@@ -164,6 +166,11 @@ public final class LocalOcrService implements AutoCloseable {
 
     private Bitmap decodeBitmap(Uri uri) throws IOException {
         ContentResolver resolver = context.getContentResolver();
+        try (AssetFileDescriptor descriptor = resolver.openAssetFileDescriptor(uri, "r")) {
+            if (descriptor != null && descriptor.getLength() > MAX_IMAGE_BYTES) {
+                throw new IOException("Размер изображения превышает ограничение 32 МБ");
+            }
+        }
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         try (InputStream in = resolver.openInputStream(uri)) {

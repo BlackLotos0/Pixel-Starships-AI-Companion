@@ -29,6 +29,9 @@ for license_path in (
 
 main = (ROOT / "app/src/main/java/com/blacklotos0/pixelstarships/MainActivity.java").read_text(encoding="utf-8")
 controller = (ROOT / "app/src/main/java/com/blacklotos0/pixelstarships/ocr/ScreenshotOcrController.java").read_text(encoding="utf-8")
+ocr_service = (ROOT / "app/src/main/java/com/blacklotos0/pixelstarships/ocr/LocalOcrService.java").read_text(encoding="utf-8")
+if "MAX_IMAGE_BYTES" not in ocr_service or "MAX_PIXELS" not in ocr_service:
+    raise SystemExit("LocalOcrService is missing compressed-file or decoded-pixel bounds")
 if "endpointInput" in main or "image_base64" in main:
     raise SystemExit("Obsolete remote screenshot upload reference remains in MainActivity")
 if "ScreenshotOcrController" not in main:
