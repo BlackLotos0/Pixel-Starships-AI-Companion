@@ -58,7 +58,7 @@ public final class ShipBattleEngine {
         validateShipData(a,limitations); validateShipData(d,limitations);
         for (int tick=0;tick<durationTicks;tick++) {
             resolveProjectiles(projectiles,a,d,tick,events,hitRandom);
-            executeAiRows(a,tick,events,unknown); executeAiRows(d,tick,events,unknown);
+            executeAiRows(a,d,tick,events,unknown); executeAiRows(d,a,tick,events,unknown);
             allocateEnergy(a,energyCap,tick,events,unknown); allocateEnergy(d,energyCap,tick,events,unknown);
             fireReadyWeapons(a,d,tick,events,unknown,projectiles); fireReadyWeapons(d,a,tick,events,unknown,projectiles);
             resolveProjectiles(projectiles,a,d,tick,events,hitRandom);
@@ -104,7 +104,7 @@ public final class ShipBattleEngine {
         }
     }
 
-    private static void executeAiRows(RuntimeShip ship,int tick,List<Event> events,boolean[] unknown) {
+    private static void executeAiRows(RuntimeShip ship,RuntimeShip enemy,int tick,List<Event> events,boolean[] unknown) {
         for (RuntimeRoom room:ship.rooms.values()) {
             List<BattleShipModel.AiRow> rows=room.source.aiRows;
             if (rows.isEmpty()) continue;
@@ -121,7 +121,7 @@ public final class ShipBattleEngine {
                         "AI row "+(row.order+1)+": Condition=false."));
                 continue;
             }
-            String outcome=executeAction(row.actionCode,room,ship);
+            String outcome=executeAction(row.actionCode,room,ship,enemy);
             if (outcome==null) {
                 unknown[0]=true; events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.AI_ROW_UNSUPPORTED,
                         "AI row "+(row.order+1)+": Action "+row.actionCode+" не поддержан или не хватает точных параметров."));
@@ -140,20 +140,46 @@ public final class ShipBattleEngine {
             case "C262": return flags.ownCloakActive==null?null:!flags.ownCloakActive;
             case "C326": return flags.ownShieldActive==null?null:!flags.ownShieldActive;
             case "C327": return flags.ownShieldActive;
+            case "C328": return flags.ownShieldPercent==null?null:flags.ownShieldPercent<=25;
+            case "C329": return flags.ownShieldPercent==null?null:flags.ownShieldPercent>25;
+            case "C330": return flags.ownShieldPercent==null?null:flags.ownShieldPercent<=50;
+            case "C331": return flags.ownShieldPercent==null?null:flags.ownShieldPercent>50;
+            case "C332": return flags.ownShieldPercent==null?null:flags.ownShieldPercent<=75;
+            case "C333": return flags.ownShieldPercent==null?null:flags.ownShieldPercent>75;
+            case "C334": return flags.ownShieldPercent==null?null:flags.ownShieldPercent<100;
+            case "C335": return flags.ownShieldPercent==null?null:flags.ownShieldPercent>=100;
             case "C545": return flags.enemyCloakActive;
             case "C546": return flags.enemyCloakActive==null?null:!flags.enemyCloakActive;
             case "C601": return flags.enemyShieldActive==null?null:!flags.enemyShieldActive;
             case "C602": return flags.enemyShieldActive;
+            case "C603": return flags.enemyShieldPercent==null?null:flags.enemyShieldPercent<=25;
+            case "C604": return flags.enemyShieldPercent==null?null:flags.enemyShieldPercent>25;
+            case "C605": return flags.enemyShieldPercent==null?null:flags.enemyShieldPercent<=50;
+            case "C606": return flags.enemyShieldPercent==null?null:flags.enemyShieldPercent>50;
+            case "C607": return flags.enemyShieldPercent==null?null:flags.enemyShieldPercent<=75;
+            case "C608": return flags.enemyShieldPercent==null?null:flags.enemyShieldPercent>75;
+            case "C609": return flags.enemyShieldPercent==null?null:flags.enemyShieldPercent<100;
+            case "C610": return flags.enemyShieldPercent==null?null:flags.enemyShieldPercent>=100;
             default: return null;
         }
     }
 
-    private static String executeAction(String code,RuntimeRoom room,RuntimeShip ship) {
+    private static String executeAction(String code,RuntimeRoom room,RuntimeShip ship,RuntimeShip enemy) {
         if ("A001".equals(code)) { room.targetRoomId=""; return "target cleared"; }
         if ("A004".equals(code) || "A006".equals(code)) return "power/special power unchanged";
         if ("A005".equals(code)) {
             if (ship.specialPowerAvailable==null || !ship.specialPowerAvailable) return null;
             ship.specialPowerAvailable=false; return "special power consumed; its effect is not modelled without ability-specific data";
+        }
+        String targetCategory=targetCategoryForAction(code);
+        if (targetCategory!=null) {
+            if (enemy==null) return null;
+            RuntimeRoom match=null; int count=0;
+            for (RuntimeRoom candidate:enemy.rooms.values()) {
+                if (!candidate.destroyed && matchesCategory(candidate.source,targetCategory)) { match=candidate; count++; }
+            }
+            if (count!=1) return null;
+            room.targetRoomId=match.source.id; return "target set to unique enemy " + targetCategory + " room " + match.source.name;
         }
         if (room.source.generatorOutput!=null || room.source.maxPower<0) return null;
         int requested;
@@ -176,6 +202,55 @@ public final class ShipBattleEngine {
         return "Power "+previous+" → "+applied+(requested>applied?" (clamped to exact maxPower)":"");
     }
 
+    private static String targetCategoryForAction(String code) {
+        switch(code) {
+            case "A078": return "android";
+            case "A079": return "anti-craft";
+            case "A080": return "anti-teleport";
+            case "A081": return "booster";
+            case "A082": return "cannon";
+            case "A083": return "hangar";
+            case "A084": return "engine";
+            case "A085": return "laser";
+            case "A086": return "medical";
+            case "A087": return "missile";
+            case "A089": return "superweapon";
+            case "A090": return "radar";
+            case "A091": return "reactor";
+            case "A092": return "reviver";
+            case "A093": return "shield";
+            case "A094": return "cloak";
+            case "A095": return "teleport";
+            case "A096": return "security";
+            default: return null;
+        }
+    }
+
+    private static boolean matchesCategory(BattleShipModel.Room room,String category) {
+        String name=room.name.toLowerCase(java.util.Locale.ROOT);
+        switch(category) {
+            case "android": return name.contains("android");
+            case "anti-craft": return name.contains("anti craft") || name.contains("anti-craft");
+            case "anti-teleport": return name.contains("teleport repulsor") || name.contains("anti-teleport");
+            case "booster": return name.contains("booster");
+            case "cannon": return name.contains("cannon");
+            case "hangar": return name.contains("hangar") || name.equals("starport");
+            case "engine": return name.equals("engine") || name.contains("engine") || name.contains("thruster");
+            case "laser": return name.contains("laser");
+            case "medical": return name.contains("med bay") || name.contains("medical room");
+            case "missile": return name.contains("missile") || name.contains("torpedo") || name.contains("rocket");
+            case "superweapon": return name.contains("superweapon");
+            case "radar": return name.contains("radar");
+            case "reactor": return name.contains("reactor") || name.contains("coal factory");
+            case "reviver": return name.contains("revivification") || name.contains("reviver");
+            case "shield": return name.contains("shield");
+            case "cloak": return name.contains("cloak generator");
+            case "teleport": return (name.contains("teleport") || name.contains("teleporter")) && !name.contains("repulsor");
+            case "security": return name.contains("security");
+            default: return false;
+        }
+    }
+
     private static void allocateEnergy(RuntimeShip ship,int cap,int tick,List<Event> events,boolean[] unknown) {
         int generation=0; boolean incomplete=false;
         List<RuntimeRoom> consumers=new ArrayList<>();
@@ -185,9 +260,16 @@ public final class ShipBattleEngine {
             if (room.source.generatorOutput!=null) generation+=room.source.generatorOutput;
             else if (room.requestedPower<0) incomplete=true;
             if (room.source.generatorOutput==null) {
-                if (room.requestedPower>=0 && room.source.priority>=1 && room.source.priority<=50) consumers.add(room);
+                if (room.requestedPower>=0 && room.source.priority>=1 && room.source.priority<=50
+                        && (room.source.maxPower<0 || room.requestedPower<=room.source.maxPower)) consumers.add(room);
                 else incomplete=true;
             }
+        }
+        if (incomplete) {
+            unknown[0]=true;
+            events.add(new Event(tick,ship.source.id,"","",EventType.UNSUPPORTED_MECHANIC,
+                    "Energy allocation остановлен: есть комнаты с неизвестной ролью, Power или Priority."));
+            return;
         }
         int available=Math.min(cap,generation);
         consumers.sort(Comparator.comparingInt((RuntimeRoom r)->r.source.priority).thenComparing(r->r.source.id));
@@ -202,7 +284,11 @@ public final class ShipBattleEngine {
                         "Не хватает энергии для группы Priority "+priority+"; порядок распределения внутри равной группы не подтверждён."));
                 break;
             }
-            for (int i=index;i<end;i++) { RuntimeRoom room=consumers.get(i); room.allocated=room.requestedPower; available-=room.allocated; }
+            for (int i=index;i<end;i++) {
+                RuntimeRoom room=consumers.get(i); room.allocated=room.requestedPower; available-=room.allocated;
+                events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.ENERGY_ALLOCATED,
+                        "Power allocated="+room.allocated+"; Priority="+room.source.priority+"."));
+            }
             index=end;
         }
         if (incomplete) unknown[0]=true;

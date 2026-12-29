@@ -49,11 +49,14 @@ final class BattleSnapshotMapper {
             int priority=item.has("priority")?item.optInt("priority",0):0;
             Integer hp=item.has("hp") && item.optInt("hp",0)>0?item.optInt("hp"):null;
             if (known==null) limitations.add(name+" Lv"+level+": exact energy record отсутствует.");
+            else if (known.source!=null && !known.source.toLowerCase(Locale.ROOT).contains("user"))
+                limitations.add(name+" Lv"+level+": energy record source="+known.source+" (third-party catalogue, verify in-game).");
             if (generator==null && (requested<0 || priority<1 || priority>50)) limitations.add(name+" Lv"+level+": фактические Power/Priority не заданы (Power="+requested+", Priority="+priority+").");
             Timer timer=timers.get(name.toLowerCase(Locale.ROOT));
             Double damage=item.has("weapon_damage")?item.optDouble("weapon_damage",-1): -1;
             BattleShipModel.Weapon weapon=null;
             if (timer!=null && timer.reloadTicks>0) {
+                limitations.add(name+": reload timer is catalogued without a room-level scope; per-level applicability is unverified.");
                 Integer travel=item.has("projectile_travel_ticks")?item.optInt("projectile_travel_ticks",-1):null;
                 Double hitChance=item.has("hit_chance")?item.optDouble("hit_chance",-1):null;
                 if(travel!=null && travel<0)travel=null; if(hitChance!=null && (hitChance<0 || hitChance>1))hitChance=null;
@@ -86,7 +89,7 @@ final class BattleSnapshotMapper {
             for (int i=0;i<rows.length();i++) { JSONObject row=rows.optJSONObject(i); if(row==null)continue;
                 JSONArray levels=row.optJSONArray("levels"); if(levels==null)continue;
                 for(int j=0;j<levels.length();j++) energy.put(key(row.optString("name"),levels.optInt(j)),
-                        new Energy(row.optInt("power"),row.optString("role")));
+                        new Energy(row.optInt("power"),row.optString("role"),row.optString("source")));
             }
         } catch(Exception ignored) { }
     }
@@ -120,7 +123,7 @@ final class BattleSnapshotMapper {
             return out.toString(StandardCharsets.UTF_8.name());
         }
     }
-    private static final class Energy { final int power; final String role; Energy(int p,String r){power=p;role=r;} }
+    private static final class Energy { final int power; final String role,source; Energy(int p,String r,String s){power=p;role=r;source=s;} }
     private static final class Timer { final int reloadTicks,cooldownTicks; Timer(int r,int c){reloadTicks=r;cooldownTicks=c;} }
     private static final class ShipBattleEngineTicks { static final int VALUE=40; }
 }

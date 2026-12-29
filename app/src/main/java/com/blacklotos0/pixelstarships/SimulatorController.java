@@ -43,6 +43,7 @@ final class SimulatorController {
     private Spinner opponentShipSpinner;
     private EditText battleDurationInput;
     private Spinner specialPowerStateInput, ownShieldStateInput, ownCloakStateInput, enemyShieldStateInput, enemyCloakStateInput;
+    private EditText ownShieldPercentInput, enemyShieldPercentInput;
     private final List<JSONObject> opponentShips = new ArrayList<>();
     private EditText crewInput;
     private EditText newCrewMemberInput;
@@ -83,6 +84,8 @@ final class SimulatorController {
         ownCloakStateInput = addBattleStateSpinner(page, "Ваш корабль: cloak", new String[]{"Неизвестно", "Активен", "Не активен"});
         enemyShieldStateInput = addBattleStateSpinner(page, "Противник: активный щит", new String[]{"Неизвестно", "Активен", "Не активен"});
         enemyCloakStateInput = addBattleStateSpinner(page, "Противник: cloak", new String[]{"Неизвестно", "Активен", "Не активен"});
+        ownShieldPercentInput = host.addField(page, "Ваш щит: процент 0–100 (если известен)", "", true);
+        enemyShieldPercentInput = host.addField(page, "Щит противника: процент 0–100 (если известен)", "", true);
         Button run = host.addButton(page, "Запустить симуляцию двух кораблей");
         refreshOpponentShips();
         run.setOnClickListener(view -> runShipBattle());
@@ -97,6 +100,12 @@ final class SimulatorController {
     private static Boolean battleTriState(Spinner spinner) {
         if(spinner==null || spinner.getSelectedItemPosition()==0)return null;
         return spinner.getSelectedItemPosition()==1;
+    }
+    private static Double battlePercent(EditText input) {
+        if(input==null || input.getText().toString().trim().isEmpty())return null;
+        double value=Double.parseDouble(input.getText().toString().trim().replace(',', '.'));
+        if(value<0 || value>100)throw new IllegalArgumentException("Shield percent must be 0..100");
+        return value;
     }
 
     private void refreshOpponentShips() {
@@ -128,11 +137,14 @@ final class SimulatorController {
         try {
             BattleSnapshotMapper mapper = new BattleSnapshotMapper(host);
             JSONArray activeAi = aiScriptSupplier == null ? new JSONArray() : aiScriptSupplier.get();
+            Double ownShieldPercent = battlePercent(ownShieldPercentInput);
+            Double enemyShieldPercent = battlePercent(enemyShieldPercentInput);
+            Boolean ownShieldActive = ownShieldPercent == null ? battleTriState(ownShieldStateInput) : ownShieldPercent > 0;
+            Boolean enemyShieldActive = enemyShieldPercent == null ? battleTriState(enemyShieldStateInput) : enemyShieldPercent > 0;
             com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags ownFlags =
                     new com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags(
-                            battleTriState(specialPowerStateInput), battleTriState(ownShieldStateInput),
-                            battleTriState(ownCloakStateInput), battleTriState(enemyShieldStateInput),
-                            battleTriState(enemyCloakStateInput));
+                            battleTriState(specialPowerStateInput), ownShieldActive, battleTriState(ownCloakStateInput),
+                            enemyShieldActive, battleTriState(enemyCloakStateInput), ownShieldPercent, enemyShieldPercent);
             BattleSnapshotMapper.Result first = mapper.map(own, "ship-A", activeAi, ownFlags);
             BattleSnapshotMapper.Result second = mapper.map(opponentShips.get(selected), "ship-B");
             com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result battle =

@@ -25,10 +25,18 @@ public final class BattleShipModel {
 
     public static final class BattleFlags {
         public final Boolean specialPowerAvailable, ownShieldActive, ownCloakActive, enemyShieldActive, enemyCloakActive;
+        public final Double ownShieldPercent, enemyShieldPercent;
         public BattleFlags(Boolean specialPowerAvailable,Boolean ownShieldActive,Boolean ownCloakActive,
                            Boolean enemyShieldActive,Boolean enemyCloakActive) {
+            this(specialPowerAvailable,ownShieldActive,ownCloakActive,enemyShieldActive,enemyCloakActive,null,null);
+        }
+        public BattleFlags(Boolean specialPowerAvailable,Boolean ownShieldActive,Boolean ownCloakActive,
+                           Boolean enemyShieldActive,Boolean enemyCloakActive,Double ownShieldPercent,Double enemyShieldPercent) {
+            if(ownShieldPercent!=null && (ownShieldPercent<0 || ownShieldPercent>100)) throw new IllegalArgumentException("Own shield percent must be 0..100");
+            if(enemyShieldPercent!=null && (enemyShieldPercent<0 || enemyShieldPercent>100)) throw new IllegalArgumentException("Enemy shield percent must be 0..100");
             this.specialPowerAvailable=specialPowerAvailable; this.ownShieldActive=ownShieldActive;
             this.ownCloakActive=ownCloakActive; this.enemyShieldActive=enemyShieldActive; this.enemyCloakActive=enemyCloakActive;
+            this.ownShieldPercent=ownShieldPercent; this.enemyShieldPercent=enemyShieldPercent;
         }
         public static BattleFlags unknown() { return new BattleFlags(null,null,null,null,null); }
     }
