@@ -139,15 +139,17 @@ public final class MainActivity extends Activity {
                 pixyShipCatalogRepository, preferences, () -> {
                     aiEditor.onProfileChanged();
                     if (simulatorController != null) simulatorController.onProfileChanged();
+                    if (historyController != null) historyController.onProfileChanged();
                 });
         historyController = new BattleHistoryController(this, this, preferences,
                 () -> aiEditor.currentScriptKey(),
-                () -> simulatorController.getCandidates(), message -> {
+                () -> simulatorController.getSavedRoster(), message -> {
                     if (resultView != null) resultView.setText(message);
                 }, this::onTrainingRecordSaved);
         simulatorController = new SimulatorController(this, preferences, historyController, message -> {
             if (resultView != null) resultView.setText(message);
-        }, () -> aiEditor.currentScriptKey(), () -> shipBuilderController.currentSnapshot(), () -> aiEditor.currentScriptSnapshot());
+        }, () -> aiEditor.currentScriptKey(), () -> shipBuilderController.currentSnapshot(), () -> aiEditor.currentScriptSnapshot(),
+                () -> historyController.getLearningModelSafe());
 
         aiPage.addView(aiEditor.createView());
         historyController.addScenarioComparison(aiPage, aiEditor::scenarioDescriptors);

@@ -35,34 +35,44 @@ public final class CrewFeedbackAggregator {
     public static Map<String, CrewFeedback> aggregate(List<BattleRecord> records,
                                                        String activeRulesKey,
                                                        String activeProfile) {
-        return aggregate(records, activeRulesKey, activeProfile, Long.MIN_VALUE);
+        return aggregate(records, activeRulesKey, activeProfile, Long.MIN_VALUE, 0L);
     }
 
     public static Map<String, CrewFeedback> aggregate(List<BattleRecord> records,
                                                        String activeRulesKey,
                                                        String activeProfile,
                                                        long learningResetTimestamp) {
+        return aggregate(records, activeRulesKey, activeProfile, learningResetTimestamp, 0L);
+    }
+
+    public static Map<String, CrewFeedback> aggregate(List<BattleRecord> records,
+                                                       String activeRulesKey,
+                                                       String activeProfile,
+                                                       long learningResetTimestamp, long nowMillis) {
         if (records == null || records.isEmpty()) return Collections.emptyMap();
-        Map<String, int[]> totals = new HashMap<>();
+        Map<String, double[]> totals = new HashMap<>();
         String rules = activeRulesKey == null ? "" : activeRulesKey;
         String profile = activeProfile == null ? "" : activeProfile;
         for (BattleRecord record : records) {
-            if (record == null || record.timestampMillis <= learningResetTimestamp
+            if (record == null || isBeforeLearningReset(record.timestampMillis, learningResetTimestamp)
                     || !rules.equals(record.rulesKey)
                     || !BattleHistoryProfileMatcher.belongsToProfile(record.profile, profile)
                     || record.crew.trim().isEmpty()) continue;
             String key;
             try { key = crewKey(record.crew); }
             catch (IllegalArgumentException invalidCrew) { continue; }
-            int[] values = totals.computeIfAbsent(key, ignored -> new int[3]);
+            double[] values = totals.computeIfAbsent(key, ignored -> new double[5]);
             values[0]++;
             if (record.won) values[1]++;
             values[2] += record.rating;
+            double weight = CrewLearningModel.decayWeight(record.timestampMillis, nowMillis);
+            values[3] += weight;
+            if (record.won) values[4] += weight;
         }
         Map<String, CrewFeedback> result = new HashMap<>();
-        for (Map.Entry<String, int[]> entry : totals.entrySet()) {
-            int[] values = entry.getValue();
-            result.put(entry.getKey(), new CrewFeedback(values[0], values[1], values[2] / (double) values[0]));
+        for (Map.Entry<String, double[]> entry : totals.entrySet()) {
+            double[] values = entry.getValue();
+            result.put(entry.getKey(), new CrewFeedback((int) values[0], (int) values[1], values[2] / values[0], values[3], values[4]));
         }
         return Collections.unmodifiableMap(result);
     }
@@ -74,37 +84,53 @@ public final class CrewFeedbackAggregator {
     public static Map<String, CrewMemberFeedback> aggregateByMember(List<BattleRecord> records,
                                                                     String activeRulesKey,
                                                                     String activeProfile) {
-        return aggregateByMember(records, activeRulesKey, activeProfile, Long.MIN_VALUE);
+        return aggregateByMember(records, activeRulesKey, activeProfile, Long.MIN_VALUE, 0L);
     }
 
     public static Map<String, CrewMemberFeedback> aggregateByMember(List<BattleRecord> records,
                                                                     String activeRulesKey,
                                                                     String activeProfile,
                                                                     long learningResetTimestamp) {
+        return aggregateByMember(records, activeRulesKey, activeProfile, learningResetTimestamp, 0L);
+    }
+
+    public static Map<String, CrewMemberFeedback> aggregateByMember(List<BattleRecord> records,
+                                                                    String activeRulesKey,
+                                                                    String activeProfile,
+                                                                    long learningResetTimestamp, long nowMillis) {
         if (records == null || records.isEmpty()) return Collections.emptyMap();
-        Map<String, int[]> totals = new HashMap<>();
+        Map<String, double[]> totals = new HashMap<>();
         String rules = activeRulesKey == null ? "" : activeRulesKey;
         String profile = activeProfile == null ? "" : activeProfile;
         for (BattleRecord record : records) {
-            if (record == null || record.timestampMillis <= learningResetTimestamp
+            if (record == null || isBeforeLearningReset(record.timestampMillis, learningResetTimestamp)
                     || !rules.equals(record.rulesKey)
                     || !BattleHistoryProfileMatcher.belongsToProfile(record.profile, profile)) continue;
             String[] names = splitMembers(record.crew);
             if (names == null) continue;
             for (String name : names) {
-                int[] values = totals.computeIfAbsent(name, ignored -> new int[3]);
+                double[] values = totals.computeIfAbsent(name, ignored -> new double[5]);
                 values[0]++;
                 if (record.won) values[1]++;
                 values[2] += record.rating;
+                double weight = CrewLearningModel.decayWeight(record.timestampMillis, nowMillis);
+                values[3] += weight;
+                if (record.won) values[4] += weight;
             }
         }
         Map<String, CrewMemberFeedback> result = new HashMap<>();
-        for (Map.Entry<String, int[]> entry : totals.entrySet()) {
-            int[] values = entry.getValue();
-            result.put(entry.getKey(), new CrewMemberFeedback(values[0], values[1],
-                    values[2] / (double) values[0]));
+        for (Map.Entry<String, double[]> entry : totals.entrySet()) {
+            double[] values = entry.getValue();
+            result.put(entry.getKey(), new CrewMemberFeedback((int) values[0], (int) values[1],
+                    values[2] / values[0]));
         }
         return Collections.unmodifiableMap(result);
+    }
+
+    private static boolean isBeforeLearningReset(long timestampMillis, long resetTimestamp) {
+        if (resetTimestamp == Long.MIN_VALUE) return false;
+        if (timestampMillis == 0L) return resetTimestamp > 0L;
+        return timestampMillis <= resetTimestamp;
     }
 
     private static String[] splitMembers(String crew) {

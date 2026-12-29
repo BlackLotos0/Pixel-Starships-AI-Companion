@@ -19,6 +19,7 @@ import org.json.JSONObject;
 
 import java.util.HashMap;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.Date;
@@ -38,7 +39,12 @@ final class BattleHistoryController {
     private final Supplier<List<CrewCandidate>> candidateSupplier;
     private final Consumer<String> resultSink;
     private final Consumer<JSONObject> trainingRecordSink;
-    private android.widget.EditText playedCrewInput;
+    private Spinner playedFirstSpinner;
+    private Spinner playedSecondSpinner;
+    private android.widget.EditText yourAttackInput;
+    private android.widget.EditText yourDefenseInput;
+    private android.widget.EditText enemyAttackInput;
+    private android.widget.EditText enemyDefenseInput;
     private android.widget.EditText ratingInput;
     private Spinner outcomeSpinner;
     private android.widget.EditText battleNoteInput;
@@ -63,10 +69,60 @@ final class BattleHistoryController {
         latestModelContexts = contexts == null ? new HashMap<>() : new HashMap<>(contexts);
         latestModelContextsRulesKey = rulesKey;
         latestModelContextsProfile = profile;
+        refreshContextInputs();
     }
 
     void addCrewField(LinearLayout page) {
-        playedCrewInput = host.addField(page, "Экипаж, использованный в сохранённом бою (Имя + Имя)", "Medic + Gunner");
+        host.addHeading(page, "Участники сохранённого боя");
+        playedFirstSpinner = new Spinner(activity);
+        playedSecondSpinner = new Spinner(activity);
+        page.addView(playedFirstSpinner);
+        page.addView(playedSecondSpinner);
+        refreshPlayedCrewSpinners();
+    }
+
+    void onProfileChanged() { refreshPlayedCrewSpinners(); }
+    void onCrewRosterChanged() { refreshPlayedCrewSpinners(); }
+
+    private void refreshPlayedCrewSpinners() {
+        if (playedFirstSpinner == null || playedSecondSpinner == null) return;
+        List<CrewCandidate> roster = candidateSupplier == null ? java.util.Collections.<CrewCandidate>emptyList() : candidateSupplier.get();
+        List<String> names = new ArrayList<>();
+        if (roster != null) for (CrewCandidate candidate : roster) if (candidate != null && !names.contains(candidate.getName())) names.add(candidate.getName());
+        if (names.isEmpty()) names.add("Сначала добавьте участников в сохранённый ростер");
+        ArrayAdapter<String> firstAdapter = new ArrayAdapter<>(activity, android.R.layout.simple_spinner_item, names);
+        ArrayAdapter<String> secondAdapter = new ArrayAdapter<>(activity, android.R.layout.simple_spinner_item, names);
+        firstAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        secondAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        playedFirstSpinner.setAdapter(firstAdapter); playedSecondSpinner.setAdapter(secondAdapter);
+        if (names.size() > 1) playedSecondSpinner.setSelection(1);
+        android.widget.AdapterView.OnItemSelectedListener listener = new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, android.view.View view, int position, long id) { refreshContextInputs(); }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+        };
+        playedFirstSpinner.setOnItemSelectedListener(listener);
+        playedSecondSpinner.setOnItemSelectedListener(listener);
+        refreshContextInputs();
+    }
+
+    private void refreshContextInputs() {
+        if (playedFirstSpinner == null || playedSecondSpinner == null || yourAttackInput == null) return;
+        Object first = playedFirstSpinner.getSelectedItem(), second = playedSecondSpinner.getSelectedItem();
+        if (first == null || second == null) return;
+        try {
+            String key = playedCrewKey(first.toString() + " + " + second.toString());
+            BattleContext context = latestModelContexts.get(key);
+            if (context == null || !rulesKeySupplier.get().equals(latestModelContextsRulesKey)
+                    || !preferences.getString("user_ship_profiles", "active_profile", "Мой профиль").equals(latestModelContextsProfile)) {
+                yourAttackInput.setText(""); yourDefenseInput.setText("");
+                enemyAttackInput.setText(""); enemyDefenseInput.setText("");
+                return;
+            }
+            yourAttackInput.setText(String.valueOf(context.getYourAttack()));
+            yourDefenseInput.setText(String.valueOf(context.getYourDefense()));
+            enemyAttackInput.setText(String.valueOf(context.getEnemyAttack()));
+            enemyDefenseInput.setText(String.valueOf(context.getEnemyDefense()));
+        } catch (IllegalArgumentException ignored) { }
     }
 
     void addTrainingControls(LinearLayout page) {
@@ -76,12 +132,18 @@ final class BattleHistoryController {
                 new String[]{"Победа", "Поражение"}));
         page.addView(outcomeSpinner);
         ratingInput = host.addField(page, "Оценка рекомендации (1–5)", "3", true);
+        host.addHeading(page, "Параметры боя (0–100)");
+        yourAttackInput = host.addField(page, "Ваша атака", "");
+        yourDefenseInput = host.addField(page, "Ваша защита", "");
+        enemyAttackInput = host.addField(page, "Атака соперника", "");
+        enemyDefenseInput = host.addField(page, "Защита соперника", "");
         battleNoteInput = host.addField(page, "Заметка к бою", "");
         lossReasonInput = host.addField(page, "Причина поражения (если проигрыш)", "");
         TextView contextHint = new TextView(activity);
-        contextHint.setText("Контекст модели сохранится автоматически, если перед этим вы сравнили ту же пару экипажа. Без совпадающего расчёта значения не подставляются.");
+        contextHint.setText("Контекст сравнения и прогноз сохраняются автоматически, если перед этим вы сравнили ту же пару экипажа. Старые записи без контекста тоже участвуют в обучении с нейтральной базой.");
         page.addView(contextHint);
         host.addButton(page, "Сохранить результат боя").setOnClickListener(view -> saveBattle());
+        refreshContextInputs();
         host.addButton(page, "Сбросить обучение").setOnClickListener(view -> confirmLearningReset());
         host.addHeading(page, "История боёв");
         historyProfileSpinner = new Spinner(activity);
@@ -106,8 +168,17 @@ private void saveBattle() {
         }
         boolean won = outcomeSpinner.getSelectedItemPosition() == 0;
         try {
-            String playedCrew = playedCrewInput.getText().toString().trim();
+            String first = playedFirstSpinner == null || playedFirstSpinner.getSelectedItem() == null ? "" : playedFirstSpinner.getSelectedItem().toString();
+            String second = playedSecondSpinner == null || playedSecondSpinner.getSelectedItem() == null ? "" : playedSecondSpinner.getSelectedItem().toString();
+            if (first.startsWith("Сначала добавьте") || second.startsWith("Сначала добавьте")) {
+                resultSink.accept("Сохранённый ростер пуст. Сначала добавьте участников экипажа."); return;
+            }
+            String playedCrew = first + " + " + second;
             playedCrewKey(playedCrew);
+            int attack = parseBattleRating(yourAttackInput, "Ваша атака");
+            int defense = parseBattleRating(yourDefenseInput, "Ваша защита");
+            int enemyAttack = parseBattleRating(enemyAttackInput, "Атака соперника");
+            int enemyDefense = parseBattleRating(enemyDefenseInput, "Защита соперника");
             JSONArray history = getHistory();
             JSONObject entry = new JSONObject();
             String lossReason = lossReasonInput.getText().toString().trim();
@@ -125,25 +196,46 @@ private void saveBattle() {
             entry.put("note", battleNoteInput.getText().toString().trim());
             entry.put("loss_reason", won ? "" : lossReason);
             entry.put("timestamp", System.currentTimeMillis());
+            entry.put("attack", attack); entry.put("defense", defense);
+            entry.put("enemy_attack", enemyAttack); entry.put("enemy_defense", enemyDefense);
+            entry.put("schema", 2);
             entry.put("record_version", 2);
-            BattleContext modelContext = currentRulesKey != null && currentRulesKey.equals(latestModelContextsRulesKey)
-                    && currentProfile.equals(latestModelContextsProfile)
-                    ? latestModelContexts.get(playedCrewKey(playedCrew)) : null;
+            CrewCandidate firstCandidate = findRosterCandidate(first);
+            CrewCandidate secondCandidate = findRosterCandidate(second);
+            if (firstCandidate == null || secondCandidate == null) {
+                resultSink.accept("Оба участника должны присутствовать в сохранённом ростере текущего профиля."); return;
+            }
+            com.blacklotos0.pixelstarships.core.SimulationResult forecast = new com.blacklotos0.pixelstarships.core.BattleSimulator()
+                    .compareCrew(Arrays.asList(firstCandidate, secondCandidate), attack, defense, enemyAttack, enemyDefense,
+                            getFeedbackByCrew(), getLearningModelSafe()).get(0);
+            Map<String,Integer> crewRatings = new HashMap<>();
+            crewRatings.put(firstCandidate.getName(), firstCandidate.getRating());
+            crewRatings.put(secondCandidate.getName(), secondCandidate.getRating());
+            BattleContext modelContext = new BattleContext(attack, defense, enemyAttack, enemyDefense,
+                    forecast.getModelWinRate(), forecast.getParticipantAdjustedWinRate(), crewRatings);
+            Map<String, BattleContext> refreshedContext = new HashMap<>();
+            refreshedContext.put(playedCrewKey(playedCrew), modelContext);
+            setLatestModelContexts(refreshedContext, currentRulesKey, currentProfile);
             if (modelContext != null) {
                 JSONObject context = new JSONObject();
-                context.put("schema_version", BattleContext.SCHEMA_VERSION);
-                context.put("your_attack", modelContext.getYourAttack());
-                context.put("your_defense", modelContext.getYourDefense());
+                context.put("schema", BattleContext.SCHEMA_VERSION);
+                context.put("attack", modelContext.getYourAttack());
+                context.put("defense", modelContext.getYourDefense());
                 context.put("enemy_attack", modelContext.getEnemyAttack());
                 context.put("enemy_defense", modelContext.getEnemyDefense());
-                context.put("model_win_probability", modelContext.getModelWinProbability());
-                entry.put("model_context", context);
+                context.put("base_probability", modelContext.getBaseModelWinProbability());
+                JSONObject ratings = new JSONObject();
+                for (Map.Entry<String, Integer> item : modelContext.getCrewRatings().entrySet()) ratings.put(item.getKey(), item.getValue());
+                context.put("ratings", ratings);
+                entry.put("ctx", context);
+                entry.put("predicted", modelContext.getModelWinProbability());
             }
             history.put(entry);
             preferences.putString(PREFERENCES, "history", history.toString());
             if (trainingRecordSink != null) trainingRecordSink.accept(new JSONObject(entry.toString()));
             refreshHistoryViews();
             refreshScenarioStats();
+            resetBattleEntryFields();
             resultSink.accept("Результат сохранён локально. Диагностика сможет учитывать историю для этих правил.");
         } catch (org.json.JSONException error) {
             resultSink.accept("Не удалось сохранить результат: " + error.getMessage());
@@ -256,7 +348,37 @@ private void refreshHistoryViews() {
 
 JSONArray getHistory() throws org.json.JSONException {
         String stored = preferences.getString(PREFERENCES, "history", "[]");
-        return new JSONArray(stored);
+        JSONArray source = new JSONArray(stored);
+        JSONArray migrated = new JSONArray();
+        boolean changed = false;
+        for (int i = 0; i < source.length(); i++) {
+            JSONObject item = source.optJSONObject(i);
+            if (item == null) { migrated.put(source.get(i)); continue; }
+            JSONObject copy = new JSONObject(item.toString());
+            JSONObject legacy = copy.optJSONObject("model_context");
+            JSONObject context = copy.optJSONObject("ctx");
+            if (context == null && legacy != null) {
+                context = new JSONObject();
+                context.put("schema", BattleContext.SCHEMA_VERSION);
+                context.put("attack", legacy.optInt("your_attack", copy.optInt("attack", 0)));
+                context.put("defense", legacy.optInt("your_defense", copy.optInt("defense", 0)));
+                context.put("enemy_attack", legacy.optInt("enemy_attack", copy.optInt("enemy_attack", 0)));
+                context.put("enemy_defense", legacy.optInt("enemy_defense", copy.optInt("enemy_defense", 0)));
+                double oldPrediction = legacy.optDouble("model_win_probability", 0.5);
+                context.put("base_probability", oldPrediction);
+                JSONObject oldRatings = legacy.optJSONObject("ratings");
+                context.put("ratings", oldRatings == null ? new JSONObject() : new JSONObject(oldRatings.toString()));
+                copy.put("ctx", context);
+                if (!copy.has("predicted")) copy.put("predicted", oldPrediction);
+                changed = true;
+            }
+            if (copy.optInt("schema", 1) < 2 || copy.optInt("record_version", 1) < 2) {
+                copy.put("schema", 2); copy.put("record_version", 2); changed = true;
+            }
+            migrated.put(copy);
+        }
+        if (changed) preferences.putString(PREFERENCES, "history", migrated.toString());
+        return migrated;
     }
 
 Map<String, com.blacklotos0.pixelstarships.core.CrewFeedback> getFeedbackByCrew()
@@ -275,8 +397,40 @@ Map<String, com.blacklotos0.pixelstarships.core.CrewFeedback> getFeedbackByCrew(
         String currentProfile = preferences.getString("user_ship_profiles", "active_profile", "Мой профиль");
         return com.blacklotos0.pixelstarships.core.CrewFeedbackAggregator.aggregate(
                 records, currentRules, currentProfile,
-                getLearningResetTimestamp(currentRules, currentProfile));
+                getLearningResetTimestamp(currentRules, currentProfile), System.currentTimeMillis());
     }
+
+com.blacklotos0.pixelstarships.core.CrewLearningModel getLearningModel() throws org.json.JSONException {
+    List<com.blacklotos0.pixelstarships.core.CrewLearningModel.Record> records = new ArrayList<>();
+    JSONArray history = getHistory();
+    String rules = rulesKeySupplier.get();
+    String profile = preferences.getString("user_ship_profiles", "active_profile", "Мой профиль");
+    long reset = getLearningResetTimestamp(rules, profile);
+    for (int i = 0; i < history.length(); i++) {
+        JSONObject item = history.optJSONObject(i); if (item == null) continue;
+        long timestamp = item.optLong("timestamp", 0L);
+        if (reset > 0L && (timestamp == 0L || timestamp <= reset)) continue;
+        JSONObject context = item.optJSONObject("ctx");
+        if (context == null) context = item.optJSONObject("model_context");
+        boolean hasContext = context != null;
+        double predicted = hasContext ? item.optDouble("predicted", context.optDouble("model_win_probability", 0.5)) : 0.5;
+        double baseProbability = hasContext ? context.optDouble("base_probability", predicted) : 0.5;
+        records.add(new com.blacklotos0.pixelstarships.core.CrewLearningModel.Record(
+                item.optString("rules", ""), item.optString("profile", ""), item.optString("crew", ""),
+                item.optBoolean("won"), timestamp, hasContext, predicted, baseProbability));
+    }
+    return com.blacklotos0.pixelstarships.core.CrewLearningModel.train(records, rules, profile, System.currentTimeMillis());
+}
+
+com.blacklotos0.pixelstarships.core.CrewLearningModel getLearningModelSafe() {
+    try { return getLearningModel(); }
+    catch (org.json.JSONException error) {
+        return com.blacklotos0.pixelstarships.core.CrewLearningModel.train(
+                java.util.Collections.<com.blacklotos0.pixelstarships.core.CrewLearningModel.Record>emptyList(),
+                rulesKeySupplier.get(), preferences.getString("user_ship_profiles", "active_profile", "Мой профиль"),
+                System.currentTimeMillis());
+    }
+}
 
 Map<String, com.blacklotos0.pixelstarships.core.CrewMemberFeedback> getFeedbackByMember()
         throws org.json.JSONException {
@@ -294,7 +448,7 @@ Map<String, com.blacklotos0.pixelstarships.core.CrewMemberFeedback> getFeedbackB
     String currentProfile = preferences.getString("user_ship_profiles", "active_profile", "Мой профиль");
     return com.blacklotos0.pixelstarships.core.CrewFeedbackAggregator.aggregateByMember(
             records, currentRules, currentProfile,
-                getLearningResetTimestamp(currentRules, currentProfile));
+                getLearningResetTimestamp(currentRules, currentProfile), System.currentTimeMillis());
 }
 
 

@@ -2,6 +2,7 @@ package com.blacklotos0.pixelstarships.core;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -9,7 +10,9 @@ import java.util.Random;
 
 public final class BattleSimulator {
     private static final int MAX_CANDIDATES = 12;
-    private static final int TRIALS = 500;
+    private static final int TRIAL_BATCH = 250;
+    private static final int MAX_TRIALS = 2000;
+    private static final double TARGET_HALF_WIDTH = 0.02;
     private static final int MAX_TURNS = 30;
 
     public List<SimulationResult> compareCrew(
@@ -23,17 +26,27 @@ public final class BattleSimulator {
     }
 
     public List<SimulationResult> compareCrew(
+            List<CrewCandidate> candidates, int attack, int defense, int enemyAttack, int enemyDefense,
+            Map<String, CrewFeedback> feedbackByCrew
+    ) {
+        return compareCrew(candidates, attack, defense, enemyAttack, enemyDefense, feedbackByCrew,
+                CrewLearningModel.train(Collections.<CrewLearningModel.Record>emptyList(), "", "", 0L));
+    }
+
+    public List<SimulationResult> compareCrew(
             List<CrewCandidate> candidates,
             int attack,
             int defense,
             int enemyAttack,
             int enemyDefense,
-            Map<String, CrewFeedback> feedbackByCrew
+            Map<String, CrewFeedback> feedbackByCrew,
+            CrewLearningModel learningModel
     ) {
         validateRating("attack", attack);
         validateRating("defense", defense);
         validateRating("enemy attack", enemyAttack);
         validateRating("enemy defense", enemyDefense);
+        if (feedbackByCrew == null) feedbackByCrew = Collections.emptyMap();
         if (candidates == null || candidates.isEmpty()) {
             throw new IllegalArgumentException("Add at least one crew candidate.");
         }
@@ -51,17 +64,13 @@ public final class BattleSimulator {
                 String key = crewKey(left.getName(), right.getName());
                 CrewFeedback feedback = feedbackByCrew.get(key);
                 TrialResult trialResult = simulatePair(left, right, attack, defense, enemyAttack, enemyDefense, scenarioSeed);
-                double adjustedRate = feedback == null
-                        ? trialResult.winRate : feedback.posteriorWinRate(trialResult.winRate);
-                results.add(new SimulationResult(
-                        label,
-                        adjustedRate,
-                        TRIALS,
-                        feedback == null ? 0 : feedback.getBattles(),
-                        wilsonLowerBound(trialResult.wins, TRIALS),
-                        wilsonUpperBound(trialResult.wins, TRIALS),
-                        feedback == null ? Double.NaN : feedback.getRecommendationQuality()
-                ));
+                double p0 = trialResult.winRate;
+                double p1 = learningModel == null ? p0 : learningModel.adjust(p0, left.getName(), right.getName());
+                CrewFeedback pairFeedback = feedback == null ? new CrewFeedback(0, 0, 3.0, 0.0, 0.0) : feedback;
+                double adjustedRate = pairFeedback.posteriorWinRate(p1);
+                results.add(new SimulationResult(label, adjustedRate, p0, p1, trialResult.trials,
+                        pairFeedback.getBattles(), pairFeedback.posteriorLower95(p1), pairFeedback.posteriorUpper95(p1),
+                        pairFeedback.getBattles() == 0 ? Double.NaN : pairFeedback.getRecommendationQuality()));
             }
         }
         if (results.isEmpty()) {
@@ -91,9 +100,10 @@ public final class BattleSimulator {
             String key = crewKey(pair.first.getName(), pair.second.getName());
             if (!seen.add(key)) continue;
             TrialResult trial = simulatePair(pair.first, pair.second, attack, defense, enemyAttack, enemyDefense, seed);
+            CrewFeedback prior = new CrewFeedback(0, 0, 3.0, 0.0, 0.0);
             results.add(new SimulationResult(pair.first.getName() + " + " + pair.second.getName(),
-                    trial.winRate, TRIALS, 0, wilsonLowerBound(trial.wins, TRIALS),
-                    wilsonUpperBound(trial.wins, TRIALS)));
+                    trial.winRate, trial.winRate, trial.winRate, trial.trials, 0,
+                    prior.posteriorLower95(trial.winRate), prior.posteriorUpper95(trial.winRate), Double.NaN));
         }
         results.sort(Comparator.comparingDouble(SimulationResult::getEstimatedWinRate).reversed());
         return results;
@@ -140,8 +150,9 @@ public final class BattleSimulator {
             long scenarioSeed
     ) {
         TrialResult trials = runTrials(candidate.getRating(), attack, defense, enemyAttack, enemyDefense, scenarioSeed);
-        return new SimulationResult(candidate.getName(), trials.winRate, TRIALS, 0,
-                wilsonLowerBound(trials.wins, TRIALS), wilsonUpperBound(trials.wins, TRIALS));
+        CrewFeedback prior = new CrewFeedback(0, 0, 3.0, 0.0, 0.0);
+        return new SimulationResult(candidate.getName(), trials.winRate, trials.winRate, trials.winRate, trials.trials, 0,
+                prior.posteriorLower95(trials.winRate), prior.posteriorUpper95(trials.winRate), Double.NaN);
     }
 
     private static long scenarioSeed(int attack, int defense, int enemyAttack, int enemyDefense) {
@@ -153,40 +164,27 @@ public final class BattleSimulator {
     }
 
     private TrialResult runTrials(
-            double crewRating,
-            int attack,
-            int defense,
-            int enemyAttack,
-            int enemyDefense,
-            long seed
+            double crewRating, int attack, int defense, int enemyAttack, int enemyDefense, long seed
     ) {
         Random random = new Random(seed);
         int wins = 0;
-        for (int trial = 0; trial < TRIALS; trial++) {
-            double yourHull = 100.0;
-            double enemyHull = 100.0;
+        for (int trial = 1; trial <= MAX_TRIALS; trial++) {
+            double yourHull = 100.0, enemyHull = 100.0;
             for (int turn = 0; turn < MAX_TURNS && yourHull > 0 && enemyHull > 0; turn++) {
-                double yourDamage = Math.max(
-                        1.0,
-                        attack * (0.55 + random.nextDouble() * 0.9)
-                                * (1.0 - enemyDefense / 200.0)
-                                + crewRating * 0.12
-                );
-                double enemyDamage = Math.max(
-                        1.0,
-                        enemyAttack * (0.55 + random.nextDouble() * 0.9)
-                                * (1.0 - defense / 200.0)
-                );
-                enemyHull -= yourDamage;
-                yourHull -= enemyDamage;
+                double yourDamage = Math.max(1.0, attack * (0.55 + random.nextDouble() * 0.9)
+                        * (1.0 - enemyDefense / 200.0) + crewRating * 0.12);
+                double enemyDamage = Math.max(1.0, enemyAttack * (0.55 + random.nextDouble() * 0.9)
+                        * (1.0 - defense / 200.0));
+                enemyHull -= yourDamage; yourHull -= enemyDamage;
             }
-            if (enemyHull <= 0 && yourHull > 0) {
-                wins++;
-            } else if (enemyHull <= 0 && yourHull <= 0 && yourHull > enemyHull) {
-                wins++;
+            if (enemyHull <= 0 && (yourHull > 0 || (yourHull <= 0 && yourHull > enemyHull))) wins++;
+            if (trial % TRIAL_BATCH == 0) {
+                double lower = wilsonLowerBound(wins, trial), upper = wilsonUpperBound(wins, trial);
+                if ((upper - lower) * 0.5 <= TARGET_HALF_WIDTH || trial >= MAX_TRIALS)
+                    return new TrialResult(wins, wins / (double) trial, trial);
             }
         }
-        return new TrialResult(wins, wins / (double) TRIALS);
+        return new TrialResult(wins, wins / (double) MAX_TRIALS, MAX_TRIALS);
     }
 
     /** Wilson score interval for Monte Carlo sampling uncertainty (95% confidence). */
@@ -212,7 +210,8 @@ public final class BattleSimulator {
     private static final class TrialResult {
         final int wins;
         final double winRate;
-        TrialResult(int wins, double winRate) { this.wins = wins; this.winRate = winRate; }
+        final int trials;
+        TrialResult(int wins, double winRate, int trials) { this.wins = wins; this.winRate = winRate; this.trials = trials; }
     }
 
     private static void validateRating(String label, int value) {

@@ -5,6 +5,7 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 
 import com.blacklotos0.pixelstarships.core.BattleSimulator;
+import com.blacklotos0.pixelstarships.core.BattleContext;
 import com.blacklotos0.pixelstarships.core.AiScriptAudit;
 import com.blacklotos0.pixelstarships.core.EnergyBalanceCalculator;
 import com.blacklotos0.pixelstarships.core.CrewCandidate;
@@ -16,6 +17,7 @@ import org.json.JSONObject;
 import org.json.JSONException;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.HashSet;
@@ -32,6 +34,7 @@ final class SimulatorController {
     private final Supplier<String> rulesKeySupplier;
     private final Supplier<JSONObject> shipSnapshotSupplier;
     private final Supplier<JSONArray> aiScriptSupplier;
+    private final Supplier<com.blacklotos0.pixelstarships.core.CrewLearningModel> learningModelSupplier;
     private EditText crewInput;
     private EditText newCrewMemberInput;
     private LinearLayout rosterContainer;
@@ -45,12 +48,14 @@ final class SimulatorController {
     SimulatorController(MainActivity host, AppPreferencesStore preferences,
                         BattleHistoryController historyController, Consumer<String> resultSink,
                         Supplier<String> rulesKeySupplier, Supplier<JSONObject> shipSnapshotSupplier,
-                        Supplier<JSONArray> aiScriptSupplier) {
+                        Supplier<JSONArray> aiScriptSupplier,
+                        Supplier<com.blacklotos0.pixelstarships.core.CrewLearningModel> learningModelSupplier) {
         this.host = host; this.preferences = preferences;
         this.historyController = historyController; this.resultSink = resultSink;
         this.rulesKeySupplier = rulesKeySupplier;
         this.shipSnapshotSupplier = shipSnapshotSupplier;
         this.aiScriptSupplier = aiScriptSupplier;
+        this.learningModelSupplier = learningModelSupplier;
     }
 
     void addCandidateField(LinearLayout page) {
@@ -69,6 +74,7 @@ final class SimulatorController {
         selectedRosterNames.clear();
         loadRoster();
         renderRoster();
+        historyController.onCrewRosterChanged();
     }
 
     private String activeProfile() {
@@ -110,13 +116,13 @@ final class SimulatorController {
             CrewCandidate incoming = parsed.get(0);
             for (int i = 0; i < savedRoster.size(); i++) {
                 if (savedRoster.get(i).getName().equalsIgnoreCase(incoming.getName())) {
-                    savedRoster.set(i, incoming); persistRoster(); renderRoster();
+                    savedRoster.set(i, incoming); persistRoster(); renderRoster(); historyController.onCrewRosterChanged();
                     newCrewMemberInput.setText("");
                     resultSink.accept("Оценка члена экипажа обновлена."); return;
                 }
             }
             savedRoster.add(incoming);
-            persistRoster(); renderRoster(); newCrewMemberInput.setText("");
+            persistRoster(); renderRoster(); historyController.onCrewRosterChanged(); newCrewMemberInput.setText("");
             resultSink.accept("Член экипажа добавлен в профиль «" + activeProfile() + "».");
         } catch (IllegalArgumentException error) { resultSink.accept(error.getMessage()); }
     }
@@ -137,7 +143,7 @@ final class SimulatorController {
             remove.setText("×");
             remove.setOnClickListener(view -> {
                 savedRoster.remove(candidate); selectedRosterNames.remove(key);
-                persistRoster(); renderRoster();
+                persistRoster(); renderRoster(); historyController.onCrewRosterChanged();
             });
             row.addView(remove, new LinearLayout.LayoutParams(host.dp(52), -2));
             rosterContainer.addView(row);
@@ -181,6 +187,7 @@ final class SimulatorController {
     }
 
     List<CrewCandidate> getCandidates() { return parseCandidates(crewInput.getText().toString()); }
+    List<CrewCandidate> getSavedRoster() { return new ArrayList<>(savedRoster); }
 
     /** Imports only values that match the simulator's explicit input schema. */
     String importScreenshotText(String rawText) {
@@ -402,49 +409,63 @@ private void simulate() {
                         hasInstalledRoom(shipSnapshot, roomName, row.optInt("room_level", 0))));
             }
             AiScriptAudit.Result aiAudit = AiScriptAudit.analyze(aiRows);
+            com.blacklotos0.pixelstarships.core.CrewLearningModel learningModel = learningModelSupplier == null
+                    ? null : learningModelSupplier.get();
+            if (learningModel == null) learningModel = com.blacklotos0.pixelstarships.core.CrewLearningModel.train(
+                    Collections.<com.blacklotos0.pixelstarships.core.CrewLearningModel.Record>emptyList(), "", "", System.currentTimeMillis());
             List<SimulationResult> results = new BattleSimulator().compareCrew(
                     crew, attack, defense, enemyAttack, enemyDefense,
-                    historyController.getFeedbackByCrew()
+                    historyController.getFeedbackByCrew(), learningModel
             );
-            java.util.Map<String, com.blacklotos0.pixelstarships.core.CrewMemberFeedback> memberFeedback =
-                    historyController.getFeedbackByMember();
-            java.util.Set<String> shownMembers = new java.util.LinkedHashSet<>();
+            java.util.Map<String, BattleContext> contexts = new java.util.HashMap<>();
+            for (SimulationResult result : results) {
+                int separator = result.getCrew().indexOf(" + ");
+                if (separator <= 0) continue;
+                String firstName = result.getCrew().substring(0, separator).trim();
+                String secondName = result.getCrew().substring(separator + 3).trim();
+                java.util.Map<String,Integer> ratings = new java.util.HashMap<>();
+                for (CrewCandidate candidate : crew) {
+                    if (candidate.getName().equalsIgnoreCase(firstName) || candidate.getName().equalsIgnoreCase(secondName))
+                        ratings.put(candidate.getName(), candidate.getRating());
+                }
+                contexts.put(BattleSimulator.crewKey(firstName, secondName), new BattleContext(
+                        attack, defense, enemyAttack, enemyDefense, result.getModelWinRate(),
+                        result.getParticipantAdjustedWinRate(), ratings));
+            }
+            historyController.setLatestModelContexts(contexts, rulesKeySupplier.get(), activeProfile());
             StringBuilder text = new StringBuilder("Снимок корабля: ").append(shipSnapshot == null ? "не выбран" : shipSnapshot.optString("name", "без названия"))
                     .append("; отсеков: ").append(installedRooms).append("\nAI-строк: ").append(aiAudit.totalRows)
                     .append("; структурно корректных: ").append(aiAudit.structurallyValidRows)
                     .append("; допускаемых к исполнению по подтверждённой семантике: ").append(aiAudit.executableRows)
                     .append("\nAI runtime пока блокирует неподтверждённые команды и строки без привязки к отсеку.\n")
-                    .append("Оценка экипажа (условная модель, 500 прогонов; НЕ симуляция боя кораблей; результат не записывается как игровой бой):\n");
+                    .append("Оценка экипажа по статистической модели дуэли:\n");
             for (String finding : aiAudit.findings) text.append("• ").append(finding).append("\n");
             appendEnergyDiagnostics(text, shipSnapshot);
             for (int i = 0; i < Math.min(5, results.size()); i++) {
                 SimulationResult result = results.get(i);
-                text.append(i + 1).append(". ").append(result.getCrew())
-                        .append(" — ")
-                        .append(String.format(Locale.getDefault(), "%.1f%%", result.getEstimatedWinRate() * 100))
-                        .append(" (95% интервал симуляции: ")
-                        .append(String.format(Locale.getDefault(), "%.1f–%.1f%%",
-                                result.getSimulationLowerBound() * 100, result.getSimulationUpperBound() * 100))
-                        .append("; ваших боёв: ").append(result.getPersonalBattles()).append(")\n");
-                int separator = result.getCrew().indexOf(" + ");
-                if (separator > 0 && separator + 3 < result.getCrew().length()) {
-                    shownMembers.add(result.getCrew().substring(0, separator).trim());
-                    shownMembers.add(result.getCrew().substring(separator + 3).trim());
+                text.append(i + 1).append(". ").append(result.getCrew()).append(" — модель ")
+                        .append(String.format(Locale.getDefault(), "%.1f%%", result.getParticipantAdjustedWinRate() * 100));
+                if (result.getPersonalBattles() > 0) {
+                    text.append(" → с вашими боями ")
+                            .append(String.format(Locale.getDefault(), "%.1f%%", result.getEstimatedWinRate() * 100))
+                            .append(" (").append(result.getPersonalBattles()).append(" боёв, ±")
+                            .append(String.format(Locale.getDefault(), "%.1f", result.getIntervalHalfWidth())).append(" п.п.)");
+                } else {
+                    text.append("; ваших боёв нет (±")
+                            .append(String.format(Locale.getDefault(), "%.1f", result.getIntervalHalfWidth())).append(" п.п.)");
                 }
+                text.append("; прогонов: ").append(result.getTrials()).append("\n");
             }
-            if (!shownMembers.isEmpty()) {
-                text.append("\nСтатистика участия членов экипажа (по сохранённым боям):\n");
-                for (String member : shownMembers) {
-                    com.blacklotos0.pixelstarships.core.CrewMemberFeedback feedback = memberFeedback.get(member);
-                    if (feedback == null) continue;
-                    text.append(member).append(" — ").append(feedback.getWins()).append(" побед из ")
-                            .append(feedback.getBattles()).append(" боёв; средняя оценка: ")
-                            .append(String.format(Locale.getDefault(), "%.2f/5", feedback.getAverageRating()))
-                            .append("; доля побед: ")
-                            .append(String.format(Locale.getDefault(), "%.1f%%", feedback.getObservedWinRate() * 100))
-                            .append("\n");
-                }
-                text.append("Показатели описывают результаты боёв с участием персонажа, а не его отдельный причинный вклад.\n");
+            if (learningModel.hasCalibrationQuality()) {
+                text.append("\nКачество прогноза: верно предсказано ").append(learningModel.getCalibrationCorrect())
+                        .append(" из ").append(learningModel.getContextualBattles()).append(" (")
+                        .append(String.format(Locale.getDefault(), "%.1f%%", learningModel.getCalibrationAccuracy() * 100))
+                        .append("), Brier ").append(String.format(Locale.getDefault(), "%.3f", learningModel.getBrierScore())).append(".\n");
+            } else {
+                int remaining = Math.max(0, com.blacklotos0.pixelstarships.core.CrewLearningModel.CALIBRATION_MIN_CONTEXT_BATTLES
+                        - learningModel.getContextualBattles());
+                text.append("\nКачество прогноза: нужно ещё ").append(remaining)
+                        .append(" боёв с сохранённым контекстом (минимум 20).\n");
             }
             text.append("\nДанные активного профиля: ");
             if (shipSnapshot == null) text.append("сохранённый макет корабля не найден; ");

@@ -2,6 +2,9 @@ package com.blacklotos0.pixelstarships.core;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 
 public final class CoreSelfTest {
@@ -22,6 +25,11 @@ public final class CoreSelfTest {
         runsCrewExperimentsInIsolatedContexts();
         simulatesOnlyExplicitCrewPairs();
         usesSharedScenarioRandomnessAndWilsonIntervals();
+        usesAdaptiveTrialBatches();
+        appliesBayesianPosteriorAndCredibleInterval();
+        decaysOldBattleEvidenceByThirtyDayHalfLife();
+        learnsParticipantEffectsIndividually();
+        calibrationWaitsForTwentyContextualBattles();
         learnsFromPersonalCrewFeedback();
         keepsRecommendationRatingSeparateFromWinProbability();
         aggregatesIndividualCrewParticipationSeparately();
@@ -210,13 +218,19 @@ public final class CoreSelfTest {
     }
     private static void validatesVersionedBattleContext() {
         BattleContext context = new BattleContext(65, 60, 55, 50, 0.625);
-        require(BattleContext.SCHEMA_VERSION == 1, "battle context schema must be explicitly versioned");
+        require(BattleContext.SCHEMA_VERSION == 2, "battle context schema must be versioned as v2");
         require(context.getYourAttack() == 65 && context.getYourDefense() == 60,
                 "own model inputs must be retained exactly");
         require(context.getEnemyAttack() == 55 && context.getEnemyDefense() == 50,
                 "opponent model inputs must be retained exactly");
         require(context.getModelWinProbability() == 0.625,
                 "model probability must be retained without converting it to a crew rating");
+        Map<String,Integer> ratings = new HashMap<>(); ratings.put("A", 70); ratings.put("B", 85);
+        BattleContext v2 = new BattleContext(65, 60, 55, 50, 0.60, 0.64, ratings);
+        require(v2.getBaseModelWinProbability() == 0.60 && v2.getModelWinProbability() == 0.64,
+                "context v2 must retain p0 and participant-adjusted p1 separately");
+        require(v2.getCrewRatings().get("A") == 70 && v2.getCrewRatings().get("B") == 85,
+                "context v2 must retain both participant ratings");
         try {
             new BattleContext(101, 60, 55, 50, 0.5);
             throw new AssertionError("invalid context rating must be rejected");
@@ -314,6 +328,100 @@ public final class CoreSelfTest {
                 }
             }
         }
+    }
+
+    private static void usesAdaptiveTrialBatches() {
+        SimulationResult result = new BattleSimulator().compareCrew(
+                Arrays.asList(new CrewCandidate("Adaptive A", 50), new CrewCandidate("Adaptive B", 50)),
+                50, 50, 50, 50).get(0);
+        require(result.getTrials() >= 250 && result.getTrials() <= 2000,
+                "adaptive simulation must use between 250 and 2000 trials");
+        require(result.getTrials() % 250 == 0, "adaptive simulation must stop only at a 250-trial batch boundary");
+        require(result.getIntervalHalfWidth() >= 0, "posterior interval half-width must be non-negative");
+        SimulationResult renamed = new BattleSimulator().compareCrew(
+                Arrays.asList(new CrewCandidate("Other X", 50), new CrewCandidate("Other Y", 50)),
+                50, 50, 50, 50).get(0);
+        require(result.getModelWinRate() == renamed.getModelWinRate() && result.getTrials() == renamed.getTrials(),
+                "equal ratings must produce equal model probabilities regardless of crew names");
+    }
+
+    private static void appliesBayesianPosteriorAndCredibleInterval() {
+        require(Math.abs(BetaDistribution.lower95(1.0, 1.0) - 0.025) < 1e-8
+                        && Math.abs(BetaDistribution.upper95(1.0, 1.0) - 0.975) < 1e-8,
+                "Beta quantile must return the exact 95% interval for a uniform prior");
+        CrewFeedback noHistory = new CrewFeedback(0, 0, 3.0, 0.0, 0.0);
+        require(Math.abs(noHistory.posteriorWinRate(0.6) - 0.6) < 1e-9,
+                "without personal battles posterior mean must equal the model forecast");
+        CrewFeedback feedback = new CrewFeedback(10, 3, 3.0, 10.0, 3.0);
+        double posterior = feedback.posteriorWinRate(0.6);
+        require(Math.abs(posterior - (8.0 * 0.6 + 3.0) / 18.0) < 1e-9,
+                "Beta prior weight k=8 must be combined with personal wins and battles");
+        require(feedback.posteriorLower95(0.6) < posterior && feedback.posteriorUpper95(0.6) > posterior,
+                "95% Beta credible interval must contain posterior mean");
+    }
+
+    private static void decaysOldBattleEvidenceByThirtyDayHalfLife() {
+        long now = 90L * 24L * 60L * 60L * 1000L;
+        long sixtyDaysAgo = now - 60L * 24L * 60L * 60L * 1000L;
+        require(Math.abs(CrewLearningModel.decayWeight(sixtyDaysAgo, now) - 0.25) < 1e-9,
+                "a battle 60 days old must have 0.25 weight with a 30-day half-life");
+        require(Math.abs(CrewLearningModel.decayWeight(now, now) - 1.0) < 1e-9,
+                "a current battle must have full weight");
+        Map<String, CrewFeedback> decayed = CrewFeedbackAggregator.aggregate(
+                Collections.singletonList(new CrewFeedbackAggregator.BattleRecord("rules", "profile", "A + B", true, 5, sixtyDaysAgo)),
+                "rules", "profile", Long.MIN_VALUE, now);
+        require(Math.abs(decayed.get(BattleSimulator.crewKey("A", "B")).getWeightedBattles() - 0.25) < 1e-9,
+                "pair Bayesian evidence must use the same 30-day decay");
+    }
+
+    private static void learnsParticipantEffectsIndividually() {
+        List<CrewLearningModel.Record> records = new ArrayList<>();
+        long now = 100L * 24L * 60L * 60L * 1000L;
+        for (int i = 0; i < 40; i++) {
+            records.add(new CrewLearningModel.Record("rules", "profile", "A + C", true, now, false, 0.5));
+            records.add(new CrewLearningModel.Record("rules", "profile", "B + C", false, now, false, 0.5));
+        }
+        CrewLearningModel model = CrewLearningModel.train(records, "rules", "profile", now);
+        require(model.getParticipantEffect("A") > 0, "consistently winning participant should learn a positive effect");
+        require(model.getParticipantEffect("B") < 0, "consistently losing participant should learn a negative effect");
+        require(model.adjust(0.5, "A", "C") > model.adjust(0.5, "B", "C"),
+                "pair prediction must include individual participant effects");
+        List<CrewLearningModel.Record> oneBattle = Collections.singletonList(
+                new CrewLearningModel.Record("rules", "profile", "Solo A + Solo B", true, now, false, 0.5));
+        CrewLearningModel small = CrewLearningModel.train(oneBattle, "rules", "profile", now);
+        require(Math.abs(small.getParticipantEffect("Solo A")) < 0.5,
+                "L2 regularization must keep one-battle participant effect near zero");
+        CrewLearningModel legacy = CrewLearningModel.train(Collections.singletonList(
+                new CrewLearningModel.Record("rules", "profile", "Legacy A + Legacy B", true, 0L, false, 0.99)),
+                "rules", "profile", now);
+        require(legacy.getContextualBattles() == 0 && !legacy.hasCalibrationQuality(),
+                "legacy v1 records without ctx must not count toward calibration");
+        require(legacy.adjust(0.5, "Legacy A", "Legacy B") > 0.5,
+                "legacy v1 records must still train participant effects from neutral logit zero");
+    }
+
+    private static void calibrationWaitsForTwentyContextualBattles() {
+        long now = 100L * 24L * 60L * 60L * 1000L;
+        List<CrewLearningModel.Record> records = new ArrayList<>();
+        for (int i = 0; i < 19; i++) records.add(new CrewLearningModel.Record("rules", "profile", "A + B",
+                i % 2 == 0, now, true, 0.5));
+        CrewLearningModel before = CrewLearningModel.train(records, "rules", "profile", now);
+        require(!before.hasCalibrationQuality(), "calibration quality must be hidden before 20 contextual battles");
+        require(before.getIntercept() == 0.0 && before.getSlope() == 1.0,
+                "calibration coefficients must remain fixed before 20 contextual battles");
+        records.add(new CrewLearningModel.Record("rules", "profile", "A + B", false, now, true, 0.5));
+        CrewLearningModel after = CrewLearningModel.train(records, "rules", "profile", now);
+        require(after.hasCalibrationQuality(), "calibration quality must become available at 20 contextual battles");
+        require(Math.abs(after.getCalibrationAccuracy() - 0.5) < 1e-9,
+                "balanced 50% forecasts must report 50% accuracy");
+        require(Math.abs(after.getBrierScore() - 0.25) < 1e-9,
+                "constant 50% forecasts must report Brier score 0.25");
+        List<CrewLearningModel.Record> forecasts = new ArrayList<>();
+        for (int i = 0; i < 20; i++) forecasts.add(new CrewLearningModel.Record("rules", "profile", "A + B",
+                i % 2 == 0, now, true, 0.7, 0.5));
+        CrewLearningModel forecastQuality = CrewLearningModel.train(forecasts, "rules", "profile", now);
+        require(Math.abs(forecastQuality.getBrierScore() - 0.29) < 1e-9,
+                "Brier score must use saved predicted field rather than base p0");
     }
 
     private static void learnsFromPersonalCrewFeedback() {
