@@ -55,6 +55,7 @@ final class AiEditorController {
     private final Set<String> researchOptions = new java.util.TreeSet<>();
     private boolean researchFilterActive;
     private String selectedRoomContext = "";
+    private int selectedRoomLevel = 0;
     private JSONArray currentScript = new JSONArray();
     private AiRuleCatalog catalog = new AiRuleCatalog(Collections.emptyList());
 
@@ -299,6 +300,7 @@ final class AiEditorController {
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Добавить строки", (dialog, which) -> {
                     selectedRoomContext = template.room;
+                    selectedRoomLevel = template.level;
                     JSONArray additions = new JSONArray();
                     for (String[] row : template.rows) {
                         JSONObject condition = findCatalogEntry(conditionEntries, row[0]);
@@ -563,6 +565,7 @@ final class AiEditorController {
     private JSONObject createAiCommand(JSONObject condition, JSONObject action) throws JSONException {
         JSONObject command = new JSONObject();
         command.put("room_name", selectedRoomContext);
+        if (selectedRoomLevel > 0) command.put("room_level", selectedRoomLevel);
         command.put("condition_code", condition.optString("id"));
         command.put("condition_name", condition.optString("name_en"));
         command.put("condition_name_ru", condition.optString("name_ru"));

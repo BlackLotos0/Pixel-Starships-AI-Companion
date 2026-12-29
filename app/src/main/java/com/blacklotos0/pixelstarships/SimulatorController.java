@@ -320,13 +320,14 @@ final class SimulatorController {
     private static boolean validRating(int value) { return value >= 0 && value <= 100; }
 
 
-    private static boolean hasInstalledRoom(JSONObject shipSnapshot, String roomName) {
+    private static boolean hasInstalledRoom(JSONObject shipSnapshot, String roomName, int roomLevel) {
         if (shipSnapshot == null || roomName == null || roomName.trim().isEmpty()) return false;
         JSONArray rooms = shipSnapshot.optJSONArray("rooms");
         if (rooms == null) return false;
         for (int i = 0; i < rooms.length(); i++) {
             JSONObject room = rooms.optJSONObject(i);
-            if (room != null && roomName.trim().equalsIgnoreCase(room.optString("name", "").trim())) return true;
+            if (room != null && roomName.trim().equalsIgnoreCase(room.optString("name", "").trim())
+                    && roomLevel > 0 && room.optInt("level", 0) == roomLevel) return true;
         }
         return false;
     }
@@ -364,7 +365,7 @@ private void simulate() {
                         roomName, verified(row.optString("condition_semantics_verified")),
                         verified(row.optString("action_semantics_verified")),
                         researchNotRequired(conditionResearch) && researchNotRequired(actionResearch),
-                        hasInstalledRoom(shipSnapshot, roomName)));
+                        hasInstalledRoom(shipSnapshot, roomName, row.optInt("room_level", 0))));
             }
             AiScriptAudit.Result aiAudit = AiScriptAudit.analyze(aiRows);
             List<SimulationResult> results = new BattleSimulator().compareCrew(
