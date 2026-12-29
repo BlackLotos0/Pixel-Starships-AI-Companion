@@ -253,6 +253,20 @@ final class AiEditorController {
         catch (JSONException error) {
             currentScript = new JSONArray(); status.accept("Не удалось прочитать сценарий ИИ профиля «" + profile + "»: " + error.getMessage());
         }
+        selectedRoomContext = "";
+        selectedRoomLevel = 0;
+        if (currentScript.length() > 0) {
+            JSONObject first = currentScript.optJSONObject(0);
+            String candidateRoom = first == null ? "" : first.optString("room_name", "").trim();
+            int candidateLevel = first == null ? 0 : first.optInt("room_level", 0);
+            boolean sameContext = !candidateRoom.isEmpty() && candidateLevel > 0;
+            for (int i = 1; sameContext && i < currentScript.length(); i++) {
+                JSONObject row = currentScript.optJSONObject(i);
+                sameContext = row != null && candidateRoom.equalsIgnoreCase(row.optString("room_name", "").trim())
+                        && candidateLevel == row.optInt("room_level", 0);
+            }
+            if (sameContext) { selectedRoomContext = candidateRoom; selectedRoomLevel = candidateLevel; }
+        }
     }
 
     private List<AiTemplate> buildTemplates() {
