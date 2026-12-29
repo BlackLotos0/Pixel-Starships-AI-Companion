@@ -1,0 +1,563 @@
+package com.blacklotos0.pixelstarships;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Owns the ship layout editor and profile-scoped saved ship operations. */
+final class ShipBuilderController {
+    private static final String PROFILE_PREFERENCES = "user_ship_profiles";
+    private final Activity activity;
+    private final MainActivity host;
+    private final RoomCatalogController roomCatalog;
+    private final Runnable onProfileChanged;
+
+    ShipBuilderController(Activity activity, MainActivity host, RoomCatalogController roomCatalog, Runnable onProfileChanged) {
+        this.activity = activity; this.host = host; this.roomCatalog = roomCatalog; this.onProfileChanged = onProfileChanged;
+    }
+
+void openShipBuilder() {
+                AlertDialog dialog = new AlertDialog.Builder(activity)
+                        .setTitle("Мои корабли")
+                        .setNegativeButton("Закрыть", (ignored, which) -> ignored.dismiss())
+                        .create();
+                ScrollView scroll = new ScrollView(activity);
+                LinearLayout content = new LinearLayout(activity);
+                content.setOrientation(LinearLayout.VERTICAL);
+                int padding = host.dp(12);
+                content.setPadding(padding, padding, padding, padding);
+                scroll.addView(content);
+
+                EditText profile = host.addField(content, "Локальный профиль пользователя", activeProfile());
+                EditText shipName = host.addField(content, "Название сохранения корабля", "");
+
+                host.addHeading(content, "Корпус");
+                Spinner hullsSpinner = new Spinner(activity);
+                content.addView(hullsSpinner);
+                EditText columns = host.addField(content, "Ширина сетки (если корпус не выбран)", "10", true);
+                EditText rows = host.addField(content, "Высота сетки (если корпус не выбран)", "8", true);
+                TextView hullNote = new TextView(activity);
+                content.addView(hullNote);
+
+                host.addHeading(content, "Выбери отсек, затем нажми на пустую клетку");
+                Spinner roomsSpinner = new Spinner(activity);
+                JSONArray catalog = roomCatalog.readCachedCatalog();
+                if (catalog == null) {
+                    catalog = roomCatalog.readAssetCatalog();
+                }
+                List<JSONObject> roomItems = roomList(catalog);
+                List<String> roomLabels = new ArrayList<>();
+                for (JSONObject room : roomItems) {
+                    roomLabels.add(room.optString("name", "Отсек") + " • " + room.optString("type", "тип не указан"));
+                }
+                roomsSpinner.setAdapter(new ArrayAdapter<>(
+                        activity, android.R.layout.simple_spinner_dropdown_item, roomLabels
+                ));
+                content.addView(roomsSpinner);
+
+                ShipLayoutView grid = new ShipLayoutView(activity);
+                content.addView(grid, new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        host.dp(340)
+                ));
+                TextView builderStatus = new TextView(activity);
+                builderStatus.setText("Схема хранится локально отдельно для выбранного профиля.");
+                content.addView(builderStatus);
+
+                Spinner savedShips = new Spinner(activity);
+                content.addView(savedShips);
+                Button loadButton = host.addButton(content, "Загрузить сохранённый макет");
+                Button saveButton = host.addButton(content, "Сохранить макет в профиль");
+                Button deleteButton = host.addButton(content, "Удалить выбранное сохранение");
+                dialog.setView(scroll);
+                dialog.show();
+                dialog.getWindow().setLayout(
+                        (int) (activity.getResources().getDisplayMetrics().widthPixels * 0.96),
+                        (int) (activity.getResources().getDisplayMetrics().heightPixels * 0.9)
+                );
+
+                JSONArray[] placements = {new JSONArray()};
+                List<JSONObject> hullItems = new ArrayList<>();
+                List<String> hullLabels = new ArrayList<>();
+                hullLabels.add("Свободная сетка (геометрия корпуса неизвестна)");
+                JSONObject customHull = new JSONObject();
+                try {
+                    customHull.put("id", "custom");
+                    customHull.put("name", "Свободная сетка");
+                    customHull.put("columns", 10);
+                    customHull.put("rows", 8);
+                    customHull.put("mask", "");
+                } catch (JSONException ignored) {
+                }
+                hullItems.add(customHull);
+                JSONArray savedHulls = host.readShipCatalogCache();
+                if (savedHulls != null) {
+                    for (int i = 0; i < savedHulls.length(); i++) {
+                        JSONObject hull = savedHulls.optJSONObject(i);
+                        if (hull == null) {
+                            continue;
+                        }
+                        hullItems.add(hull);
+                        hullLabels.add(hull.optString("name", "Корпус")
+                                + " • ур. " + hull.optInt("level", 1)
+                                + " • ID " + hull.optString("id"));
+                    }
+                }
+                hullsSpinner.setAdapter(new ArrayAdapter<>(
+                        activity, android.R.layout.simple_spinner_dropdown_item, hullLabels
+                ));
+
+                final JSONObject[] selectedHull = {hullItems.get(0)};
+                final String[] selectedMask = {""};
+                final int[] gridSize = {10, 8};
+                Runnable updateGrid = () -> {
+                    int hullPosition = hullsSpinner.getSelectedItemPosition();
+                    selectedHull[0] = hullPosition >= 0 && hullPosition < hullItems.size()
+                            ? hullItems.get(hullPosition) : hullItems.get(0);
+                    if (selectedHull[0] != null && !"custom".equals(selectedHull[0].optString("id"))) {
+                        gridSize[0] = Math.max(1, selectedHull[0].optInt("columns", 10));
+                        gridSize[1] = Math.max(1, selectedHull[0].optInt("rows", 8));
+                        String hullMask = selectedHull[0].optString("mask", "");
+                        selectedMask[0] = isUsableHullMask(hullMask, gridSize[0], gridSize[1])
+                                ? hullMask : "";
+                        columns.setText(String.valueOf(gridSize[0]));
+                        rows.setText(String.valueOf(gridSize[1]));
+                        columns.setEnabled(false);
+                        rows.setEnabled(false);
+                        hullNote.setText("PixyShip: " + selectedHull[0].optString("name")
+                                + ", уровень " + selectedHull[0].optInt("level", 1)
+                                + (selectedMask[0].isEmpty()
+                                ? ". Достоверная маска корпуса отсутствует — используется сетка без проверки формы."
+                                : ". Отсеки вне формы корпуса будут заблокированы."));
+                    } else {
+                        columns.setEnabled(true);
+                        rows.setEnabled(true);
+                        gridSize[0] = parseBoundedDimension(columns, 10);
+                        gridSize[1] = parseBoundedDimension(rows, 8);
+                        selectedMask[0] = "";
+                        hullNote.setText("Без доступных данных корпуса используется свободная прямоугольная сетка.");
+                    }
+                    grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
+                };
+                hullsSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+                    @Override
+                    public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                        updateGrid.run();
+                    }
+
+                    @Override
+                    public void onNothingSelected(android.widget.AdapterView<?> parent) {
+                    }
+                });
+                android.text.TextWatcher customSizeWatcher = new android.text.TextWatcher() {
+                    @Override
+                    public void beforeTextChanged(CharSequence value, int start, int count, int after) {
+                    }
+
+                    @Override
+                    public void onTextChanged(CharSequence value, int start, int before, int count) {
+                        if (hullsSpinner.getSelectedItemPosition() == 0) {
+                            updateGrid.run();
+                        }
+                    }
+
+                    @Override
+                    public void afterTextChanged(android.text.Editable value) {
+                    }
+                };
+                columns.addTextChangedListener(customSizeWatcher);
+                rows.addTextChangedListener(customSizeWatcher);
+                updateGrid.run();
+
+                grid.setCellListener((column, row) -> {
+                    int existingIndex = roomAtCell(placements[0], column, row);
+                    if (existingIndex >= 0) {
+                        new AlertDialog.Builder(activity)
+                                .setMessage("Убрать этот отсек из макета?")
+                                .setNegativeButton("Оставить", null)
+                                .setPositiveButton("Убрать", (alert, which) -> {
+                                    JSONArray updated = new JSONArray();
+                                    for (int i = 0; i < placements[0].length(); i++) {
+                                        if (i != existingIndex) {
+                                            updated.put(placements[0].optJSONObject(i));
+                                        }
+                                    }
+                                    placements[0] = updated;
+                                    grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
+                                })
+                                .show();
+                        return;
+                    }
+                    int selectedRoomIndex = roomsSpinner.getSelectedItemPosition();
+                    if (selectedRoomIndex < 0 || selectedRoomIndex >= roomItems.size()) {
+                        builderStatus.setText("Нет каталога отсеков для размещения.");
+                        return;
+                    }
+                    JSONObject design = roomItems.get(selectedRoomIndex);
+                    int[] dimensions = roomDimensions(design);
+                    if (column + dimensions[0] > gridSize[0] || row + dimensions[1] > gridSize[1]) {
+                        builderStatus.setText("Отсек не помещается внутри выбранного корпуса.");
+                        return;
+                    }
+                    if (!placementFitsMask(column, row, dimensions[0], dimensions[1],
+                            gridSize[0], selectedMask[0])) {
+                        builderStatus.setText("Часть отсека находится вне формы корпуса.");
+                        return;
+                    }
+                    if (placementsOverlap(placements[0], column, row, dimensions[0], dimensions[1])) {
+                        builderStatus.setText("Отсеки не должны перекрываться.");
+                        return;
+                    }
+                    JSONObject placement = new JSONObject();
+                    try {
+                        placement.put("id", design.optString("id"));
+                        placement.put("name", design.optString("name", "Отсек"));
+                        placement.put("type", design.optString("type", ""));
+                        placement.put("x", column);
+                        placement.put("y", row);
+                        placement.put("width", dimensions[0]);
+                        placement.put("height", dimensions[1]);
+                        placement.put("color", 0xff41677f | (design.optString("name").hashCode() & 0x001f1f1f));
+                        placements[0].put(placement);
+                        grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
+                        builderStatus.setText("Добавлен " + placement.optString("name")
+                                + " (" + dimensions[0] + "×" + dimensions[1] + ") в клетку "
+                                + column + "," + row + ".");
+                    } catch (JSONException error) {
+                        builderStatus.setText("Не удалось добавить отсек: " + error.getMessage());
+                    }
+                });
+        grid.setRoomMoveListener((roomIndex, column, row) -> {
+            JSONObject room = placements[0].optJSONObject(roomIndex);
+            if (room == null) {
+                builderStatus.setText("Не удалось переместить отсек: он отсутствует в макете.");
+                return;
+            }
+            int width = Math.max(1, room.optInt("width", 1));
+            int height = Math.max(1, room.optInt("height", 1));
+            if (column < 0 || row < 0 || column + width > gridSize[0] || row + height > gridSize[1]) {
+                builderStatus.setText("Отсек не помещается внутри выбранного корпуса.");
+                return;
+            }
+            if (!placementFitsMask(column, row, width, height, gridSize[0], selectedMask[0])) {
+                builderStatus.setText("Часть отсека находится вне формы корпуса.");
+                return;
+            }
+            if (placementsOverlap(placements[0], column, row, width, height, roomIndex)) {
+                builderStatus.setText("Перемещение невозможно: отсеки не должны перекрываться.");
+                return;
+            }
+            try {
+                room.put("x", column);
+                room.put("y", row);
+                grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
+                builderStatus.setText("Отсек «" + room.optString("name")
+                        + "» перемещён. Сохраните макет, чтобы закрепить изменение.");
+            } catch (JSONException error) {
+                builderStatus.setText("Не удалось переместить отсек: " + error.getMessage());
+            }
+        });
+
+                Runnable updateSavedShips = () -> {
+                    String profileName = normalizedProfile(profile.getText().toString());
+                    JSONArray ships = readSavedShips(profileName);
+                    List<String> names = new ArrayList<>();
+                    for (int i = 0; i < ships.length(); i++) {
+                        names.add(ships.optJSONObject(i).optString("name", "Корабль"));
+                    }
+                    savedShips.setAdapter(new ArrayAdapter<>(
+                            activity, android.R.layout.simple_spinner_dropdown_item, names
+                    ));
+                };
+                updateSavedShips.run();
+                profile.addTextChangedListener(new android.text.TextWatcher() {
+                    @Override
+                    public void beforeTextChanged(CharSequence value, int start, int count, int after) {
+                    }
+
+                    @Override
+                    public void onTextChanged(CharSequence value, int start, int before, int count) {
+                        updateSavedShips.run();
+                    }
+
+                    @Override
+                    public void afterTextChanged(android.text.Editable value) {
+                    }
+                });
+                loadButton.setOnClickListener(view -> {
+                    String profileName = normalizedProfile(profile.getText().toString());
+                    String ship = savedShips.getSelectedItem() == null ? "" : savedShips.getSelectedItem().toString();
+                    JSONObject saved = findSavedShip(profileName, ship);
+                    if (saved == null) {
+                        builderStatus.setText("Сохранение не найдено для этого профиля.");
+                        return;
+                    }
+                    shipName.setText(saved.optString("name"));
+                    int hullId = saved.optInt("hull_id", -1);
+                    int hullIndex = findHullPosition(hullItems, hullId);
+                    hullsSpinner.setSelection(hullIndex);
+                    columns.setText(String.valueOf(saved.optInt("columns", 10)));
+                    rows.setText(String.valueOf(saved.optInt("rows", 8)));
+                    placements[0] = copyArray(saved.optJSONArray("rooms"));
+                    gridSize[0] = Math.max(1, saved.optInt("columns", 10));
+                    gridSize[1] = Math.max(1, saved.optInt("rows", 8));
+                    String savedMask = saved.optString("mask", "");
+                    selectedMask[0] = isUsableHullMask(savedMask, gridSize[0], gridSize[1])
+                            ? savedMask : "";
+                    grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
+                    builderStatus.setText("Загружен макет из профиля «" + profileName + "».");
+                });
+                saveButton.setOnClickListener(view -> {
+                    String profileName = normalizedProfile(profile.getText().toString());
+                    String name = shipName.getText().toString().trim();
+                    if (name.isEmpty()) {
+                        builderStatus.setText("Введите название корабля.");
+                        return;
+                    }
+                    JSONObject hull = selectedHull[0];
+                    int hullId = hull == null ? -1 : hull.optInt("id", -1);
+                    JSONObject saved = new JSONObject();
+                    try {
+                        saved.put("name", name);
+                        saved.put("hull_id", hullId);
+                        saved.put("hull_name", hull == null ? "Свободная сетка" : hull.optString("name"));
+                        saved.put("columns", gridSize[0]);
+                        saved.put("rows", gridSize[1]);
+                        saved.put("mask", selectedMask[0]);
+                        saved.put("rooms", placements[0]);
+                        saved.put("updated_at", System.currentTimeMillis());
+                        JSONArray ships = readSavedShips(profileName);
+                        JSONArray updated = new JSONArray();
+                        for (int i = 0; i < ships.length(); i++) {
+                            JSONObject existing = ships.optJSONObject(i);
+                            if (existing != null && !name.equals(existing.optString("name"))) {
+                                updated.put(existing);
+                            }
+                        }
+                        updated.put(saved);
+                        saveShipsForProfile(profileName, updated);
+                        activity.getSharedPreferences(PROFILE_PREFERENCES, Activity.MODE_PRIVATE)
+                                .edit().putString("active_profile", profileName).apply();
+                        updateSavedShips.run();
+                        onProfileChanged.run();
+                        builderStatus.setText("Макет «" + name + "» сохранён только в профиле «"
+                                + profileName + "» на этом устройстве.");
+                    } catch (JSONException error) {
+                        builderStatus.setText("Не удалось сохранить корабль: " + error.getMessage());
+                    }
+                });
+                deleteButton.setOnClickListener(view -> {
+                    String profileName = normalizedProfile(profile.getText().toString());
+                    String name = savedShips.getSelectedItem() == null ? "" : savedShips.getSelectedItem().toString();
+                    JSONArray ships = readSavedShips(profileName);
+                    JSONArray updated = new JSONArray();
+                    for (int i = 0; i < ships.length(); i++) {
+                        JSONObject existing = ships.optJSONObject(i);
+                        if (existing != null && !name.equals(existing.optString("name"))) {
+                            updated.put(existing);
+                        }
+                    }
+                    saveShipsForProfile(profileName, updated);
+                    updateSavedShips.run();
+                    builderStatus.setText("Сохранение удалено из профиля «" + profileName + "».");
+                });
+                host.fetchShipCatalog(hullsSpinner, hullItems, hullLabels, builderStatus);
+    }
+
+private String activeProfile() {
+        return activity.getSharedPreferences(PROFILE_PREFERENCES, Activity.MODE_PRIVATE)
+                .getString("active_profile", "Мой профиль");
+    }
+
+private static String profileKey(String profile, String key) {
+        return "profile:" + profile.trim().toLowerCase(Locale.ROOT) + ":" + key;
+    }
+
+private static List<JSONObject> roomList(JSONArray rooms) {
+                List<JSONObject> result = new ArrayList<>();
+                if (rooms == null) {
+                    return result;
+                }
+                for (int i = 0; i < rooms.length(); i++) {
+                    JSONObject room = rooms.optJSONObject(i);
+                    if (room != null) {
+                        result.add(room);
+                    }
+                }
+                return result;
+    }
+
+private static int[] roomDimensions(JSONObject room) {
+                int width = room.optInt("width", 0);
+                int height = room.optInt("height", 0);
+                if (width > 0 && height > 0) {
+                    return new int[]{width, height};
+                }
+                java.util.regex.Matcher matcher = java.util.regex.Pattern
+                        .compile("Размер\\s*=\\s*(\\d+)\\s*[x×]\\s*(\\d+)", java.util.regex.Pattern.CASE_INSENSITIVE)
+                        .matcher(room.optString("values", ""));
+                if (matcher.find()) {
+                    return new int[]{Integer.parseInt(matcher.group(1)), Integer.parseInt(matcher.group(2))};
+                }
+                return new int[]{1, 1};
+    }
+
+private static int roomAtCell(JSONArray rooms, int x, int y) {
+                for (int i = 0; i < rooms.length(); i++) {
+                    JSONObject room = rooms.optJSONObject(i);
+                    if (room != null && x >= room.optInt("x") && x < room.optInt("x") + room.optInt("width", 1)
+                            && y >= room.optInt("y") && y < room.optInt("y") + room.optInt("height", 1)) {
+                        return i;
+                    }
+                }
+                return -1;
+    }
+
+private static boolean placementsOverlap(JSONArray rooms, int x, int y, int width, int height) {
+                return placementsOverlap(rooms, x, y, width, height, -1);
+    }
+
+private static boolean placementFitsMask(
+                    int x,
+                    int y,
+                    int width,
+                    int height,
+                    int columns,
+                    String mask
+    ) {
+                if (!mask.isEmpty() && (columns < 1 || mask.length() % columns != 0)) {
+                    return false;
+                }
+                if (mask.isEmpty()) {
+                    return true;
+                }
+
+                int maskRows = mask.length() / columns;
+                for (int dx = 0; dx < width; dx++) {
+                    for (int dy = 0; dy < height; dy++) {
+                        int column = x + dx;
+                        int row = y + dy;
+                        if (column >= columns || row >= maskRows || mask.charAt(row * columns + column) != '1') {
+                            return false;
+                        }
+                    }
+                }
+                return true;
+    }
+
+private static boolean isUsableHullMask(String mask, int columns, int rows) {
+        if (mask == null || mask.length() != columns * rows) {
+            return false;
+        }
+        for (int i = 0; i < mask.length(); i++) {
+            if (mask.charAt(i) != '0' && mask.charAt(i) != '1') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+private static int parseBoundedDimension(EditText input, int fallback) {
+                try {
+                    int value = Integer.parseInt(input.getText().toString().trim());
+                    return Math.max(1, Math.min(30, value));
+                } catch (NumberFormatException ignored) {
+                    return fallback;
+                }
+    }
+
+private JSONArray readSavedShips(String profile) {
+                String saved = activity.getSharedPreferences(PROFILE_PREFERENCES, Activity.MODE_PRIVATE)
+                        .getString(profileKey(profile, "ships"), "[]");
+                try {
+                    return new JSONArray(saved);
+                } catch (JSONException error) {
+                    return new JSONArray();
+                }
+    }
+
+private void saveShipsForProfile(String profile, JSONArray ships) {
+                activity.getSharedPreferences(PROFILE_PREFERENCES, Activity.MODE_PRIVATE)
+                        .edit()
+                        .putString(profileKey(profile, "ships"), ships.toString())
+                        .apply();
+    }
+
+private JSONObject findSavedShip(String profile, String name) {
+                JSONArray ships = readSavedShips(profile);
+                for (int i = 0; i < ships.length(); i++) {
+                    JSONObject ship = ships.optJSONObject(i);
+                    if (ship != null && name.equals(ship.optString("name"))) {
+                        return ship;
+                    }
+                }
+                return null;
+    }
+
+private static int findHullPosition(List<JSONObject> hulls, int id) {
+                for (int i = 0; i < hulls.size(); i++) {
+                    if (hulls.get(i).optInt("id", -1) == id) {
+                        return i;
+                    }
+                }
+                return 0;
+    }
+
+private static JSONArray copyArray(JSONArray source) {
+                JSONArray copy = new JSONArray();
+                if (source != null) {
+                    for (int i = 0; i < source.length(); i++) {
+                        JSONObject value = source.optJSONObject(i);
+                        if (value != null) {
+                            copy.put(value);
+                        }
+                    }
+                }
+                return copy;
+    }
+
+private static String normalizedProfile(String value) {
+                String profile = value == null ? "" : value.trim();
+                return profile.isEmpty() ? "Мой профиль" : profile.substring(0, Math.min(60, profile.length()));
+    }
+
+private static boolean placementsOverlap(
+                    JSONArray rooms,
+                    int x,
+                    int y,
+                    int width,
+                    int height,
+                    int excludedIndex
+    ) {
+                for (int i = 0; i < rooms.length(); i++) {
+                    if (i == excludedIndex) {
+                        continue;
+                    }
+                    JSONObject room = rooms.optJSONObject(i);
+                    if (room == null) {
+                        continue;
+                    }
+                    boolean overlaps = x < room.optInt("x") + room.optInt("width", 1)
+                            && x + width > room.optInt("x")
+                            && y < room.optInt("y") + room.optInt("height", 1)
+                            && y + height > room.optInt("y");
+                    if (overlaps) {
+                        return true;
+                    }
+                }
+                return false;
+    }
+}
