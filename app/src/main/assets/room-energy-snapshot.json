@@ -656,7 +656,7 @@
       "source_url": "https://pixel-prestige.com/room-list.php"
     },
     {
-      "name": "Shield Charger",
+      "name": "Щитовой Зарядник",
       "power": 5,
       "levels": [
         3
@@ -666,7 +666,7 @@
       "source_file": "user-confirmed-room-parameters.md"
     },
     {
-      "name": "Shield Generator",
+      "name": "Генератор Щита",
       "power": 3,
       "levels": [
         17
@@ -826,7 +826,7 @@
       "source_file": "user-confirmed-room-parameters.md"
     },
     {
-      "name": "Viziri Mech Factory",
+      "name": "МехЗавод Визири",
       "power": 2,
       "levels": [
         2
