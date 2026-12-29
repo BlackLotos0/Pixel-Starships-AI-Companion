@@ -1,0 +1,75 @@
+package com.blacklotos0.pixelstarships.data.ai;
+
+import org.json.JSONObject;
+import org.junit.Test;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
+import static org.junit.Assert.*;
+
+public class AiCatalogRepositoryTest {
+    private static final String VALID = "{"
+            + "\"schema_version\":\"1.1\","
+            + "\"game\":\"PSS1\","
+            + "\"counts\":{\"conditions\":2,\"actions\":1},"
+            + "\"commands\":["
+            + "{\"id\":\"C001\",\"kind\":\"condition\",\"name_en\":\"None\",\"name_ru\":\"Нет\",\"required_research_ru\":\"-\",\"description_ru\":\"\",\"semantics_verified\":false},"
+            + "{\"id\":\"C002\",\"kind\":\"condition\",\"name_en\":\"Enemy Shields\",\"name_ru\":\"Щиты врага\",\"required_research_ru\":\"-\",\"description_ru\":\"Condition description\",\"semantics_verified\":false},"
+            + "{\"id\":\"A001\",\"kind\":\"action\",\"name_en\":\"Set No Target\",\"name_ru\":\"Не выбирать цель\",\"required_research_ru\":\"-\",\"description_ru\":\"\",\"semantics_verified\":false}"
+            + "]}";
+
+    @Test public void loadsBothCataloguesAndAnalyzerEntries() throws Exception {
+        AiCatalogRepository.CatalogSnapshot snapshot = load(VALID);
+        assertEquals(2, snapshot.getConditions().size());
+        assertEquals(1, snapshot.getActions().size());
+        assertEquals(2, snapshot.getAnalyzerCatalog().conditionCount());
+        assertEquals(1, snapshot.getAnalyzerCatalog().actionCount());
+        assertEquals("None — Нет", snapshot.getConditionLabels().get(0));
+    }
+
+    @Test public void rejectsDeclaredCountMismatch() throws Exception {
+        String invalid = VALID.replace("\"conditions\":2", "\"conditions\":3");
+        try {
+            load(invalid);
+            fail("catalogue count mismatch must be rejected");
+        } catch (org.json.JSONException expected) {
+            assertTrue(expected.getMessage().contains("counts"));
+        }
+    }
+
+    @Test public void rejectsAmbiguousNameLookup() throws Exception {
+        String duplicate = VALID.replace(
+                "\"id\":\"C002\",\"kind\":\"condition\",\"name_en\":\"Enemy Shields\",\"name_ru\":\"Щиты врага\"",
+                "\"id\":\"C002\",\"kind\":\"condition\",\"name_en\":\"None\",\"name_ru\":\"Нет\"");
+        AiCatalogRepository.CatalogSnapshot snapshot = load(duplicate);
+        assertNull(AiCatalogRepository.findUniqueByName(snapshot.getConditions(), "None"));
+    }
+
+    @Test public void disambiguatesDuplicateLabelsUsingUniqueDescriptions() throws Exception {
+        String duplicate = VALID.replace(
+                "\"id\":\"C002\",\"kind\":\"condition\",\"name_en\":\"Enemy Shields\",\"name_ru\":\"Щиты врага\"",
+                "\"id\":\"C002\",\"kind\":\"condition\",\"name_en\":\"None\",\"name_ru\":\"Нет\"");
+        duplicate = duplicate.replace("\"Condition description\"", "\"Different description\"");
+        AiCatalogRepository.CatalogSnapshot snapshot = load(duplicate);
+        assertEquals(2, snapshot.getConditionLabels().size());
+        assertTrue(snapshot.getConditionLabels().get(0).contains("Нет"));
+        assertTrue(snapshot.getConditionLabels().get(1).contains("Different description"));
+    }
+
+    @Test public void rejectsOversizedInput() throws Exception {
+        byte[] data = new byte[2 * 1024 * 1024 + 1];
+        try {
+            new AiCatalogRepository().load(new ByteArrayInputStream(data));
+            fail("oversized catalogue must be rejected");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage().contains("size limit"));
+        }
+    }
+
+    private static AiCatalogRepository.CatalogSnapshot load(String json) throws Exception {
+        return new AiCatalogRepository().load(
+                new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)));
+    }
+}

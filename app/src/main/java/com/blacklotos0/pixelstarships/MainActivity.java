@@ -2,6 +2,7 @@ package com.blacklotos0.pixelstarships;
 
 import com.blacklotos0.pixelstarships.core.CrewCatalog;
 import com.blacklotos0.pixelstarships.core.CrewDesign;
+import com.blacklotos0.pixelstarships.data.ai.AiCatalogRepository;
 import com.blacklotos0.pixelstarships.data.crew.CrewCatalogRepository;
 import com.blacklotos0.pixelstarships.ui.crew.CrewCatalogController;
 import com.blacklotos0.pixelstarships.ocr.LocalOcrService;
@@ -199,8 +200,6 @@ public final class MainActivity extends Activity {
 
     private void diagnose() {
         hideKeyboard();
-        int wins = 0;
-        int losses = 0;
         JSONArray history;
         try {
             history = getHistory();
@@ -208,7 +207,7 @@ public final class MainActivity extends Activity {
             resultView.setText("Не удалось прочитать локальную историю боёв: " + error.getMessage());
             return;
         }
-        finishDiagnose(history, wins, losses);
+        finishDiagnose(history);
     }
 
     private AutoCompleteTextView addAutocomplete(LinearLayout page, String label, Map<String, JSONObject> entries) {
@@ -226,113 +225,30 @@ public final class MainActivity extends Activity {
 
     private void loadAiCatalog() {
         try (InputStream input = getAssets().open(AI_CATALOG_ASSET)) {
-            byte[] data = readBounded(input, 2 * 1024 * 1024);
-            JSONObject root = new JSONObject(new String(data, StandardCharsets.UTF_8));
-            JSONArray commands = root.getJSONArray("commands");
-            List<String> conditions = new ArrayList<>();
-            List<String> actions = new ArrayList<>();
+            AiCatalogRepository.CatalogSnapshot snapshot = new AiCatalogRepository().load(input);
+            conditionEntries.clear();
+            conditionEntries.putAll(snapshot.getConditions());
+            actionEntries.clear();
+            actionEntries.putAll(snapshot.getActions());
+            conditionSelector.setAdapter(new ArrayAdapter<>(
+                    this, android.R.layout.simple_dropdown_item_1line, snapshot.getConditionLabels()
+            ));
+            actionSelector.setAdapter(new ArrayAdapter<>(
+                    this, android.R.layout.simple_dropdown_item_1line, snapshot.getActionLabels()
+            ));
+            aiRuleCatalog = snapshot.getAnalyzerCatalog();
+        } catch (Exception error) {
             conditionEntries.clear();
             actionEntries.clear();
             aiRuleCatalog = null;
-            Map<String, Integer> conditionLabelCounts = new HashMap<>();
-            Map<String, Integer> actionLabelCounts = new HashMap<>();
-            Map<String, Integer> conditionDescriptionCounts = new HashMap<>();
-            Map<String, Integer> actionDescriptionCounts = new HashMap<>();
-            for (int i = 0; i < commands.length(); i++) {
-                JSONObject entry = commands.getJSONObject(i);
-                String kind = entry.optString("kind", "");
-                String code = entry.optString("id", "");
-                String english = entry.optString("name_en", "").trim();
-                if ((!"condition".equals(kind) && !"action".equals(kind))
-                        || code.isEmpty() || english.isEmpty()) {
-                    continue;
-                }
-                String baseDisplay = catalogBaseDisplay(entry);
-                Map<String, Integer> counts = "condition".equals(kind)
-                        ? conditionLabelCounts : actionLabelCounts;
-                counts.put(baseDisplay, counts.getOrDefault(baseDisplay, 0) + 1);
-                String descriptionKey = baseDisplay + "::" + entry.optString("description_ru", "").trim();
-                Map<String, Integer> descriptionCounts = "condition".equals(kind)
-                        ? conditionDescriptionCounts : actionDescriptionCounts;
-                descriptionCounts.put(descriptionKey, descriptionCounts.getOrDefault(descriptionKey, 0) + 1);
-            }
-
-            Map<String, Integer> conditionOccurrences = new HashMap<>();
-            Map<String, Integer> actionOccurrences = new HashMap<>();
-            for (int i = 0; i < commands.length(); i++) {
-                JSONObject entry = commands.getJSONObject(i);
-                String kind = entry.optString("kind", "");
-                String code = entry.optString("id", "");
-                String english = entry.optString("name_en", "").trim();
-                if ((!"condition".equals(kind) && !"action".equals(kind))
-                        || code.isEmpty() || english.isEmpty()) {
-                    continue;
-                }
-                Map<String, Integer> counts = "condition".equals(kind)
-                        ? conditionLabelCounts : actionLabelCounts;
-                Map<String, Integer> occurrences = "condition".equals(kind)
-                        ? conditionOccurrences : actionOccurrences;
-                Map<String, Integer> descriptionCounts = "condition".equals(kind)
-                        ? conditionDescriptionCounts : actionDescriptionCounts;
-                Map<String, JSONObject> existing = "condition".equals(kind)
-                        ? conditionEntries : actionEntries;
-                String baseDisplay = catalogBaseDisplay(entry);
-                String display = baseDisplay;
-                if (counts.getOrDefault(baseDisplay, 0) > 1) {
-                    String description = entry.optString("description_ru", "").trim();
-                    String descriptionKey = baseDisplay + "::" + description;
-                    if (!description.isEmpty() && descriptionCounts.getOrDefault(descriptionKey, 0) == 1) {
-                        display += " — " + description;
-                    } else {
-                        int occurrence = occurrences.getOrDefault(baseDisplay, 0) + 1;
-                        occurrences.put(baseDisplay, occurrence);
-                        display += " (вариант " + occurrence + ")";
-                    }
-                }
-                if (existing.containsKey(display)) {
-                    throw new JSONException("Повторяющееся отображаемое имя каталога: " + display);
-                }
-                existing.put(display, entry);
-                if ("condition".equals(kind)) {
-                    conditions.add(display);
-                } else {
-                    actions.add(display);
-                }
-            }
-            conditionSelector.setAdapter(new ArrayAdapter<>(
-                    this, android.R.layout.simple_dropdown_item_1line, conditions
-            ));
-            actionSelector.setAdapter(new ArrayAdapter<>(
-                    this, android.R.layout.simple_dropdown_item_1line, actions
-            ));
-            List<AiRuleCatalog.Entry> conditionModels = new ArrayList<>();
-            List<AiRuleCatalog.Entry> actionModels = new ArrayList<>();
-            for (JSONObject entry : conditionEntries.values()) {
-                conditionModels.add(toAnalyzerEntry(entry));
-            }
-            for (JSONObject entry : actionEntries.values()) {
-                actionModels.add(toAnalyzerEntry(entry));
-            }
-            AiRuleCatalog loadedCatalog = new AiRuleCatalog(conditionModels, actionModels);
-            JSONObject declaredCounts = root.optJSONObject("counts");
-            if (declaredCounts != null
-                    && (loadedCatalog.conditionCount() != declaredCounts.optInt("conditions", -1)
-                    || loadedCatalog.actionCount() != declaredCounts.optInt("actions", -1))) {
-                throw new JSONException("Число загруженных команд не совпадает с метаданными каталога.");
-            }
-            aiRuleCatalog = loadedCatalog;
-        } catch (Exception error) {
             conditionSelector.setEnabled(false);
             actionSelector.setEnabled(false);
             rulesSummary.setText("Не удалось загрузить встроенный каталог ИИ: " + error.getMessage());
         }
     }
 
-    private static String catalogBaseDisplay(JSONObject entry) {
-        String english = entry.optString("name_en", "").trim();
-        String russian = entry.optString("name_ru", "").trim();
-        return english + (russian.isEmpty() || russian.equals(english) ? "" : " — " + russian);
-    }
+
+
 
     private void loadAiScript() {
         String profile = activeProfile();
@@ -1603,7 +1519,7 @@ public final class MainActivity extends Activity {
             }
         }
 
-    private void finishDiagnose(JSONArray history, int wins, int losses) {
+    private void finishDiagnose(JSONArray history) {
         String currentRules = currentScriptKey();
         if (currentScript.length() == 0) {
             resultView.setText("Добавьте команды из встроенного каталога условий и действий.");
@@ -1622,8 +1538,8 @@ public final class MainActivity extends Activity {
         }
         BattleHistoryStats.Summary historyStats = new BattleHistoryStats().summarize(
                 records, activeProfile(), currentRules);
-        wins += historyStats.getWins();
-        losses += historyStats.getLosses();
+        int wins = historyStats.getWins();
+        int losses = historyStats.getLosses();
 
         try {
             if (aiRuleCatalog == null) {
@@ -1668,19 +1584,7 @@ public final class MainActivity extends Activity {
     }
 
 
-    private static AiRuleCatalog.Entry toAnalyzerEntry(JSONObject entry) {
-        return new AiRuleCatalog.Entry(
-                entry.optString("id", ""),
-                entry.optString("name_en", ""),
-                entry.optString("name_ru", ""),
-                entry.optString("required_research_ru", ""),
-                entry.optString("description_ru", ""),
-                entry.optBoolean("semantics_verified", false),
-                entry.optString("source", ""),
-                entry.optString("description_source_class", ""),
-                entry.optString("description_source_url", "")
-        );
-    }
+
 
 
     private void saveBattle() {
@@ -1897,22 +1801,9 @@ public final class MainActivity extends Activity {
 
 
     private static JSONObject findCatalogEntry(Map<String, JSONObject> entries, String name) {
-        String normalized = name.trim().toLowerCase(Locale.ROOT);
-        if (normalized.isEmpty()) {
-            return null;
-        }
-        JSONObject match = null;
-        for (JSONObject entry : entries.values()) {
-            if (normalized.equals(entry.optString("name_en", "").trim().toLowerCase(Locale.ROOT))
-                    || normalized.equals(entry.optString("name_ru", "").trim().toLowerCase(Locale.ROOT))) {
-                if (match != null) {
-                    return null;
-                }
-                match = entry;
-            }
-        }
-        return match;
+        return AiCatalogRepository.findUniqueByName(entries, name);
     }
+
 
     private static JSONObject createAiCommand(JSONObject condition, JSONObject action)
             throws JSONException {
