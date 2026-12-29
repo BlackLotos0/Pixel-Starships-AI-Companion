@@ -578,6 +578,9 @@ JSONArray getHistory() throws org.json.JSONException {
         } else if (item.has("model_context")) {
             return "Не удалось безопасно мигрировать старый контекст";
         }
+        if (item.has("predicted") && readProbability(item, "predicted") == null) {
+            return "Повреждённая вероятность прогноза";
+        }
         if (schema != BattleContext.SCHEMA_VERSION || recordVersion != BattleContext.SCHEMA_VERSION) {
             return "Неполная миграция записи";
         }
@@ -620,7 +623,8 @@ com.blacklotos0.pixelstarships.core.CrewLearningModel getLearningModel() throws 
         JSONObject context = item.optJSONObject("ctx");
         if (context == null) context = item.optJSONObject("model_context");
         boolean hasContext = context != null;
-        double predicted = hasContext ? item.optDouble("predicted", context.optDouble("model_win_probability", 0.5)) : 0.5;
+        double predicted = hasContext ? item.optDouble("predicted",
+                context.optDouble("base_probability", context.optDouble("model_win_probability", 0.5))) : 0.5;
         double baseProbability = hasContext ? context.optDouble("base_probability", predicted) : 0.5;
         records.add(new com.blacklotos0.pixelstarships.core.CrewLearningModel.Record(
                 item.optString("rules", ""), item.optString("profile", ""), item.optString("crew", ""),
