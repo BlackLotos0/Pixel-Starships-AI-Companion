@@ -20,6 +20,11 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
 import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
 
@@ -45,6 +50,8 @@ public final class MainActivity extends Activity {
     private TextView resultView;
     private static final int REQUEST_EXPORT_BACKUP = 7101;
     private static final int REQUEST_IMPORT_BACKUP = 7102;
+    private static final int REQUEST_IMPORT_SCREENSHOT = 7103;
+    private EditText screenshotTextInput;
     private PreferencesBackupManager backupManager;
 
     @Override
@@ -207,6 +214,37 @@ public final class MainActivity extends Activity {
         }));
         addText(catalogPage, "Токен не входит в резервную копию приложения и не записывается в репозиторий. Для публичного репозитория загруженные записи будут видны всем.");
 
+        addHeading(catalogPage, "Распознавание текста со скриншота");
+        addText(catalogPage, "Выберите скриншот из галереи. Текст распознаётся на устройстве; изображение никуда не отправляется. Сейчас распознаётся латиница (английский текст игры).");
+        addButton(catalogPage, "Выбрать скриншот и распознать текст").setOnClickListener(view -> {
+            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            picker.addCategory(Intent.CATEGORY_OPENABLE);
+            picker.setType("image/*");
+            startActivityForResult(picker, REQUEST_IMPORT_SCREENSHOT);
+        });
+        screenshotTextInput = new EditText(this);
+        screenshotTextInput.setHint("Распознанный текст появится здесь — его можно исправить вручную");
+        screenshotTextInput.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
+        screenshotTextInput.setMinLines(5);
+        screenshotTextInput.setMaxLines(14);
+        screenshotTextInput.setSingleLine(false);
+        catalogPage.addView(screenshotTextInput, new LinearLayout.LayoutParams(-1, -2));
+        addButton(catalogPage, "Скопировать распознанный текст").setOnClickListener(view -> {
+            String text = screenshotTextInput.getText().toString();
+            if (text.trim().isEmpty()) { Toast.makeText(this, "Сначала распознайте скриншот.", Toast.LENGTH_SHORT).show(); return; }
+            android.content.ClipboardManager clipboard = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Pixel Starships OCR", text));
+            Toast.makeText(this, "Текст скопирован.", Toast.LENGTH_SHORT).show();
+        });
+        addButton(catalogPage, "Отправить распознанный текст").setOnClickListener(view -> {
+            String text = screenshotTextInput.getText().toString().trim();
+            if (text.isEmpty()) { Toast.makeText(this, "Нет текста для отправки.", Toast.LENGTH_SHORT).show(); return; }
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType("text/plain");
+            share.putExtra(Intent.EXTRA_TEXT, text);
+            startActivity(Intent.createChooser(share, "Отправить распознанный текст"));
+        });
+
         Button aiTab = addTabButton(tabBar, "ИИ");
         Button crewTab = addTabButton(tabBar, "Экипаж");
         Button shipTab = addTabButton(tabBar, "Корабль");
@@ -250,6 +288,27 @@ public final class MainActivity extends Activity {
                 if (resultView != null) resultView.setText("Резервная копия создана. Сохраните файл в безопасном месте.");
             } catch (IOException | JSONException error) {
                 if (resultView != null) resultView.setText("Ошибка экспорта: " + error.getMessage());
+            }
+        } else if (requestCode == REQUEST_IMPORT_SCREENSHOT) {
+            if (resultView != null) resultView.setText("Распознаю текст на устройстве…");
+            try {
+                InputImage image = InputImage.fromFilePath(this, uri);
+                TextRecognizer recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+                recognizer.process(image)
+                        .addOnSuccessListener(result -> {
+                            String recognized = result.getText();
+                            if (screenshotTextInput != null) screenshotTextInput.setText(recognized);
+                            if (resultView != null) resultView.setText(recognized.trim().isEmpty()
+                                    ? "Текст не найден. Попробуйте скриншот с более чётким текстом."
+                                    : "Распознавание завершено. Проверьте результат и исправьте возможные ошибки OCR.");
+                            recognizer.close();
+                        })
+                        .addOnFailureListener(error -> {
+                            if (resultView != null) resultView.setText("Не удалось распознать изображение: " + error.getMessage());
+                            recognizer.close();
+                        });
+            } catch (Exception error) {
+                if (resultView != null) resultView.setText("Не удалось открыть изображение: " + error.getMessage());
             }
         } else if (requestCode == REQUEST_IMPORT_BACKUP) {
             new AlertDialog.Builder(this)
