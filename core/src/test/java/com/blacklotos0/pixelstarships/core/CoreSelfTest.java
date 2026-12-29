@@ -14,6 +14,7 @@ public final class CoreSelfTest {
         countsWinsAndLossesForExactScenario();
         diagnosesNamedScenarioByPersistedKey();
         separatesNamedScenarioCommandVersions();
+        keepsLegacyNamedScenarioBattlesAsUnknownVersion();
         ranksCrewCandidatesDeterministically();
         learnsFromPersonalCrewFeedback();
         rejectsInvalidRatings();
@@ -145,6 +146,28 @@ public final class CoreSelfTest {
                 "editing named scenario commands must create a distinct battle-history key");
         require(originalKey.equals(StrategyAnalyzer.namedScenarioKey("Profile", "scenario-1", original)),
                 "unchanged named scenario commands must retain the same history key");
+    }
+
+    private static void keepsLegacyNamedScenarioBattlesAsUnknownVersion() {
+        List<StrategyAnalyzer.Rule> original = Collections.singletonList(
+                new StrategyAnalyzer.Rule("C033", "Room HP", "A006", "Target shield"));
+        List<StrategyAnalyzer.Rule> edited = Collections.singletonList(
+                new StrategyAnalyzer.Rule("C033", "Room HP", "A034", "Special power"));
+        String currentKey = StrategyAnalyzer.namedScenarioKey("Profile", "scenario-1", edited);
+        String legacyKey = StrategyAnalyzer.legacyNamedScenarioKey("Profile", "scenario-1");
+        List<StrategyAnalyzer.BattleRecord> history = Arrays.asList(
+                new StrategyAnalyzer.BattleRecord(legacyKey, true),
+                new StrategyAnalyzer.BattleRecord(legacyKey, false),
+                new StrategyAnalyzer.BattleRecord(currentKey, true),
+                new StrategyAnalyzer.BattleRecord(StrategyAnalyzer.namedScenarioKey("Profile", "scenario-1", original), false));
+        StrategyAnalyzer.AnalysisResult result = new StrategyAnalyzer(catalog())
+                .analyze(edited, history, currentKey, legacyKey);
+        require(result.getWins() == 1 && result.getLosses() == 0,
+                "current-version totals must exclude legacy and previous-version battles");
+        require(result.getUnknownVersionWins() == 1 && result.getUnknownVersionLosses() == 1,
+                "legacy named-scenario battles must remain visible in a separate unknown-version bucket");
+        require(contains(result.getFindings(), "версия неизвестна"),
+                "diagnostics must label legacy battle totals as unknown version");
     }
 
     private static void ranksCrewCandidatesDeterministically() {

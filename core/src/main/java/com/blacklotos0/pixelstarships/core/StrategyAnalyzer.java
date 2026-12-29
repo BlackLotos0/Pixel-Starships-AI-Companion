@@ -22,6 +22,12 @@ public final class StrategyAnalyzer {
 
     /** Uses the exact persistence key attached to the active scenario's battle records. */
     public AnalysisResult analyze(List<Rule> rules, List<BattleRecord> history, String historyKey) {
+        return analyze(rules, history, historyKey, null);
+    }
+
+    /** Counts pre-versioning named-scenario records separately; their command version is unknown. */
+    public AnalysisResult analyze(List<Rule> rules, List<BattleRecord> history,
+                                  String historyKey, String legacyHistoryKey) {
         List<Rule> safeRules = rules == null ? new ArrayList<>() : rules;
         List<BattleRecord> safeHistory = history == null ? new ArrayList<>() : history;
         List<String> findings = new ArrayList<>();
@@ -55,11 +61,20 @@ public final class StrategyAnalyzer {
         }
         int wins = 0;
         int losses = 0;
+        int unknownVersionWins = 0;
+        int unknownVersionLosses = 0;
         String matchingKey = historyKey == null ? scenarioKey(safeRules) : historyKey;
         for (BattleRecord battle : safeHistory) {
-            if (battle != null && matchingKey.equals(battle.rulesKey)) {
+            if (battle == null) continue;
+            if (matchingKey.equals(battle.rulesKey)) {
                 if (battle.won) wins++; else losses++;
+            } else if (legacyHistoryKey != null && legacyHistoryKey.equals(battle.rulesKey)) {
+                if (battle.won) unknownVersionWins++; else unknownVersionLosses++;
             }
+        }
+        if (unknownVersionWins + unknownVersionLosses > 0) {
+            findings.add("Старая история (версия неизвестна): " + unknownVersionWins
+                    + " побед, " + unknownVersionLosses + " поражений. Эти бои не включены в статистику текущей версии.");
         }
         if (safeRules.isEmpty()) findings.add("Добавьте команды из встроенного каталога условий и действий.");
         if (wins + losses >= 5 && losses > wins) {
@@ -68,7 +83,13 @@ public final class StrategyAnalyzer {
         }
         if (findings.isEmpty()) findings.add("Повторяющихся условий нет; игровые эффекты и совместимость не симулируются.");
         return new AnalysisResult(findings, safeRules.size(), catalog.conditionCount(),
-                catalog.actionCount(), wins, losses);
+                catalog.actionCount(), wins, losses, unknownVersionWins, unknownVersionLosses);
+    }
+
+    /** Legacy key used before command-version tracking was introduced. */
+    public static String legacyNamedScenarioKey(String profile, String scenarioId) {
+        return "profile:" + (profile == null ? "" : profile)
+                + ":scenario:" + (scenarioId == null ? "" : scenarioId);
     }
 
     /** Stable scenario identity plus exact rule content keeps battle statistics version-specific. */
@@ -103,10 +124,13 @@ public final class StrategyAnalyzer {
 
     public static final class AnalysisResult {
         private final List<String> findings; private final int commandCount, conditionCount, actionCount, wins, losses;
-        private AnalysisResult(List<String> findings, int commandCount, int conditionCount, int actionCount, int wins, int losses) {
+        private final int unknownVersionWins, unknownVersionLosses;
+        private AnalysisResult(List<String> findings, int commandCount, int conditionCount, int actionCount,
+                               int wins, int losses, int unknownVersionWins, int unknownVersionLosses) {
             this.findings = java.util.Collections.unmodifiableList(new ArrayList<>(findings));
             this.commandCount = commandCount; this.conditionCount = conditionCount; this.actionCount = actionCount;
             this.wins = wins; this.losses = losses;
+            this.unknownVersionWins = unknownVersionWins; this.unknownVersionLosses = unknownVersionLosses;
         }
         public List<String> getFindings() { return findings; }
         public int getCommandCount() { return commandCount; }
@@ -114,5 +138,7 @@ public final class StrategyAnalyzer {
         public int getActionCount() { return actionCount; }
         public int getWins() { return wins; }
         public int getLosses() { return losses; }
+        public int getUnknownVersionWins() { return unknownVersionWins; }
+        public int getUnknownVersionLosses() { return unknownVersionLosses; }
     }
 }

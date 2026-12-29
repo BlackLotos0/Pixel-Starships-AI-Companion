@@ -127,6 +127,9 @@ final class AiEditorController {
         return rules;
     }
 
+    String activeScenarioIdForHistory() { return activeScenarioId; }
+    String activeProfileForHistory() { return activeProfile(); }
+
     String currentScriptKey() {
         return "default".equals(activeScenarioId)
                 ? StrategyAnalyzer.scenarioKey(getRules())
@@ -426,6 +429,8 @@ final class AiEditorController {
             } else {
                 key = StrategyAnalyzer.namedScenarioKey(profile, scenario.id, rulesFromScript(
                         readScenarioScript(profile, scenario.id)));
+                result.put(StrategyAnalyzer.legacyNamedScenarioKey(profile, scenario.id),
+                        scenario.name + " (версия неизвестна)");
             }
             result.put(key, scenario.name);
         }
