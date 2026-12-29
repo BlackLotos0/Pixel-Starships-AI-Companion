@@ -21,6 +21,8 @@ import com.blacklotos0.pixelstarships.core.CrewCollection;
 import com.blacklotos0.pixelstarships.core.CrewDesign;
 import com.blacklotos0.pixelstarships.core.CrewStat;
 import com.blacklotos0.pixelstarships.core.CrewStatAnalyzer;
+import com.blacklotos0.pixelstarships.data.crew.CrewCatalogRepository;
+import com.blacklotos0.pixelstarships.data.crew.CrewCatalogSyncService;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -33,9 +35,11 @@ import java.util.Set;
 /** Owns the official crew catalog screen and its filtering/selection state. */
 public final class CrewCatalogController implements AutoCloseable {
     private final Context context;
-    private final CrewCatalog catalog;
+    private CrewCatalog catalog;
     private final CrewStatAnalyzer analyzer = new CrewStatAnalyzer();
-    private final CrewPortraitLoader portraitLoader;
+    private CrewPortraitLoader portraitLoader;
+    private final CrewCatalogRepository repository;
+    private final CrewCatalogSyncService syncService;
     private final List<CrewDesign> filtered = new ArrayList<>();
     private final List<CrewDesign> selectedForComparison = new ArrayList<>(2);
 
@@ -43,6 +47,9 @@ public final class CrewCatalogController implements AutoCloseable {
     private Spinner raritySpinner;
     private Spinner collectionSpinner;
     private Spinner statSpinner;
+    private TextView sourceView;
+    private TextView syncStatus;
+    private Button updateButton;
     private TextView countView;
     private TextView detailView;
     private TextView comparisonView;
@@ -60,7 +67,9 @@ public final class CrewCatalogController implements AutoCloseable {
         if (context == null || catalog == null) throw new IllegalArgumentException("Context and crew catalog are required");
         this.context = context;
         this.catalog = catalog;
+        this.repository = new CrewCatalogRepository(context);
         this.portraitLoader = new CrewPortraitLoader(context, catalog);
+        this.syncService = new CrewCatalogSyncService(context, repository);
         buildFilterValues();
     }
 
@@ -75,14 +84,14 @@ public final class CrewCatalogController implements AutoCloseable {
         heading.setTypeface(null, Typeface.BOLD);
         root.addView(heading);
 
-        String versions = "Версии API: персонажи " + catalog.getMetadata().get("characterDesignVersion")
-                + ", коллекции " + catalog.getMetadata().get("collectionDesignVersion")
-                + ", спрайты " + catalog.getMetadata().get("spriteVersion")
-                + ", файлы " + catalog.getMetadata().get("fileVersion");
-        TextView source = text("Снимок официального API: " + catalog.getCharacterCount() + " персонажей, "
-                + catalog.getCollectionCount() + " коллекций. Данные доступны офлайн. Каталог не фильтрует персонажей по доступности найма.\n"
-                + versions + "\nПолучено: " + catalog.getMetadata().get("retrievedAt"));
-        root.addView(source);
+        sourceView = text(catalogSummary());
+        root.addView(sourceView);
+        syncStatus = text("Автопроверка обновлений запускается в фоне.");
+        root.addView(syncStatus);
+        updateButton = new Button(context);
+        updateButton.setText("Проверить обновления каталога");
+        updateButton.setOnClickListener(view -> checkForUpdates(false));
+        root.addView(updateButton, matchWrap());
 
         searchInput = new EditText(context);
         searchInput.setSingleLine(true);
@@ -153,10 +162,64 @@ public final class CrewCatalogController implements AutoCloseable {
 
         refreshList();
         updateCompareButton();
+        checkForUpdates(true);
         return root;
     }
 
+    private String catalogSummary() {
+        String versions = "Версии API: персонажи " + catalog.getMetadata().get("characterDesignVersion")
+                + ", коллекции " + catalog.getMetadata().get("collectionDesignVersion")
+                + ", спрайты " + catalog.getMetadata().get("spriteVersion")
+                + ", файлы " + catalog.getMetadata().get("fileVersion");
+        return "Снимок официального API: " + catalog.getCharacterCount() + " персонажей, "
+                + catalog.getCollectionCount() + " коллекций. Данные доступны офлайн. Каталог не фильтрует персонажей по доступности найма.\n"
+                + versions + "\nПолучено: " + catalog.getMetadata().get("retrievedAt");
+    }
+
+    private void checkForUpdates(boolean automatic) {
+        if (closed || updateButton == null) return;
+        updateButton.setEnabled(false);
+        syncStatus.setText("Проверяю версии официального API…");
+        CrewCatalog current = catalog;
+        CrewCatalogSyncService.Callback callback = new CrewCatalogSyncService.Callback() {
+            @Override public void onComplete(CrewCatalogSyncService.SyncResult result) {
+                if (closed) return;
+                if (result.isUpdated()) replaceCatalog(result.getCatalog());
+                syncStatus.setText(result.getMessage());
+                updateButton.setEnabled(true);
+            }
+            @Override public void onError(String message) {
+                if (closed) return;
+                syncStatus.setText(message);
+                updateButton.setEnabled(true);
+            }
+        };
+        if (automatic) syncService.syncIfStale(current, callback);
+        else syncService.checkNow(current, callback);
+    }
+
+    private void replaceCatalog(CrewCatalog updated) {
+        if (updated == null || closed) return;
+        if (portraitLoader != null) portraitLoader.close();
+        catalog = updated;
+        portraitLoader = new CrewPortraitLoader(context, updated);
+        selectedForComparison.clear();
+        currentSelection = null;
+        buildFilterValues();
+        if (raritySpinner != null) setSpinnerItems(raritySpinner, rarityLabels());
+        if (collectionSpinner != null) setSpinnerItems(collectionSpinner, collectionLabels());
+        if (sourceView != null) sourceView.setText(catalogSummary());
+        if (detailView != null) detailView.setText("Выберите персонажа в списке.");
+        if (portraitParts != null) portraitParts.removeAllViews();
+        if (portraitStatus != null) portraitStatus.setText("Каталог обновлён. Изображения загружаются по запросу.");
+        refreshList();
+        renderComparison();
+        updateCompareButton();
+    }
+
     private void buildFilterValues() {
+        rarityValues.clear();
+        collectionOptions.clear();
         Set<String> rarities = new LinkedHashSet<>();
         for (CrewDesign character : catalog.getCharacters()) if (!character.getRarity().isEmpty()) rarities.add(character.getRarity());
         rarityValues.add("");
@@ -314,8 +377,20 @@ public final class CrewCatalogController implements AutoCloseable {
             appendCollectionField(text, collection, "baseChance", "Базовый шанс");
             appendCollectionField(text, collection, "cooldownTime", "Перезарядка");
         }
+        appendDesignField(text, design, "fireResistance", "Огнестойкость");
+        appendDesignField(text, design, "level", "Уровень из записи API");
+        appendDesignField(text, design, "trainingCapacity", "Ёмкость обучения");
+        appendDesignField(text, design, "maxCount", "Максимальное количество");
+        appendDesignField(text, design, "progressionType", "Тип прогрессии");
+        appendDesignField(text, design, "runSpeed", "Скорость бега");
+        appendDesignField(text, design, "walkingSpeed", "Скорость ходьбы");
         text.append("\n\nОфициальные спрайты: ").append(design.getParts().size()).append(" частей.");
         return text.toString();
+    }
+
+    private static void appendDesignField(StringBuilder text, CrewDesign design, String key, String label) {
+        String value = design.getSourceField(key);
+        if (value != null && !value.isEmpty() && !"0".equals(value)) text.append("\n").append(label).append(": ").append(value);
     }
 
     private static void appendCollectionField(StringBuilder text, CrewCollection collection, String key, String label) {
@@ -393,7 +468,8 @@ public final class CrewCatalogController implements AutoCloseable {
     @Override
     public void close() {
         closed = true;
-        portraitLoader.close();
+        if (portraitLoader != null) portraitLoader.close();
+        syncService.close();
     }
 
     private List<String> rarityLabels() {
@@ -413,6 +489,12 @@ public final class CrewCatalogController implements AutoCloseable {
         List<String> labels = new ArrayList<>();
         for (CrewStat stat : CrewStat.values()) labels.add(stat.getDisplayName());
         return labels;
+    }
+
+    private void setSpinnerItems(Spinner spinner, List<String> labels) {
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(context, android.R.layout.simple_spinner_item, labels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
     }
 
     private Spinner spinner(List<String> labels) {

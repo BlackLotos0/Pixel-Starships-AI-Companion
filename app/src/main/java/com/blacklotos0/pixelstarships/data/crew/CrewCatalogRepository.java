@@ -109,8 +109,8 @@ public final class CrewCatalogRepository {
             for (int partIndex = 0; partIndex < partRows.length(); partIndex++) {
                 JSONObject part = partRows.getJSONObject(partIndex);
                 parts.add(new CrewPart(requiredString(part, "id"), requiredString(part, "name"),
-                        requiredString(part, "type"), requiredString(part, "standardSpriteId"),
-                        optionalString(part, "actionSpriteId")));
+                        requiredString(part, "type"), optionalString(part, "standardSpriteId"),
+                        optionalString(part, "actionSpriteId"), stringFields(part)));
             }
             characters.add(new CrewDesign(
                     requiredString(row, "id"), requiredString(row, "nameEn"), optionalString(row, "nameRu"),
@@ -119,7 +119,7 @@ public final class CrewCatalogRepository {
                     optionalString(row, "collectionId"), optionalString(row, "ability"),
                     optionalString(row, "abilityArgument"), optionalString(row, "abilityFinalArgument"),
                     optionalString(row, "profileSpriteId"), requiredInt(row, "minShipLevel"), requiredInt(row, "maxLevel"),
-                    stats(row, false), stats(row, true), parts
+                    stats(row, false), stats(row, true), parts, stringFields(row)
             ));
         }
         return new CrewCatalog(metadata, characters, collections, sprites, files);
@@ -169,7 +169,9 @@ public final class CrewCatalogRepository {
         if (names == null) return values;
         for (int i = 0; i < names.length(); i++) {
             String key = names.getString(i);
-            values.put(key, optionalString(object, key));
+            Object value = object.opt(key);
+            if (value instanceof JSONObject || value instanceof JSONArray || value == null || value == JSONObject.NULL) continue;
+            values.put(key, String.valueOf(value));
         }
         return values;
     }

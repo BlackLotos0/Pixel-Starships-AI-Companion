@@ -131,7 +131,7 @@ public final class CoreSelfTest {
                 "skip-next label should surface a potential adjacent-row interaction");
         require(contains(findings, "не доказательство фактического пропуска"),
                 "an unverified skip-next label must not be treated as confirmed runtime behavior");
-        require(contains(findings, "Циклы и переходы не подтверждаются"),
+        require(contains(findings, "Циклы и переходы между строками не подтверждаются"),
                 "the analyzer must state when cycle/control-flow semantics are unavailable");
     }
 

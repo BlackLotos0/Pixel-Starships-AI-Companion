@@ -1,5 +1,7 @@
 package com.blacklotos0.pixelstarships.core;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -30,7 +32,14 @@ public final class CrewCatalog {
         for (CrewSprite sprite : this.spritesById.values()) {
             CrewFile file = this.filesById.get(sprite.getImageFileId());
             if (file == null) throw new IllegalArgumentException("Sprite " + sprite.getId() + " references missing file " + sprite.getImageFileId());
-            if (!sprite.getImageUrl().endsWith(file.getAwsFilename())) {
+            String encodedPath = sprite.getImageUrl().substring("https://pixelstarships.s3.amazonaws.com/".length());
+            String decodedPath;
+            try {
+                decodedPath = URLDecoder.decode(encodedPath, StandardCharsets.UTF_8.name());
+            } catch (java.io.UnsupportedEncodingException impossible) {
+                throw new IllegalStateException("UTF-8 is unavailable", impossible);
+            }
+            if (!decodedPath.equals(file.getAwsFilename())) {
                 throw new IllegalArgumentException("Sprite " + sprite.getId() + " URL does not match its official file record");
             }
         }

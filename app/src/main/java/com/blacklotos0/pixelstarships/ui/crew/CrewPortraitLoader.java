@@ -101,7 +101,9 @@ public final class CrewPortraitLoader implements AutoCloseable {
         if (safeName.startsWith("/") || safeName.contains("../") || safeName.contains("..\\")) {
             throw new IllegalArgumentException("Unsafe official asset filename");
         }
-        File directory = new File(appContext.getFilesDir(), "crew-sprite-cache");
+        String fileVersion = catalog.getMetadata().get("fileVersion");
+        String cacheVersion = fileVersion == null ? "unknown" : fileVersion.replaceAll("[^0-9A-Za-z_-]", "_");
+        File directory = new File(new File(appContext.getFilesDir(), "crew-sprite-cache"), cacheVersion);
         if (!directory.exists() && !directory.mkdirs()) throw new IllegalStateException("Cannot create sprite cache directory");
         File root = directory.getCanonicalFile();
         File target = new File(root, safeName).getCanonicalFile();

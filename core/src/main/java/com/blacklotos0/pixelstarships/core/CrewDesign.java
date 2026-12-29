@@ -25,12 +25,23 @@ public final class CrewDesign {
     private final Map<String, Double> baseStats;
     private final Map<String, Double> finalStats;
     private final List<CrewPart> parts;
+    private final Map<String, String> sourceFields;
 
     public CrewDesign(String id, String nameEn, String nameRu, String descriptionEn, String descriptionRu,
                       String rarity, String gender, String race, String collectionId, String ability,
                       String abilityArgument, String abilityFinalArgument, String profileSpriteId,
                       int minShipLevel, int maxLevel, Map<String, Double> baseStats,
                       Map<String, Double> finalStats, List<CrewPart> parts) {
+        this(id, nameEn, nameRu, descriptionEn, descriptionRu, rarity, gender, race, collectionId,
+                ability, abilityArgument, abilityFinalArgument, profileSpriteId, minShipLevel, maxLevel,
+                baseStats, finalStats, parts, Collections.emptyMap());
+    }
+
+    public CrewDesign(String id, String nameEn, String nameRu, String descriptionEn, String descriptionRu,
+                      String rarity, String gender, String race, String collectionId, String ability,
+                      String abilityArgument, String abilityFinalArgument, String profileSpriteId,
+                      int minShipLevel, int maxLevel, Map<String, Double> baseStats,
+                      Map<String, Double> finalStats, List<CrewPart> parts, Map<String, String> sourceFields) {
         this.id = require(id, "character design id");
         this.nameEn = require(nameEn, "English name");
         this.nameRu = nameRu == null ? "" : nameRu.trim();
@@ -50,6 +61,7 @@ public final class CrewDesign {
         this.baseStats = immutableStats(baseStats);
         this.finalStats = immutableStats(finalStats);
         this.parts = Collections.unmodifiableList(new ArrayList<>(parts == null ? Collections.emptyList() : parts));
+        this.sourceFields = Collections.unmodifiableMap(new LinkedHashMap<>(sourceFields == null ? Collections.emptyMap() : sourceFields));
     }
 
     private static String require(String value, String label) {
@@ -91,6 +103,8 @@ public final class CrewDesign {
     public double getFinalStat(CrewStat stat) { return getStat(finalStats, stat); }
     public Map<String, Double> getBaseStats() { return baseStats; }
     public Map<String, Double> getFinalStats() { return finalStats; }
+    public String getSourceField(String key) { return sourceFields.get(key); }
+    public Map<String, String> getSourceFields() { return sourceFields; }
 
     private static double getStat(Map<String, Double> values, CrewStat stat) {
         if (stat == null) throw new IllegalArgumentException("Crew stat is required");

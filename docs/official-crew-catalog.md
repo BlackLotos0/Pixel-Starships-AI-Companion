@@ -51,3 +51,7 @@ The offline validator checks IDs, bilingual fields, stats, sprite-part records, 
 The Android app loads the bundled snapshot through CrewCatalogRepository, validates the design/collection/sprite/file references, and prefers a valid app-private cached snapshot when one exists. CrewCatalogController provides search by ID/name/description, rarity and collection filters, sorting by an official final stat, character details, and comparison of two selected crew members. The displayed pair total is explicitly labelled as arithmetic over API values; it is not converted into room speed, battle damage, or win probability.
 
 The former manual-rating Monte Carlo UI has been removed. Its old core classes are deprecated and are not connected to the current crew screen.
+
+## Automatic in-app updates
+
+On app open, the Android controller checks the official settings endpoint at most once per 24 hours. If character, collection, sprite, or file versions differ from the current local snapshot, it downloads the matching English/Russian design endpoints and the referenced sprite/file metadata. The result is parsed and validated against all ID references before it is atomically written to app-private storage. The manual update button bypasses the 24-hour check interval. On network or validation failure, the last valid cached or bundled catalog remains active. The check runs when the app opens; it is not a scheduled job while the app is closed.
