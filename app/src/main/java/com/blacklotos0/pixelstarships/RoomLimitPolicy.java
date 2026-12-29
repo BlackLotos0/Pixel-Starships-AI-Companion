@@ -18,6 +18,7 @@ final class RoomLimitPolicy {
         if (hullLevel == 14) {
             if ("plasma discharger".equals(key)) return 3;
             if ("missile pod".equals(key)) return 3;
+            if ("small weapons platform".equals(key)) return 2;
             return -1;
         }
         return -1;
@@ -69,7 +70,7 @@ final class RoomLimitPolicy {
             first = false;
         }
         if (first) result.append("пока нет отсеков с заданным лимитом");
-        if (hullLevel == 14) result.append(". Подтверждены только Plasma Discharger=3 и Missile Pod=3; остальные лимиты неизвестны");
+        if (hullLevel == 14) result.append(". Подтверждены Plasma Discharger=3, Missile Pod=3 и Small Weapons Platform=2; остальные лимиты неизвестны");
         else result.append(". Основа: предоставленный список Hull 12; привязка к фракции/корпусу требует проверки");
         return result.toString();
     }
@@ -77,7 +78,8 @@ final class RoomLimitPolicy {
     private static Map<String, Integer> hull12() {
         Map<String, Integer> m = new LinkedHashMap<>();
         put(m, 2, "Mineral Mining Laser", "Bolter", "Missile Launcher", "Plasma Discharger");
-        put(m, 1, "Teleport", "Small Weapons Platform", "Medium Weapons Platform", "Hangar",
+        put(m, 2, "Small Weapons Platform");
+        put(m, 1, "Teleport", "Medium Weapons Platform", "Hangar",
                 "EMP Cannon", "Ion Cannon", "Superweapon");
         put(m, 60, "Armor");
         put(m, 5, "Small Beacon");
@@ -96,6 +98,7 @@ final class RoomLimitPolicy {
         Map<String, Integer> m = new LinkedHashMap<>();
         m.put("plasma discharger", 3);
         m.put("missile pod", 3);
+        m.put("small weapons platform", 2);
         return m;
     }
 
