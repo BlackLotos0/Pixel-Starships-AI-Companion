@@ -74,6 +74,9 @@ final class BattleSnapshotMapper {
             if (weapon!=null && (weapon.travelTicks==null || weapon.hitChance==null)) limitations.add(name+": projectile travel ticks / hit chance не заданы; попадание не рассчитывается.");
             if (weapon!=null && weapon.initialReloadTicks==null) limitations.add(name+": initial reload state не задан; первое firing event заблокировано.");
             if (hp==null) limitations.add(name+": HP не задано; уничтожение этого отсека не рассчитывается.");
+            ArmorData armorData=adjacentArmor(item,placements);
+            if(armorData.blocks>0 && armorData.protectionPerBlock==null)
+                limitations.add(name+": adjacent Armor blocks found, but per-block protection is unknown (only Lv16=22 is user-confirmed).");
             List<BattleShipModel.AiRow> roomAi=new ArrayList<>();
             if (aiScript!=null) for (int ai=0;ai<aiScript.length();ai++) {
                 JSONObject row=aiScript.optJSONObject(ai); if(row==null)continue;
@@ -85,12 +88,36 @@ final class BattleSnapshotMapper {
             try {
                 rooms.add(new BattleShipModel.Room(id,name,item.optString("type",""),level,x,y,
                         item.optInt("width",0),item.optInt("height",0),requested,priority,generator,hp,maxPower,
-                        item.optString("target_room_id",""),weapon,roomAi));
+                        armorData.blocks,armorData.protectionPerBlock,item.optString("target_room_id",""),weapon,roomAi));
             } catch (IllegalArgumentException error) { limitations.add(name+": "+error.getMessage()); }
         }
         if (rooms.isEmpty()) limitations.add("В макете нет пригодных для симуляции отсеков.");
         return new Result(new BattleShipModel(shipId,snapshot.optString("name","Ship"),rooms,flags,hullHp),limitations);
     }
+    private static ArmorData adjacentArmor(JSONObject target,JSONArray placements) {
+        int x=target.optInt("x",0),y=target.optInt("y",0),w=target.optInt("width",0),h=target.optInt("height",0);
+        if(w<=0 || h<=0)return new ArmorData(null,null);
+        int blocks=0; boolean allLevel16=true, invalidArmorGeometry=false;
+        for(int i=0;i<placements.length();i++) {
+            JSONObject armor=placements.optJSONObject(i); if(armor==null)continue;
+            String name=armor.optString("name","").toLowerCase(Locale.ROOT);
+            if(!(name.contains("armor") || name.contains("armour") || name.contains("брон")))continue;
+            int ax=armor.optInt("x",0),ay=armor.optInt("y",0),aw=armor.optInt("width",0),ah=armor.optInt("height",0);
+            if(aw<=0 || ah<=0) { invalidArmorGeometry=true; continue; }
+            int overlap=0;
+            if(ax+aw==x || x+w==ax) overlap=Math.max(0,Math.min(y+h,ay+ah)-Math.max(y,ay));
+            else if(ay+ah==y || y+h==ay) overlap=Math.max(0,Math.min(x+w,ax+aw)-Math.max(x,ax));
+            if(overlap>0) { blocks+=overlap; if(armor.optInt("level",0)!=16)allLevel16=false; }
+        }
+        if(invalidArmorGeometry)return new ArmorData(null,null);
+        if(blocks==0)return new ArmorData(0,0.0);
+        return new ArmorData(blocks,allLevel16?22.0:null);
+    }
+    private static final class ArmorData {
+        final Integer blocks; final Double protectionPerBlock;
+        ArmorData(Integer blocks,Double protectionPerBlock){this.blocks=blocks;this.protectionPerBlock=protectionPerBlock;}
+    }
+
     private void loadEnergy(Context context) {
         try {
             JSONObject root=new JSONObject(readAsset(context,"room-energy-snapshot.json")); JSONArray rows=root.optJSONArray("records");

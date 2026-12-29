@@ -42,7 +42,7 @@ final class SimulatorController {
     private final Supplier<List<JSONObject>> shipSnapshotsSupplier;
     private Spinner opponentShipSpinner;
     private EditText battleDurationInput;
-    private Spinner specialPowerStateInput, ownShieldStateInput, ownCloakStateInput, enemyShieldStateInput, enemyCloakStateInput;
+    private Spinner specialPowerStateInput, ownShieldStateInput, ownCloakStateInput, enemyShieldStateInput, enemyCloakStateInput, armorFormulaInput;
     private EditText ownShieldPercentInput, enemyShieldPercentInput, ownHullHpInput, enemyHullHpInput;
     private final List<JSONObject> opponentShips = new ArrayList<>();
     private EditText crewInput;
@@ -88,6 +88,7 @@ final class SimulatorController {
         enemyShieldPercentInput = host.addField(page, "Щит противника: процент 0–100 (если известен)", "", true);
         ownHullHpInput = host.addField(page, "Ваш Hull HP (если известен)", "", true);
         enemyHullHpInput = host.addField(page, "Hull HP противника (если известен)", "", true);
+        armorFormulaInput = addBattleStateSpinner(page, "Броня: применять формулу сообщества?", new String[]{"Нет — не рассчитывать System Damage по броне", "Да — применять приближение сообщества"});
         Button run = host.addButton(page, "Запустить симуляцию двух кораблей");
         refreshOpponentShips();
         run.setOnClickListener(view -> runShipBattle());
@@ -152,16 +153,23 @@ final class SimulatorController {
             com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags ownFlags =
                     new com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags(
                             battleTriState(specialPowerStateInput), ownShieldActive, battleTriState(ownCloakStateInput),
-                            enemyShieldActive, battleTriState(enemyCloakStateInput), ownShieldPercent, enemyShieldPercent);
+                            enemyShieldActive, battleTriState(enemyCloakStateInput), ownShieldPercent, enemyShieldPercent,
+                            armorFormulaInput != null && armorFormulaInput.getSelectedItemPosition() == 1);
             Double ownHullHp = optionalPositiveNumber(ownHullHpInput);
             Double enemyHullHp = optionalPositiveNumber(enemyHullHpInput);
             BattleSnapshotMapper.Result first = mapper.map(own, "ship-A", activeAi, ownFlags, ownHullHp);
-            BattleSnapshotMapper.Result second = mapper.map(opponentShips.get(selected), "ship-B", null,
-                    com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags.unknown(), enemyHullHp);
+            com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags enemyFlags =
+                    new com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags(
+                            null, enemyShieldActive, enemyCloakActive, ownShieldActive,
+                            battleTriState(ownCloakStateInput), enemyShieldPercent, ownShieldPercent,
+                            armorFormulaInput != null && armorFormulaInput.getSelectedItemPosition() == 1);
+            BattleSnapshotMapper.Result second = mapper.map(opponentShips.get(selected), "ship-B", null, enemyFlags, enemyHullHp);
             com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result battle =
                     new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship, second.ship, seconds * 40, 50);
             StringBuilder report = new StringBuilder("БОЙ ДВУХ КОРАБЛЕЙ\n")
                     .append("AI строк первого корабля: ").append(activeAi == null ? 0 : activeAi.length()).append("; AI второго корабля не подключён.\n")
+                    .append("Armor formula: ").append(armorFormulaInput != null && armorFormulaInput.getSelectedItemPosition() == 1
+                            ? "community approximation enabled (not official)" : "disabled; armored System Damage may remain unresolved").append("\n")
                     .append(first.ship.name).append(" против ").append(second.ship.name).append("\n")
                     .append("Тиков: ").append(battle.ticksRun).append(" (40 тиков/с).\n")
                     .append("Победитель: ").append(battle.winnerShipId == null ? (battle.draw ? "ничья" : "не определён (Hull HP не задан или лимит времени)" ) : battle.winnerShipId).append("\n")

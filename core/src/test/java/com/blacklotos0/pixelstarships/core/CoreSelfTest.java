@@ -44,6 +44,9 @@ public final class CoreSelfTest {
         evaluatesShieldPercentageAiConditions();
         preservesAndReallocatesPartialEnergyAcrossTicks();
         resolvesDirectHullDamageAndWinner();
+        activeCloakMakesIncomingProjectileMiss();
+        destroyedTargetDoesNotCancelInFlightHullDamage();
+        appliesCommunityArmorFormulaOnlyWhenEnabled();
         System.out.println("Core self-tests passed.");
     }
 
@@ -507,7 +510,7 @@ public final class CoreSelfTest {
                 new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1, -1, 1, 10, null, "", null),
                 new BattleShipModel.Room("gun", "Bolter", "Weapon", 5, 1, 0, 1, 1, 1, 1, null, null, "target", new BattleShipModel.Weapon(2, 0, 2.0, 0, 1.0, "kinetic", 2))));
         BattleShipModel defender = new BattleShipModel("B", "Defender", Arrays.asList(
-                new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1, -1, 1, 10, 10, "", null)));
+                new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1, -1, 1, 10, 10, -1, 0, 0.0, "", null, Collections.<BattleShipModel.AiRow>emptyList())));
         ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 3, 50);
         long shots = result.events.stream().filter(e -> e.type == ShipBattleEngine.EventType.WEAPON_FIRED).count();
         long damage = result.events.stream().filter(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED).count();
@@ -607,7 +610,7 @@ public final class CoreSelfTest {
         BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(reactor, weapon));
         BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(
                 new BattleShipModel.Room("shield", "Shield Generator", "Defence", 14, 0, 0, 1, 1,
-                        -1, 1, 10, 10, "", null)));
+                        -1, 1, 10, 10, -1, 0, 0.0, "", null, Collections.<BattleShipModel.AiRow>emptyList())));
         ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 2, 50);
         require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.AI_ROW_EXECUTED
                         && e.message.contains("target set to unique enemy shield room")),
@@ -675,6 +678,74 @@ public final class CoreSelfTest {
         require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED
                         && e.message.contains("Direct hull damage 2.0")),
                 "direct hull damage must be tracked separately from room system damage");
+    }
+
+    private static void activeCloakMakesIncomingProjectileMiss() {
+        BattleShipModel.Room reactor = new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1,
+                -1, 1, 10, null, "", null);
+        BattleShipModel.Room launcher = new BattleShipModel.Room("launcher", "Rocket Artillery Launcher", "Weapon", 1, 1, 0, 1, 1,
+                1, 1, null, null, 2, "target", new BattleShipModel.Weapon(1, 0, null, 0, 1.0, "rocket", 1, 2.0));
+        BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(reactor, launcher),
+                BattleShipModel.BattleFlags.unknown(), 10.0);
+        BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(
+                new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1,
+                        -1, 1, 10, null, "", null)),
+                new BattleShipModel.BattleFlags(null, null, true, null, null), 2.0);
+        ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 2, 50);
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.PROJECTILE_MISSED
+                        && e.message.contains("Cloak")),
+                "active ship Cloak must cause incoming projectile to miss");
+        require(result.winnerShipId == null && result.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED),
+                "cloaked defender must not receive direct hull damage from the projectile");
+    }
+
+    private static void destroyedTargetDoesNotCancelInFlightHullDamage() {
+        BattleShipModel.Room reactor = new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1,
+                -1, 1, 10, null, "", null);
+        BattleShipModel.Room gun1 = new BattleShipModel.Room("gun1", "Bolter", "Weapon", 5, 1, 0, 1, 1,
+                1, 1, null, null, 1, "target", new BattleShipModel.Weapon(1, 0, 1.0, 1, 1.0, "kinetic", 1));
+        BattleShipModel.Room gun2 = new BattleShipModel.Room("gun2", "Railgun", "Weapon", 1, 2, 0, 1, 1,
+                1, 1, null, null, 1, "target", new BattleShipModel.Weapon(1, 0, null, 1, 1.0, "kinetic", 1, 1.0));
+        BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(reactor, gun1, gun2),
+                BattleShipModel.BattleFlags.unknown(), 10.0);
+        BattleShipModel defender = new BattleShipModel("B", "Defender", Arrays.asList(
+                new BattleShipModel.Room("reactorB", "Small Reactor", "Reactor", 9, 0, 0, 1, 1,
+                        -1, 1, 10, null, "", null),
+                new BattleShipModel.Room("target", "Weapon Room", "Weapon", 1, 1, 0, 1, 1,
+                        0, 1, null, 1, 1, 0, 0.0, "", null, Collections.<BattleShipModel.AiRow>emptyList())),
+                new BattleShipModel.BattleFlags(null, false, false, false, false), 1.0);
+        ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 3, 50);
+        require(result.winnerShipId.equals("A"),
+                "in-flight direct hull damage must still land after target room was destroyed");
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.ROOM_DESTROYED)
+                        && result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED
+                        && e.message.contains("Direct hull damage 1.0")),
+                "room destruction must not cancel a projectile already in flight");
+    }
+
+    private static void appliesCommunityArmorFormulaOnlyWhenEnabled() {
+        BattleShipModel.Room reactor = new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1,
+                -1, 1, 10, null, "", null);
+        BattleShipModel.Room gun = new BattleShipModel.Room("gun", "Bolter", "Weapon", 5, 1, 0, 1, 1,
+                1, 1, null, null, 1, "target", new BattleShipModel.Weapon(1, 0, 10.0, 0, 1.0, "system", 1));
+        BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(reactor, gun));
+        BattleShipModel.Room target = new BattleShipModel.Room("target", "Shield Generator", "Defence", 14, 0, 0, 1, 1,
+                0, 1, null, 100, 1, 2, 22.0, "", null, Collections.<BattleShipModel.AiRow>emptyList());
+        BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(target),
+                new BattleShipModel.BattleFlags(null, false, false, false, false, null, null, true), 10.0);
+        ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 2, 50);
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED
+                        && e.message.contains("Community armor approximation applied (A=44.0)")),
+                "two Armor Lv16 blocks must use A=44 only when community formula is enabled");
+
+        BattleShipModel noOptInDefender = new BattleShipModel("C", "NoOptIn", Collections.singletonList(target),
+                new BattleShipModel.BattleFlags(null, false, false, false, false), 10.0);
+        ShipBattleEngine.Result noOptIn = new ShipBattleEngine().simulate(attacker, noOptInDefender, 2, 50);
+        require(noOptIn.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.UNSUPPORTED_MECHANIC
+                        && e.message.contains("community formula opt-in")),
+                "armor formula must not be silently assumed when opt-in is disabled");
+        require(noOptIn.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED),
+                "system damage against armored target must not use an unselected formula");
     }
 
 }

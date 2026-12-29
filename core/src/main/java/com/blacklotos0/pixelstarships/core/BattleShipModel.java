@@ -29,17 +29,24 @@ public final class BattleShipModel {
     public static final class BattleFlags {
         public final Boolean specialPowerAvailable, ownShieldActive, ownCloakActive, enemyShieldActive, enemyCloakActive;
         public final Double ownShieldPercent, enemyShieldPercent;
+        public final boolean applyCommunityArmorFormula;
         public BattleFlags(Boolean specialPowerAvailable,Boolean ownShieldActive,Boolean ownCloakActive,
                            Boolean enemyShieldActive,Boolean enemyCloakActive) {
-            this(specialPowerAvailable,ownShieldActive,ownCloakActive,enemyShieldActive,enemyCloakActive,null,null);
+            this(specialPowerAvailable,ownShieldActive,ownCloakActive,enemyShieldActive,enemyCloakActive,null,null,false);
         }
         public BattleFlags(Boolean specialPowerAvailable,Boolean ownShieldActive,Boolean ownCloakActive,
                            Boolean enemyShieldActive,Boolean enemyCloakActive,Double ownShieldPercent,Double enemyShieldPercent) {
+            this(specialPowerAvailable,ownShieldActive,ownCloakActive,enemyShieldActive,enemyCloakActive,ownShieldPercent,enemyShieldPercent,false);
+        }
+        public BattleFlags(Boolean specialPowerAvailable,Boolean ownShieldActive,Boolean ownCloakActive,
+                           Boolean enemyShieldActive,Boolean enemyCloakActive,Double ownShieldPercent,Double enemyShieldPercent,
+                           boolean applyCommunityArmorFormula) {
             if(ownShieldPercent!=null && (ownShieldPercent<0 || ownShieldPercent>100)) throw new IllegalArgumentException("Own shield percent must be 0..100");
             if(enemyShieldPercent!=null && (enemyShieldPercent<0 || enemyShieldPercent>100)) throw new IllegalArgumentException("Enemy shield percent must be 0..100");
             this.specialPowerAvailable=specialPowerAvailable; this.ownShieldActive=ownShieldActive;
             this.ownCloakActive=ownCloakActive; this.enemyShieldActive=enemyShieldActive; this.enemyCloakActive=enemyCloakActive;
             this.ownShieldPercent=ownShieldPercent; this.enemyShieldPercent=enemyShieldPercent;
+            this.applyCommunityArmorFormula=applyCommunityArmorFormula;
         }
         public static BattleFlags unknown() { return new BattleFlags(null,null,null,null,null); }
     }
@@ -49,22 +56,30 @@ public final class BattleShipModel {
         public final int level, x, y, width, height, requestedPower, priority;
         public final Integer generatorOutput, hitPoints;
         public final int maxPower;
+        public final Integer adjacentArmorBlocks;
+        public final Double armorPerBlock;
         public final Weapon weapon;
         public final List<AiRow> aiRows;
         public Room(String id,String name,String type,int level,int x,int y,int width,int height,
                     int requestedPower,int priority,Integer generatorOutput,Integer hitPoints,
                     String targetRoomId,Weapon weapon) {
-            this(id,name,type,level,x,y,width,height,requestedPower,priority,generatorOutput,hitPoints,-1,targetRoomId,weapon,Collections.<AiRow>emptyList());
+            this(id,name,type,level,x,y,width,height,requestedPower,priority,generatorOutput,hitPoints,-1,null,null,targetRoomId,weapon,Collections.<AiRow>emptyList());
         }
         public Room(String id,String name,String type,int level,int x,int y,int width,int height,
                     int requestedPower,int priority,Integer generatorOutput,Integer hitPoints,int maxPower,
                     String targetRoomId,Weapon weapon) {
             this(id,name,type,level,x,y,width,height,requestedPower,priority,generatorOutput,hitPoints,maxPower,
-                    targetRoomId,weapon,Collections.<AiRow>emptyList());
+                    null,null,targetRoomId,weapon,Collections.<AiRow>emptyList());
         }
         public Room(String id,String name,String type,int level,int x,int y,int width,int height,
                     int requestedPower,int priority,Integer generatorOutput,Integer hitPoints,int maxPower,
                     String targetRoomId,Weapon weapon,List<AiRow> aiRows) {
+            this(id,name,type,level,x,y,width,height,requestedPower,priority,generatorOutput,hitPoints,maxPower,
+                    null,null,targetRoomId,weapon,aiRows);
+        }
+        public Room(String id,String name,String type,int level,int x,int y,int width,int height,
+                    int requestedPower,int priority,Integer generatorOutput,Integer hitPoints,int maxPower,
+                    Integer adjacentArmorBlocks,Double armorPerBlock,String targetRoomId,Weapon weapon,List<AiRow> aiRows) {
             if (id==null || id.trim().isEmpty()) throw new IllegalArgumentException("Room id is required");
             if (name==null || name.trim().isEmpty()) throw new IllegalArgumentException("Room name is required");
             if (level<0 || x<0 || y<0 || width<0 || height<0 || requestedPower < -1) throw new IllegalArgumentException("Invalid room geometry or power");
@@ -73,7 +88,10 @@ public final class BattleShipModel {
             this.id=id.trim(); this.name=name.trim(); this.type=type==null?"":type.trim(); this.level=level;
             this.x=x; this.y=y; this.width=width; this.height=height; this.requestedPower=requestedPower;
             if (maxPower < -1) throw new IllegalArgumentException("Invalid maximum power");
+            if(adjacentArmorBlocks!=null && adjacentArmorBlocks<0)throw new IllegalArgumentException("Armor block count cannot be negative");
+            if(armorPerBlock!=null && armorPerBlock<0)throw new IllegalArgumentException("Armor per block cannot be negative");
             this.priority=priority; this.generatorOutput=generatorOutput; this.hitPoints=hitPoints; this.maxPower=maxPower;
+            this.adjacentArmorBlocks=adjacentArmorBlocks; this.armorPerBlock=armorPerBlock;
             this.targetRoomId=targetRoomId==null?"":targetRoomId.trim(); this.weapon=weapon;
             this.aiRows=Collections.unmodifiableList(new ArrayList<>(aiRows==null?Collections.<AiRow>emptyList():aiRows));
         }

@@ -83,6 +83,9 @@ public final class ShipBattleEngine {
         if (ship.rooms.isEmpty()) limitations.add(ship.source.name+": макет не содержит отсеков.");
         for (RuntimeRoom room:ship.rooms.values()) {
             if (room.source.hitPoints==null) limitations.add(ship.source.name+" / "+room.source.name+": HP неизвестно; уничтожение отсека не рассчитывается.");
+            if (room.source.adjacentArmorBlocks==null) limitations.add(ship.source.name+" / "+room.source.name+": adjacent armor geometry unknown.");
+            else if (room.source.adjacentArmorBlocks>0 && room.source.armorPerBlock==null)
+                limitations.add(ship.source.name+" / "+room.source.name+": armor per block unknown for this level.");
             if (room.requestedPower<0 && room.source.generatorOutput==null) limitations.add(ship.source.name+" / "+room.source.name+": роль/мощность неизвестна.");
             if (room.source.weapon!=null && room.source.weapon.damage==null && room.source.weapon.hullDamage==null)
                 limitations.add(ship.source.name+" / "+room.source.name+": system/hull damage неизвестен; попадание не наносит расчётный урон.");
@@ -96,23 +99,46 @@ public final class ShipBattleEngine {
             PendingProjectile projectile=iterator.next(); if(projectile.impactTick>tick)continue;
             RuntimeShip defender=projectile.attackerShipId.equals(a.source.id)?b:a;
             RuntimeRoom target=defender.rooms.get(projectile.targetRoomId);
-            if(target==null || target.destroyed) {
+            if(Boolean.TRUE.equals(defender.source.flags.ownCloakActive)) {
                 events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
-                        EventType.UNSUPPORTED_MECHANIC,"Projectile impact: target absent or already destroyed."));
+                        EventType.PROJECTILE_MISSED,"Active ship Cloak caused the incoming projectile to miss."));
             } else if(random.nextDouble()>projectile.hitChance) {
                 events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
                         EventType.PROJECTILE_MISSED,"Projectile missed using the supplied hit chance."));
             } else {
                 events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
-                        EventType.PROJECTILE_HIT,"Projectile hit."));
-                if(projectile.damage!=null) {
-                    target.hp=Math.max(0.0,target.hp-projectile.damage);
+                        EventType.PROJECTILE_HIT,"Projectile reached the ship."));
+                if(projectile.damage!=null && target!=null && !target.destroyed && target.hp>=0) {
+                    Double appliedDamage=projectile.damage;
+                    if(target.source.adjacentArmorBlocks==null) {
+                        appliedDamage=null;
+                        events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
+                                EventType.UNSUPPORTED_MECHANIC,"Adjacent armor geometry is unknown; System Damage was not applied."));
+                    } else if(target.source.adjacentArmorBlocks>0) {
+                        if(!defender.source.flags.applyCommunityArmorFormula || target.source.armorPerBlock==null) {
+                            appliedDamage=null;
+                            events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
+                                    EventType.UNSUPPORTED_MECHANIC,"Armored target requires known per-block armor and explicit community formula opt-in."));
+                        } else {
+                            double armor=target.source.adjacentArmorBlocks*target.source.armorPerBlock;
+                            appliedDamage=projectile.damage*100.0/(100.0+armor);
+                        }
+                    }
+                    if(appliedDamage!=null) {
+                        target.hp=Math.max(0.0,target.hp-appliedDamage);
+                        String detail="System damage "+appliedDamage+"; target HP "+target.hp+".";
+                        if(target.source.adjacentArmorBlocks>0) detail+=" Community armor approximation applied (A="+
+                                (target.source.adjacentArmorBlocks*target.source.armorPerBlock)+").";
+                        events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
+                                EventType.DAMAGE_APPLIED,detail));
+                        if(target.hp<=0.0000001) { target.destroyed=true; events.add(new Event(tick,projectile.attackerShipId,
+                                projectile.sourceRoomId,projectile.targetRoomId,EventType.ROOM_DESTROYED,"Room destroyed.")); }
+                    }
+                } else if(projectile.damage!=null) {
                     events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
-                            EventType.DAMAGE_APPLIED,"System damage "+projectile.damage+"; target HP "+target.hp+"."));
-                    if(target.hp<=0.0000001) { target.destroyed=true; events.add(new Event(tick,projectile.attackerShipId,
-                            projectile.sourceRoomId,projectile.targetRoomId,EventType.ROOM_DESTROYED,"Room destroyed.")); }
+                            EventType.UNSUPPORTED_MECHANIC,"Projectile still arrived, but the locked room is destroyed or its HP is unknown."));
                 }
-                if(projectile.hullDamage!=null) {
+                if(projectile.hullDamage!=null && defender.hullHp>=0) {
                     defender.hullHp=Math.max(0.0,defender.hullHp-projectile.hullDamage);
                     events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
                             EventType.DAMAGE_APPLIED,"Direct hull damage "+projectile.hullDamage+"; hull HP "+defender.hullHp+"."));
