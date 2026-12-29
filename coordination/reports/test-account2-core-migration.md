@@ -89,6 +89,12 @@ The task's allowed source/test paths were respected, including the later maintai
 **Impact:** The explicit supported/migratable schema predicate checks could remain unexecuted while the Core self-test reports success.  
 **Action:** Addressed at workflow level without widening the source-file scope. Both Android workflow branches now run the compiled `BattleContextContractTest` directly after Gradle: `java -cp "core/build/classes/java/test:core/build/classes/java/main" com.blacklotos0.pixelstarships.core.BattleContextContractTest`. The PR-head workflow fix is commit `f0207731cbc204ef124215cefb289f300d49d122`; CI execution remains pending.
 
+### F-11 — Android CI attempted public GitHub Release publication on pull-request runs
+**Severity:** Medium (CI side-effect / reliability)  
+**Evidence:** The `Publish public debug APK download` step used `softprops/action-gh-release@v2` without an event/ref condition, although the workflow triggers on both `push` and `pull_request`. The live pre-fix PR CI runs were observed reaching that release-publication step.  
+**Impact:** Unreviewed pull-request builds could attempt to create or update public releases/tags, and PR verification depended on a release-publishing action that is not needed to validate the build.  
+**Action:** Addressed at workflow level. Both branches now gate public release publication to `push` on `refs/heads/main`; pull-request builds still publish the normal Actions artifact but skip public release creation. PR-head workflow commit: `988e41a925e38217871a76740cf7f55079aca7aa`. CI confirmation is pending.
+
 ## Verification
 
 - Final scope review against Issue #15 found and corrected an initial test-path deviation: schema policy assertions now live in the explicitly allowed `BattleContextContractTest.java`; `CoreSelfTest.java` has no task diff.
@@ -112,9 +118,11 @@ The task's allowed source/test paths were respected, including the later maintai
 
 
 
+
+
 ### Latest CI status — 2026-12-29
 
-- PR #24 head workflow now invokes `:core:selfTest`, `:app:testDebugUnitTest`, and `:app:assembleDebug`, then directly executes the compiled `BattleContextContractTest` main class. The corresponding PR-head workflow commit is `f0207731cbc204ef124215cefb289f300d49d122`.
-- The previous Android CI run [#52590652613](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52590652613) predates the PR-head workflow correction and still showed the old step name; it is not evidence for app tests or the explicit schema contract test.
-- A fresh run for the latest PR-head workflow commit is required. Verify its step and log output, and verify the seven JUnit tests and schema contract command both exit successfully.
-- Coordination Guard runs for the updated shared claim/report remain pending confirmation. The migration claim remains `active`; PR #24 remains open and draft. No merge has been performed.
+- PR #24 head workflow now runs Core self-tests, app JVM migration tests, the explicit `BattleContextContractTest` main, and debug APK assembly. It also skips public GitHub Release publication on pull-request events; that side effect is now limited to pushes on `main`.
+- PR-head workflow commits: `f0207731cbc204ef124215cefb289f300d49d122` (schema contract execution) and `988e41a925e38217871a76740cf7f55079aca7aa` (release-step guard).
+- The latest Android CI run for PR head `f0207731cbc204ef124215cefb289f300d49d122` was queued before the release-step guard commit. A fresh run for `988e41a925e38217871a76740cf7f55079aca7aa` must be inspected before verification can be claimed.
+- Older in-progress Android runs used the previous PR workflow and reached the public-release step; they are not evidence for the corrected test sequence. The migration claim remains `active`; PR #24 remains open and draft. No merge has been performed.
