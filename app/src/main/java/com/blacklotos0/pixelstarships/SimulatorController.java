@@ -5,6 +5,7 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 
 import com.blacklotos0.pixelstarships.core.BattleSimulator;
+import com.blacklotos0.pixelstarships.core.BattleContext;
 import com.blacklotos0.pixelstarships.core.CrewCandidate;
 import com.blacklotos0.pixelstarships.core.SimulationResult;
 import org.json.JSONArray;
@@ -190,11 +191,6 @@ private void simulate() {
                     String firstName = label.substring(0, separator);
                     String secondName = label.substring(separator + 3);
                     contexts.put(BattleSimulator.crewKey(firstName, secondName),
-                            new BattleContext(attack, defense, enemyAttack, enemyDefense,
-                                    result.getEstimatedWinRate()));
-                }
-                if (names.length == 2) {
-                    contexts.put(BattleSimulator.crewKey(names[0], names[1]),
                             new BattleContext(attack, defense, enemyAttack, enemyDefense,
                                     result.getEstimatedWinRate()));
                 }
