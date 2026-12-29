@@ -74,7 +74,7 @@ class CoordinationGuardTests(unittest.TestCase):
         self.assertTrue(any("status must be one of" in item for item in result["errors"]))
 
     def test_absolute_and_traversal_paths_are_rejected(self):
-        for invalid in ("/etc/passwd", "../secret.txt", "src/../../secret", "C:\\temp\\x"):
+        for invalid in ("/etc/passwd", "../secret.txt", "src/../../secret", r"C:\\temp\\x"):
             with self.subTest(path=invalid):
                 self.write_claim("task-alpha", paths=[invalid])
                 result = guard.validate_board(self.board)
