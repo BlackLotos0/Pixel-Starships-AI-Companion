@@ -62,6 +62,55 @@ def main():
             "predicted_battles": sum(1 for _, p in values if p is not None),
         })
 
+    # Compare crew only inside exactly matching battle contexts. This avoids
+    # mixing easy and difficult matchups into one apparent crew ranking.
+    context_groups = defaultdict(list)
+    context_missing = 0
+    context_fields = ("your_attack", "your_defense", "enemy_attack", "enemy_defense")
+    for item, probability in records:
+        context = item.get("model_context")
+        if not isinstance(context, dict) or any(
+            isinstance(context.get(field), bool) or not isinstance(context.get(field), int)
+            or not 0 <= context[field] <= 100 for field in context_fields
+        ):
+            context_missing += 1
+            continue
+        context_key = (item["rules"],) + tuple(context[field] for field in context_fields)
+        context_groups[context_key].append(item)
+
+    matched_context_comparisons = []
+    candidate_tests = []
+    for key, values in sorted(context_groups.items(), key=lambda pair: pair[0]):
+        by_crew = defaultdict(list)
+        for item in values:
+            by_crew[item["crew"]].append(item)
+        if len(by_crew) < 2:
+            continue
+        crew_results = []
+        for crew, battles in sorted(by_crew.items()):
+            wins = sum(1 for battle in battles if battle["won"])
+            crew_results.append({
+                "crew": crew, "battles": len(battles), "wins": wins,
+                "losses": len(battles) - wins,
+                "observed_win_rate": round(wins / len(battles), 4),
+            })
+        eligible = all(result["battles"] >= 5 for result in crew_results)
+        matched_context_comparisons.append({
+            "rules": key[0], "your_attack": key[1], "your_defense": key[2],
+            "enemy_attack": key[3], "enemy_defense": key[4],
+            "crew_results": crew_results,
+            "eligible_for_descriptive_comparison": eligible,
+            "minimum_battles_per_crew": min(result["battles"] for result in crew_results),
+        })
+        candidate_tests.append({
+            "rules": key[0],
+            "context": {"your_attack": key[1], "your_defense": key[2], "enemy_attack": key[3], "enemy_defense": key[4]},
+            "crew_candidates": [result["crew"] for result in crew_results],
+            "existing_battles_per_crew": {result["crew"]: result["battles"] for result in crew_results},
+            "status": "enough_data_for_descriptive_comparison" if eligible else "needs_more_observations",
+            "recommendation": "Run controlled simulator comparisons with the same context; observed outcomes alone do not prove a crew caused the difference.",
+        })
+
     predicted = [(item, p) for item, p in records if p is not None]
     brier = None
     calibration = []
@@ -104,13 +153,18 @@ def main():
         "brier_score": brier,
         "calibration_buckets": calibration,
         "crew_rule_combinations": combinations,
+        "context_matched_crew_comparisons": matched_context_comparisons,
+        "candidate_simulator_tests": candidate_tests,
+        "records_without_complete_numeric_battle_context": context_missing,
         "surprising_outcomes": surprises[:100],
         "invalid_records": invalid[:100],
         "limitations": [
             "Aggregates describe only uploaded records; they do not establish causation.",
             "Crew combinations with small sample counts are descriptive, not reliable rankings.",
             "Missing model probabilities are not inferred or reconstructed.",
-            "No room, ship, equipment or battle mechanics are inferred from absent fields."
+            "No room, ship, equipment or battle mechanics are inferred from absent fields.",
+            "Context-matched crew comparisons require identical rules and identical recorded attack/defense inputs.",
+            "A candidate simulator test is a hypothesis only; it is not an automatic training update or a causal claim."
         ]
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
