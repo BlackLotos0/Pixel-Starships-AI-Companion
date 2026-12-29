@@ -96,3 +96,10 @@
 - PR #4 перенесён выборочно; удаления crew-learning не приняты.
 - `main`, PR #24 и PR #33 не изменялись и не вливались.
 - Интеграционная ветка пока не готова к merge: emulator smoke test и согласование build-файлов с активным claim ещё не завершены.
+
+
+## INT-15 — Android emulator smoke-test fails after emulator boot
+- **Evidence:** Android CI run `52600509769`, job `162764885652`, step 14 (`Install and launch APK on Android emulator`) ended with `failure` at `2026-12-29T19:58:38Z`. The log shows `Emulator booted.` after `adb shell getprop sys.boot_completed` returned `1`. The action then attempted `adb shell settings put global window_animation_scale 0.0` and received `cmd: Failure calling service settings: Failed transaction (2147483646)`. The step terminated with `adb` exit code 2.
+- **Consequence:** APK compilation, core self-test, app unit tests, BattleContext contract verification, and APK metadata/signature verification passed, but the emulator install/launch smoke test did not complete. Runtime startup is therefore not yet validated by CI.
+- **Proposed resolution:** Coordinate with the owner of `.github/workflows/android.yml` before changing the workflow. Investigate disabling the emulator action's automatic animation-setting step or adding a bounded ADB service-readiness/retry workaround; then rerun the Android CI and require the emulator step to pass. Do not treat emulator boot alone as a successful app launch.
+- **Status:** Open — failure diagnosed; no workflow change made because `.github/workflows/android.yml` is covered by another active coordination claim.
