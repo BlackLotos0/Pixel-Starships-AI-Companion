@@ -44,7 +44,7 @@ Each row contains:
 
 ## History scope
 
-History is matched by the exact ordered C/A script key and active ship profile. Null or malformed rows are represented by an explicit <null-row> marker in the script key so they cannot collide with a shorter script. If exactly two crew IDs are selected, the statistics are further filtered to that unordered pair.
+History is matched by the exact ordered C/A script key and active ship profile. Null or malformed rows are represented by an explicit <null-row> marker in the script key so they cannot collide with a shorter script. When a condition/action code is blank, the normalized saved label is included as a length-prefixed fallback; non-empty catalogue codes remain authoritative. If exactly two crew IDs are selected, the statistics are further filtered to that unordered pair.
 
 Records without a saved profile, without a valid pair of official crew IDs, or without a boolean won value are excluded from win/loss counts and reported separately. They are never silently assigned to the current profile or treated as losses.
 

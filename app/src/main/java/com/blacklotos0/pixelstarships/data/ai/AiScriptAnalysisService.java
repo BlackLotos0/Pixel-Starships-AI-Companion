@@ -78,12 +78,26 @@ public final class AiScriptAnalysisService {
                 key.append("<null-row>\n");
                 continue;
             }
-            key.append(command.optString("condition_code", "").trim())
-                    .append("->")
-                    .append(command.optString("action_code", "").trim())
-                    .append('\n');
+            appendHistoryKeyPart(key, command.optString("condition_code", ""),
+                    command.optString("condition_name", ""), "condition");
+            key.append("->");
+            appendHistoryKeyPart(key, command.optString("action_code", ""),
+                    command.optString("action_name", ""), "action");
+            key.append('\n');
         }
         return key.toString();
+    }
+
+    private static void appendHistoryKeyPart(StringBuilder key, String code, String savedName, String kind) {
+        String normalizedCode = code == null ? "" : code.trim();
+        if (!normalizedCode.isEmpty()) {
+            key.append(normalizedCode);
+            return;
+        }
+        String normalizedName = savedName == null ? "" : savedName.trim()
+                .toLowerCase(java.util.Locale.ROOT).replace('ё', 'е').replaceAll("\\s+", " ");
+        key.append("<missing-").append(kind).append("-code:")
+                .append(normalizedName.length()).append(':').append(normalizedName).append('>');
     }
 
     public static final class AnalysisReport {

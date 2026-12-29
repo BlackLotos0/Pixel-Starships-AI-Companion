@@ -99,6 +99,14 @@ public class AiScriptAnalysisServiceTest {
         assertEquals("C001->A001\nC002->A002\n", AiScriptAnalysisService.scriptKey(script));
     }
 
+    @Test public void historyKeyDistinguishesMissingCodesBySavedName() throws Exception {
+        JSONArray first = new JSONArray().put(new JSONObject()
+                .put("condition_name", "None").put("action_name", "Set No Target"));
+        JSONArray second = new JSONArray().put(new JSONObject()
+                .put("condition_name", "Enemy Shields").put("action_name", "Set No Target"));
+        assertNotEquals(AiScriptAnalysisService.scriptKey(first), AiScriptAnalysisService.scriptKey(second));
+    }
+
     @Test public void historyKeyPreservesMalformedRowPositions() throws Exception {
         JSONArray script = new JSONArray()
                 .put(new JSONObject().put("condition_code", "C001").put("action_code", "A001"))
