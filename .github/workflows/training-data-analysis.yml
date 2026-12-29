@@ -1,0 +1,35 @@
+name: Analyze battle training data
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'training-data/battles/**/*.json'
+      - 'scripts/analyze_training_data.py'
+      - '.github/workflows/training-data-analysis.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate records and build aggregate report
+        run: python scripts/analyze_training_data.py
+      - name: Commit updated analysis
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add training-data/analysis/latest.json
+          if git diff --cached --quiet; then
+            echo 'No analysis changes.'
+          else
+            git commit -m 'Update battle training analysis'
+            git push
+          fi
