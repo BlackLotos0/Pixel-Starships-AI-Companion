@@ -1,9 +1,12 @@
 package com.blacklotos0.pixelstarships;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.widget.ArrayAdapter;
 import android.widget.AutoCompleteTextView;
 import android.widget.Button;
+import android.widget.EditText;
+import android.widget.Spinner;
 import android.widget.LinearLayout;
 import android.view.Gravity;
 import android.widget.TextView;
@@ -23,6 +26,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 /** Owns the AI rule editor UI and its existing profile-backed script format. */
@@ -38,6 +42,10 @@ final class AiEditorController {
     private AutoCompleteTextView actionSelector;
     private TextView rulesSummary;
     private LinearLayout commandList;
+    private Spinner scenarioSelector;
+    private final List<Scenario> scenarios = new ArrayList<>();
+    private String activeScenarioId = "default";
+    private boolean refreshingScenarioSelector;
     private JSONArray currentScript = new JSONArray();
     private AiRuleCatalog catalog = new AiRuleCatalog(Collections.emptyList());
 
@@ -48,6 +56,27 @@ final class AiEditorController {
     LinearLayout createView() {
         LinearLayout page = new LinearLayout(activity); page.setOrientation(LinearLayout.VERTICAL);
         addHeading(page, "Конструктор ИИ");
+        LinearLayout scenarioRow = new LinearLayout(activity);
+        scenarioRow.setOrientation(LinearLayout.HORIZONTAL);
+        page.addView(scenarioRow);
+        scenarioSelector = new Spinner(activity);
+        scenarioRow.addView(scenarioSelector, new LinearLayout.LayoutParams(0, -2, 1f));
+        Button newScenario = new Button(activity);
+        newScenario.setText("+ Сценарий");
+        scenarioRow.addView(newScenario, new LinearLayout.LayoutParams(-2, -2));
+        scenarioSelector.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, android.view.View view, int position, long id) {
+                if (refreshingScenarioSelector || position < 0 || position >= scenarios.size()) return;
+                Scenario selected = scenarios.get(position);
+                if (selected.id.equals(activeScenarioId)) return;
+                activeScenarioId = selected.id;
+                preferences.putString(PROFILE_PREFERENCES, preferences.profileKey(activeProfile(), "active_ai_scenario"), activeScenarioId);
+                loadAiScript(); renderAiScript();
+                status.accept("Открыт сценарий «" + selected.name + "».");
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+        });
+        newScenario.setOnClickListener(view -> promptCreateScenario());
         conditionSelector = addAutocomplete(page, "Условие из каталога игры");
         actionSelector = addAutocomplete(page, "Действие из каталога игры");
         Button append = addButton(page, "Добавить выбранную команду");
@@ -56,13 +85,14 @@ final class AiEditorController {
         commandList = new LinearLayout(activity); commandList.setOrientation(LinearLayout.VERTICAL); page.addView(commandList);
         Button clear = addButton(page, "Очистить сценарий ИИ");
         clear.setOnClickListener(view -> clearAiScript());
+        loadScenarioList();
         loadAiCatalog(); loadAiScript(); renderAiScript();
         return page;
     }
 
     AiRuleCatalog getCatalog() { return catalog; }
 
-    void onProfileChanged() { loadAiScript(); renderAiScript(); }
+    void onProfileChanged() { loadScenarioList(); loadAiScript(); renderAiScript(); }
 
     List<StrategyAnalyzer.Rule> getRules() {
         List<StrategyAnalyzer.Rule> rules = new ArrayList<>();
@@ -75,7 +105,11 @@ final class AiEditorController {
         return rules;
     }
 
-    String currentScriptKey() { return StrategyAnalyzer.scenarioKey(getRules()); }
+    String currentScriptKey() {
+        return "default".equals(activeScenarioId)
+                ? StrategyAnalyzer.scenarioKey(getRules())
+                : "profile:" + activeProfile() + ":scenario:" + activeScenarioId;
+    }
 
     private AutoCompleteTextView addAutocomplete(LinearLayout page, String label) {
         TextView caption = new TextView(activity); caption.setText(label);
@@ -114,7 +148,8 @@ final class AiEditorController {
 
     private void loadAiScript() {
         String profile = activeProfile();
-        String serialized = preferences.getString(PROFILE_PREFERENCES, preferences.profileKey(profile, "ai_script"), "[]");
+        String serialized = preferences.getString(PROFILE_PREFERENCES,
+                preferences.profileKey(profile, activeScriptStorageKey()), "[]");
         try { currentScript = new JSONArray(serialized); }
         catch (JSONException error) {
             currentScript = new JSONArray(); status.accept("Не удалось прочитать сценарий ИИ профиля «" + profile + "»: " + error.getMessage());
@@ -138,7 +173,8 @@ final class AiEditorController {
     }
 
     private void renderAiScript() {
-        rulesSummary.setText("Профиль: " + activeProfile() + "\nКоманд: " + currentScript.length());
+        rulesSummary.setText("Профиль: " + activeProfile() + " • Сценарий: " + activeScenarioName()
+                + "\nКоманд: " + currentScript.length());
         commandList.removeAllViews();
         for (int i = 0; i < currentScript.length(); i++) {
             final int index = i;
@@ -203,7 +239,104 @@ final class AiEditorController {
     }
 
     private void persistAiScript() {
-        preferences.putString(PROFILE_PREFERENCES, preferences.profileKey(activeProfile(), "ai_script"), currentScript.toString());
+        preferences.putString(PROFILE_PREFERENCES,
+                preferences.profileKey(activeProfile(), activeScriptStorageKey()), currentScript.toString());
+    }
+
+    private String activeScriptStorageKey() {
+        return "default".equals(activeScenarioId) ? "ai_script" : "ai_scenario_" + activeScenarioId;
+    }
+
+    private String activeScenarioName() {
+        for (Scenario scenario : scenarios) if (scenario.id.equals(activeScenarioId)) return scenario.name;
+        return "Основной";
+    }
+
+    private void loadScenarioList() {
+        scenarios.clear();
+        scenarios.add(new Scenario("default", "Основной"));
+        String raw = preferences.getString(PROFILE_PREFERENCES,
+                preferences.profileKey(activeProfile(), "ai_scenarios"), "[]");
+        try {
+            JSONArray saved = new JSONArray(raw);
+            for (int i = 0; i < saved.length(); i++) {
+                JSONObject item = saved.optJSONObject(i);
+                if (item == null) continue;
+                String id = item.optString("id", "").trim();
+                String name = item.optString("name", "").trim();
+                if (id.isEmpty() || name.isEmpty() || "default".equals(id)) continue;
+                scenarios.add(new Scenario(id, name));
+            }
+        } catch (JSONException error) {
+            status.accept("Не удалось прочитать список сценариев: " + error.getMessage());
+        }
+        activeScenarioId = preferences.getString(PROFILE_PREFERENCES,
+                preferences.profileKey(activeProfile(), "active_ai_scenario"), "default");
+        boolean exists = false;
+        for (Scenario scenario : scenarios) if (scenario.id.equals(activeScenarioId)) exists = true;
+        if (!exists) activeScenarioId = "default";
+        refreshScenarioSelector();
+    }
+
+    private void refreshScenarioSelector() {
+        if (scenarioSelector == null) return;
+        List<String> labels = new ArrayList<>();
+        int selected = 0;
+        for (int i = 0; i < scenarios.size(); i++) {
+            Scenario scenario = scenarios.get(i);
+            labels.add(scenario.name);
+            if (scenario.id.equals(activeScenarioId)) selected = i;
+        }
+        refreshingScenarioSelector = true;
+        scenarioSelector.setAdapter(new ArrayAdapter<>(activity,
+                android.R.layout.simple_spinner_dropdown_item, labels));
+        scenarioSelector.setSelection(selected);
+        refreshingScenarioSelector = false;
+    }
+
+    private void promptCreateScenario() {
+        EditText nameInput = new EditText(activity);
+        nameInput.setSingleLine(true);
+        nameInput.setHint("Например: Щит и ремонт");
+        new AlertDialog.Builder(activity).setTitle("Новый сценарий ИИ")
+                .setView(nameInput).setNegativeButton("Отмена", null)
+                .setPositiveButton("Создать", (dialog, which) -> {
+                    String name = nameInput.getText().toString().trim();
+                    if (name.isEmpty()) { status.accept("Укажите название сценария."); return; }
+                    for (Scenario scenario : scenarios) {
+                        if (scenario.name.equalsIgnoreCase(name)) {
+                            status.accept("Сценарий с таким названием уже существует."); return;
+                        }
+                    }
+                    String id = UUID.randomUUID().toString();
+                    scenarios.add(new Scenario(id, name));
+                    persistScenarioList();
+                    activeScenarioId = id;
+                    preferences.putString(PROFILE_PREFERENCES,
+                            preferences.profileKey(activeProfile(), "active_ai_scenario"), id);
+                    currentScript = new JSONArray();
+                    persistAiScript();
+                    refreshScenarioSelector();
+                    renderAiScript();
+                    status.accept("Создан пустой сценарий «" + name + "».");
+                }).show();
+    }
+
+    private void persistScenarioList() {
+        JSONArray array = new JSONArray();
+        for (Scenario scenario : scenarios) {
+            if ("default".equals(scenario.id)) continue;
+            JSONObject item = new JSONObject();
+            try { item.put("id", scenario.id); item.put("name", scenario.name); array.put(item); }
+            catch (JSONException error) { status.accept("Не удалось сохранить сценарии: " + error.getMessage()); return; }
+        }
+        preferences.putString(PROFILE_PREFERENCES,
+                preferences.profileKey(activeProfile(), "ai_scenarios"), array.toString());
+    }
+
+    private static final class Scenario {
+        final String id; final String name;
+        Scenario(String id, String name) { this.id = id; this.name = name; }
     }
 
     private String activeProfile() {
