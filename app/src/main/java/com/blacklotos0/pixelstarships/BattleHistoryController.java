@@ -464,6 +464,7 @@ JSONArray getHistory() throws org.json.JSONException {
                         continue;
                     }
                     copy.put("ctx", context);
+                    copy.remove("model_context");
                     Double oldPrediction = readProbability(legacy, "model_win_probability");
                     if (oldPrediction != null && !copy.has("predicted")) copy.put("predicted", oldPrediction);
                 }
