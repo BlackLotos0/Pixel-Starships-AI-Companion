@@ -43,7 +43,7 @@ final class SimulatorController {
     private Spinner opponentShipSpinner;
     private EditText battleDurationInput;
     private Spinner specialPowerStateInput, ownShieldStateInput, ownCloakStateInput, enemyShieldStateInput, enemyCloakStateInput;
-    private EditText ownShieldPercentInput, enemyShieldPercentInput;
+    private EditText ownShieldPercentInput, enemyShieldPercentInput, ownHullHpInput, enemyHullHpInput;
     private final List<JSONObject> opponentShips = new ArrayList<>();
     private EditText crewInput;
     private EditText newCrewMemberInput;
@@ -86,6 +86,8 @@ final class SimulatorController {
         enemyCloakStateInput = addBattleStateSpinner(page, "Противник: cloak", new String[]{"Неизвестно", "Активен", "Не активен"});
         ownShieldPercentInput = host.addField(page, "Ваш щит: процент 0–100 (если известен)", "", true);
         enemyShieldPercentInput = host.addField(page, "Щит противника: процент 0–100 (если известен)", "", true);
+        ownHullHpInput = host.addField(page, "Ваш Hull HP (если известен)", "", true);
+        enemyHullHpInput = host.addField(page, "Hull HP противника (если известен)", "", true);
         Button run = host.addButton(page, "Запустить симуляцию двух кораблей");
         refreshOpponentShips();
         run.setOnClickListener(view -> runShipBattle());
@@ -100,6 +102,12 @@ final class SimulatorController {
     private static Boolean battleTriState(Spinner spinner) {
         if(spinner==null || spinner.getSelectedItemPosition()==0)return null;
         return spinner.getSelectedItemPosition()==1;
+    }
+    private static Double optionalPositiveNumber(EditText input) {
+        if(input==null || input.getText().toString().trim().isEmpty())return null;
+        double value=Double.parseDouble(input.getText().toString().trim().replace(',', '.'));
+        if(value<=0)throw new IllegalArgumentException("HP must be positive");
+        return value;
     }
     private static Double battlePercent(EditText input) {
         if(input==null || input.getText().toString().trim().isEmpty())return null;
@@ -145,15 +153,18 @@ final class SimulatorController {
                     new com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags(
                             battleTriState(specialPowerStateInput), ownShieldActive, battleTriState(ownCloakStateInput),
                             enemyShieldActive, battleTriState(enemyCloakStateInput), ownShieldPercent, enemyShieldPercent);
-            BattleSnapshotMapper.Result first = mapper.map(own, "ship-A", activeAi, ownFlags);
-            BattleSnapshotMapper.Result second = mapper.map(opponentShips.get(selected), "ship-B");
+            Double ownHullHp = optionalPositiveNumber(ownHullHpInput);
+            Double enemyHullHp = optionalPositiveNumber(enemyHullHpInput);
+            BattleSnapshotMapper.Result first = mapper.map(own, "ship-A", activeAi, ownFlags, ownHullHp);
+            BattleSnapshotMapper.Result second = mapper.map(opponentShips.get(selected), "ship-B", null,
+                    com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags.unknown(), enemyHullHp);
             com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result battle =
                     new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship, second.ship, seconds * 40, 50);
             StringBuilder report = new StringBuilder("БОЙ ДВУХ КОРАБЛЕЙ\n")
                     .append("AI строк первого корабля: ").append(activeAi == null ? 0 : activeAi.length()).append("; AI второго корабля не подключён.\n")
                     .append(first.ship.name).append(" против ").append(second.ship.name).append("\n")
                     .append("Тиков: ").append(battle.ticksRun).append(" (40 тиков/с).\n")
-                    .append("Победитель: ").append(battle.winnerShipId == null ? "не определён (нет Hull HP/условия победы)" : battle.winnerShipId).append("\n")
+                    .append("Победитель: ").append(battle.winnerShipId == null ? (battle.draw ? "ничья" : "не определён (Hull HP не задан или лимит времени)" ) : battle.winnerShipId).append("\n")
                     .append("Событий: ").append(battle.events.size()).append("\n");
             for (String limitation : first.limitations) report.append("[Корабль A] ").append(limitation).append("\n");
             for (String limitation : second.limitations) report.append("[Корабль B] ").append(limitation).append("\n");

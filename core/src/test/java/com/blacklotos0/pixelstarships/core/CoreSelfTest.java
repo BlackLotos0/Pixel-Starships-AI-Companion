@@ -43,6 +43,7 @@ public final class CoreSelfTest {
         executesUniqueEnemyRoomTargetAction();
         evaluatesShieldPercentageAiConditions();
         preservesAndReallocatesPartialEnergyAcrossTicks();
+        resolvesDirectHullDamageAndWinner();
         System.out.println("Core self-tests passed.");
     }
 
@@ -656,6 +657,24 @@ public final class CoreSelfTest {
         require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_ALLOCATED
                         && e.roomId.equals("low") && e.message.contains("increased to 2")),
                 "released power must fill the existing partial allocation without resetting other rooms");
+    }
+
+    private static void resolvesDirectHullDamageAndWinner() {
+        BattleShipModel.Room reactor = new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1,
+                -1, 1, 10, null, "", null);
+        BattleShipModel.Room launcher = new BattleShipModel.Room("launcher", "Rocket Artillery Launcher", "Weapon", 1, 1, 0, 1, 1,
+                1, 1, null, null, 2, "target", new BattleShipModel.Weapon(1, 0, null, 0, 1.0, "rocket", 1, 2.0));
+        BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(reactor, launcher),
+                BattleShipModel.BattleFlags.unknown(), 10.0);
+        BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(
+                new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1,
+                        -1, 1, 10, null, "", null)), BattleShipModel.BattleFlags.unknown(), 2.0);
+        ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 2, 50);
+        require(result.winnerShipId.equals("A") && !result.durationExpired,
+                "known direct hull damage must end battle when defender Hull HP reaches zero");
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED
+                        && e.message.contains("Direct hull damage 2.0")),
+                "direct hull damage must be tracked separately from room system damage");
     }
 
 }

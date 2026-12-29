@@ -22,17 +22,17 @@ public final class ShipBattleEngine {
     }
     public static final class Result {
         public final int ticksRun; public final String winnerShipId; public final boolean durationExpired;
-        public final List<Event> events; public final List<String> limitations;
-        Result(int ticks,String winner,boolean durationExpired,List<Event> events,List<String> limitations) {
-            this.ticksRun=ticks; this.winnerShipId=winner; this.durationExpired=durationExpired;
+        public final List<Event> events; public final List<String> limitations; public final boolean draw;
+        Result(int ticks,String winner,boolean durationExpired,boolean draw,List<Event> events,List<String> limitations) {
+            this.ticksRun=ticks; this.winnerShipId=winner; this.durationExpired=durationExpired; this.draw=draw;
             this.events=Collections.unmodifiableList(new ArrayList<>(events));
             this.limitations=Collections.unmodifiableList(new ArrayList<>(limitations));
         }
     }
     private static final class PendingProjectile {
-        final String attackerShipId,sourceRoomId,targetRoomId; final int impactTick; final double damage,hitChance;
-        PendingProjectile(String a,String s,String t,int impact,double damage,double chance) {
-            attackerShipId=a;sourceRoomId=s;targetRoomId=t;impactTick=impact;this.damage=damage;hitChance=chance;
+        final String attackerShipId,sourceRoomId,targetRoomId; final int impactTick; final Double damage,hullDamage; final double hitChance;
+        PendingProjectile(String a,String s,String t,int impact,Double damage,Double hullDamage,double chance) {
+            attackerShipId=a;sourceRoomId=s;targetRoomId=t;impactTick=impact;this.damage=damage;this.hullDamage=hullDamage;hitChance=chance;
         }
     }
     private static final class RuntimeRoom {
@@ -41,8 +41,10 @@ public final class ShipBattleEngine {
     }
     private static final class RuntimeShip {
         final BattleShipModel source; final Map<String,RuntimeRoom> rooms=new LinkedHashMap<>();
-        Boolean specialPowerAvailable; boolean energyStateKnown=true;
-        RuntimeShip(BattleShipModel ship) { source=ship; specialPowerAvailable=ship.flags.specialPowerAvailable; for (BattleShipModel.Room room:ship.rooms) rooms.put(room.id,new RuntimeRoom(room)); }
+        Boolean specialPowerAvailable; boolean energyStateKnown=true; double hullHp;
+        RuntimeShip(BattleShipModel ship) { source=ship; specialPowerAvailable=ship.flags.specialPowerAvailable;
+            hullHp=ship.hullHp==null?-1.0:ship.hullHp.doubleValue();
+            for (BattleShipModel.Room room:ship.rooms) rooms.put(room.id,new RuntimeRoom(room)); }
     }
 
     public Result simulate(BattleShipModel attacker,BattleShipModel defender,int durationTicks,int energyCap) {
@@ -62,19 +64,28 @@ public final class ShipBattleEngine {
             allocateEnergy(a,energyCap,tick,events,unknown); allocateEnergy(d,energyCap,tick,events,unknown);
             fireReadyWeapons(a,d,tick,events,unknown,projectiles); fireReadyWeapons(d,a,tick,events,unknown,projectiles);
             resolveProjectiles(projectiles,a,d,tick,events,hitRandom);
+            if(a.hullHp>=0 && d.hullHp>=0 && (a.hullHp<=0 || d.hullHp<=0)) {
+                boolean aDead=a.hullHp<=0, dDead=d.hullHp<=0;
+                String winner=aDead?(dDead?null:d.source.id):d.source.id;
+                boolean draw=aDead && dDead;
+                events.add(new Event(tick,"","","",EventType.BATTLE_FINISHED,draw?"Both hulls destroyed.":"Winner: "+winner));
+                return new Result(tick+1,winner,false,draw,events,limitations);
+            }
         }
         if (unknown[0]) limitations.add("Часть боевых механик пропущена: для них отсутствуют подтверждённые значения.");
         limitations.add("Условие победы не рассчитывается: отсутствует подтверждённая модель Hull HP и завершения боя.");
         events.add(new Event(durationTicks,"","","",EventType.BATTLE_FINISHED,"Достигнут лимит времени симуляции; победитель не определён."));
-        return new Result(durationTicks,null,true,events,limitations);
+        return new Result(durationTicks,null,true,false,events,limitations);
     }
 
     private static void validateShipData(RuntimeShip ship,List<String> limitations) {
+        if (ship.source.hullHp==null) limitations.add(ship.source.name+": Hull HP неизвестно; победитель не может быть определён по Direct Hull Damage.");
         if (ship.rooms.isEmpty()) limitations.add(ship.source.name+": макет не содержит отсеков.");
         for (RuntimeRoom room:ship.rooms.values()) {
             if (room.source.hitPoints==null) limitations.add(ship.source.name+" / "+room.source.name+": HP неизвестно; уничтожение отсека не рассчитывается.");
             if (room.requestedPower<0 && room.source.generatorOutput==null) limitations.add(ship.source.name+" / "+room.source.name+": роль/мощность неизвестна.");
-            if (room.source.weapon!=null && room.source.weapon.damage==null) limitations.add(ship.source.name+" / "+room.source.name+": урон неизвестен; попадания не наносят расчётный урон.");
+            if (room.source.weapon!=null && room.source.weapon.damage==null && room.source.weapon.hullDamage==null)
+                limitations.add(ship.source.name+" / "+room.source.name+": system/hull damage неизвестен; попадание не наносит расчётный урон.");
         }
     }
 
@@ -92,13 +103,20 @@ public final class ShipBattleEngine {
                 events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
                         EventType.PROJECTILE_MISSED,"Projectile missed using the supplied hit chance."));
             } else {
-                target.hp=Math.max(0.0,target.hp-projectile.damage);
                 events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
                         EventType.PROJECTILE_HIT,"Projectile hit."));
-                events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
-                        EventType.DAMAGE_APPLIED,"Damage "+projectile.damage+"; target HP "+target.hp+"."));
-                if(target.hp<=0.0000001) { target.destroyed=true; events.add(new Event(tick,projectile.attackerShipId,
-                        projectile.sourceRoomId,projectile.targetRoomId,EventType.ROOM_DESTROYED,"Room destroyed.")); }
+                if(projectile.damage!=null) {
+                    target.hp=Math.max(0.0,target.hp-projectile.damage);
+                    events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
+                            EventType.DAMAGE_APPLIED,"System damage "+projectile.damage+"; target HP "+target.hp+"."));
+                    if(target.hp<=0.0000001) { target.destroyed=true; events.add(new Event(tick,projectile.attackerShipId,
+                            projectile.sourceRoomId,projectile.targetRoomId,EventType.ROOM_DESTROYED,"Room destroyed.")); }
+                }
+                if(projectile.hullDamage!=null) {
+                    defender.hullHp=Math.max(0.0,defender.hullHp-projectile.hullDamage);
+                    events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
+                            EventType.DAMAGE_APPLIED,"Direct hull damage "+projectile.hullDamage+"; hull HP "+defender.hullHp+"."));
+                }
             }
             iterator.remove();
         }
@@ -351,13 +369,16 @@ public final class ShipBattleEngine {
                 room.reload=room.source.weapon.reloadTicks; room.cooldown=room.source.weapon.cooldownTicks; continue;
             }
             events.add(new Event(tick,attacker.source.id,room.source.id,targetId,EventType.WEAPON_FIRED,"Орудие произвело выстрел."));
-            if (room.source.weapon.damage==null || room.source.weapon.travelTicks==null
-                    || room.source.weapon.hitChance==null || target.hp<0) {
+            boolean roomDamageKnown=room.source.weapon.damage!=null && target.hp>=0;
+            boolean hullDamageKnown=room.source.weapon.hullDamage!=null && defender.hullHp>=0;
+            if ((!roomDamageKnown && !hullDamageKnown) || room.source.weapon.travelTicks==null
+                    || room.source.weapon.hitChance==null) {
                 unknown[0]=true; events.add(new Event(tick,attacker.source.id,room.source.id,targetId,EventType.UNSUPPORTED_MECHANIC,
                         "Урон не применён: нужны точные damage, projectile travel ticks, hit chance и HP цели."));
             } else {
                 projectiles.add(new PendingProjectile(attacker.source.id,room.source.id,targetId,
-                        tick+room.source.weapon.travelTicks,room.source.weapon.damage,room.source.weapon.hitChance));
+                        tick+room.source.weapon.travelTicks,roomDamageKnown?room.source.weapon.damage:null,
+                        hullDamageKnown?room.source.weapon.hullDamage:null,room.source.weapon.hitChance));
             }
             room.reload=room.source.weapon.reloadTicks; room.cooldown=room.source.weapon.cooldownTicks;
         }
