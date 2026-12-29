@@ -16,6 +16,7 @@ public final class CoreSelfTest {
         separatesNamedScenarioCommandVersions();
         keepsLegacyNamedScenarioBattlesAsUnknownVersion();
         matchesProfilelessLegacyBattlesConsistently();
+        validatesVersionedBattleContext();
         ranksCrewCandidatesDeterministically();
         learnsFromPersonalCrewFeedback();
         rejectsInvalidRatings();
@@ -183,6 +184,25 @@ public final class CoreSelfTest {
         require(!BattleHistoryProfileMatcher.belongsToProfile("", ""),
                 "empty active profile must not absorb legacy battles");
     }
+    private static void validatesVersionedBattleContext() {
+        BattleContext context = new BattleContext(65, 60, 55, 50, 0.625);
+        require(BattleContext.SCHEMA_VERSION == 1, "battle context schema must be explicitly versioned");
+        require(context.getYourAttack() == 65 && context.getYourDefense() == 60,
+                "own model inputs must be retained exactly");
+        require(context.getEnemyAttack() == 55 && context.getEnemyDefense() == 50,
+                "opponent model inputs must be retained exactly");
+        require(context.getModelWinProbability() == 0.625,
+                "model probability must be retained without converting it to a crew rating");
+        try {
+            new BattleContext(101, 60, 55, 50, 0.5);
+            throw new AssertionError("invalid context rating must be rejected");
+        } catch (IllegalArgumentException expected) { }
+        try {
+            new BattleContext(65, 60, 55, 50, 1.01);
+            throw new AssertionError("invalid model probability must be rejected");
+        } catch (IllegalArgumentException expected) { }
+    }
+
     private static void ranksCrewCandidatesDeterministically() {
         BattleSimulator simulator = new BattleSimulator();
         List<SimulationResult> first = simulator.compareCrew(

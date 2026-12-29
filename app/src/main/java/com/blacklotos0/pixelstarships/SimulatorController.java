@@ -174,14 +174,32 @@ private void simulate() {
         host.hideKeyboard();
         try {
             List<CrewCandidate> crew = parseCandidates(crewInput.getText().toString());
+            int attack = readRating(attackInput);
+            int defense = readRating(defenseInput);
+            int enemyAttack = readRating(enemyAttackInput);
+            int enemyDefense = readRating(enemyDefenseInput);
             List<SimulationResult> results = new BattleSimulator().compareCrew(
-                    crew,
-                    readRating(attackInput),
-                    readRating(defenseInput),
-                    readRating(enemyAttackInput),
-                    readRating(enemyDefenseInput),
+                    crew, attack, defense, enemyAttack, enemyDefense,
                     historyController.getFeedbackByCrew()
             );
+            java.util.Map<String, BattleContext> contexts = new java.util.HashMap<>();
+            for (SimulationResult result : results) {
+                String label = result.getCrew();
+                int separator = label.indexOf(" + ");
+                if (separator > 0 && separator + 3 < label.length()) {
+                    String firstName = label.substring(0, separator);
+                    String secondName = label.substring(separator + 3);
+                    contexts.put(BattleSimulator.crewKey(firstName, secondName),
+                            new BattleContext(attack, defense, enemyAttack, enemyDefense,
+                                    result.getEstimatedWinRate()));
+                }
+                if (names.length == 2) {
+                    contexts.put(BattleSimulator.crewKey(names[0], names[1]),
+                            new BattleContext(attack, defense, enemyAttack, enemyDefense,
+                                    result.getEstimatedWinRate()));
+                }
+            }
+            historyController.setLatestModelContexts(contexts);
             StringBuilder text = new StringBuilder("Оценка модели (500 прогонов на вариант):\n");
             for (int i = 0; i < Math.min(5, results.size()); i++) {
                 SimulationResult result = results.get(i);

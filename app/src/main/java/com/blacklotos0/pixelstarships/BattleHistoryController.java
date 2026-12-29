@@ -8,6 +8,7 @@ import android.widget.Spinner;
 import android.widget.TextView;
 
 import com.blacklotos0.pixelstarships.core.BattleSimulator;
+import com.blacklotos0.pixelstarships.core.BattleContext;
 import com.blacklotos0.pixelstarships.core.BattleHistoryProfileMatcher;
 import com.blacklotos0.pixelstarships.core.CrewCandidate;
 import com.blacklotos0.pixelstarships.core.CrewFeedback;
@@ -46,12 +47,17 @@ final class BattleHistoryController {
     private final List<Integer> visibleHistoryIndices = new ArrayList<>();
     private TextView scenarioStatsView;
     private Supplier<Map<String, String>> scenarioDescriptorSupplier;
+    private Map<String, BattleContext> latestModelContexts = new HashMap<>();
 
     BattleHistoryController(Activity activity, MainActivity host, AppPreferencesStore preferences,
                             Supplier<String> rulesKeySupplier, Supplier<List<CrewCandidate>> candidateSupplier,
                             Consumer<String> resultSink) {
         this.activity = activity; this.host = host; this.preferences = preferences; this.rulesKeySupplier = rulesKeySupplier;
         this.candidateSupplier = candidateSupplier; this.resultSink = resultSink;
+    }
+
+    void setLatestModelContexts(Map<String, BattleContext> contexts) {
+        latestModelContexts = contexts == null ? new HashMap<>() : new HashMap<>(contexts);
     }
 
     void addCrewField(LinearLayout page) {
@@ -67,6 +73,9 @@ final class BattleHistoryController {
         ratingInput = host.addField(page, "Оценка рекомендации (1–5)", "3", true);
         battleNoteInput = host.addField(page, "Заметка к бою", "");
         lossReasonInput = host.addField(page, "Причина поражения (если проигрыш)", "");
+        TextView contextHint = new TextView(activity);
+        contextHint.setText("Контекст модели сохранится автоматически, если перед этим вы сравнили ту же пару экипажа. Без совпадающего расчёта значения не подставляются.");
+        page.addView(contextHint);
         host.addButton(page, "Сохранить результат боя").setOnClickListener(view -> saveBattle());
         host.addHeading(page, "История боёв");
         historyProfileSpinner = new Spinner(activity);
@@ -108,6 +117,18 @@ private void saveBattle() {
             entry.put("note", battleNoteInput.getText().toString().trim());
             entry.put("loss_reason", won ? "" : lossReason);
             entry.put("timestamp", System.currentTimeMillis());
+            entry.put("record_version", 2);
+            BattleContext modelContext = latestModelContexts.get(playedCrewKey(playedCrew));
+            if (modelContext != null) {
+                JSONObject context = new JSONObject();
+                context.put("schema_version", BattleContext.SCHEMA_VERSION);
+                context.put("your_attack", modelContext.getYourAttack());
+                context.put("your_defense", modelContext.getYourDefense());
+                context.put("enemy_attack", modelContext.getEnemyAttack());
+                context.put("enemy_defense", modelContext.getEnemyDefense());
+                context.put("model_win_probability", modelContext.getModelWinProbability());
+                entry.put("model_context", context);
+            }
             history.put(entry);
             preferences.putString(PREFERENCES, "history", history.toString());
             refreshHistoryViews();
