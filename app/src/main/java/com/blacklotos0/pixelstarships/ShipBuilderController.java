@@ -17,6 +17,7 @@ import android.view.View;
 
 import com.blacklotos0.pixelstarships.core.RoomDimensions;
 import com.blacklotos0.pixelstarships.core.ShipPlacementValidator;
+import com.blacklotos0.pixelstarships.core.EnergyBalanceCalculator;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -109,6 +110,28 @@ void openShipBuilder() {
                     }
                     @Override public void afterTextChanged(android.text.Editable value) { }
                 });
+
+
+                TextView levelLabel = new TextView(activity);
+                levelLabel.setText("Точный уровень отсека (для энергобаланса)");
+                content.addView(levelLabel);
+                Spinner roomLevelSpinner = new Spinner(activity);
+                content.addView(roomLevelSpinner);
+                Runnable updateRoomLevels = () -> {
+                    int selected = roomsSpinner.getSelectedItemPosition();
+                    List<String> levels = new ArrayList<>();
+                    levels.add("Уровень не указан");
+                    if (selected >= 0 && selected < filteredRoomItems.size()) {
+                        for (Integer level : availableRoomLevels(filteredRoomItems.get(selected))) levels.add("Lv" + level);
+                    }
+                    roomLevelSpinner.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, levels));
+                    roomLevelSpinner.setSelection(0);
+                };
+                roomsSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+                    @Override public void onItemSelected(android.widget.AdapterView<?> parent, android.view.View view, int position, long id) { updateRoomLevels.run(); }
+                    @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { updateRoomLevels.run(); }
+                });
+                updateRoomLevels.run();
 
                 ShipLayoutView grid = new ShipLayoutView(activity);
                 content.addView(grid, new LinearLayout.LayoutParams(
@@ -241,6 +264,8 @@ void openShipBuilder() {
                     placements[0] = copyArray(restoredDraft.optJSONArray("rooms"));
                 }
                 final JSONObject draftToRestore = restoredDraft;
+                Button energyBalanceButton = host.addButton(content, "Рассчитать энергобаланс корабля");
+                energyBalanceButton.setOnClickListener(view -> showEnergyBalance(placements[0], builderStatus));
                 undoButton.setOnClickListener(view -> {
                     if (undoStack.isEmpty()) { builderStatus.setText("Нет действий для отмены."); return; }
                     redoStack.addLast(placements[0].toString());
@@ -382,6 +407,8 @@ void openShipBuilder() {
                         placement.put("id", design.optString("id"));
                         placement.put("name", design.optString("name", "Отсек"));
                         placement.put("type", design.optString("type", ""));
+                        int selectedLevel = parseLevelSelection(roomLevelSpinner.getSelectedItem());
+                        if (selectedLevel > 0) placement.put("level", selectedLevel);
                         placement.put("x", column);
                         placement.put("y", row);
                         placement.put("width", dimensions[0]);
@@ -581,7 +608,16 @@ private static List<JSONObject> roomList(JSONArray rooms) {
                 for (int i = 0; i < rooms.length(); i++) {
                     JSONObject room = rooms.optJSONObject(i);
                     if (room != null) {
-                        result.add(room);
+                        try {
+                            JSONObject normalized = new JSONObject(room.toString());
+                            if (!normalized.has("name") || normalized.optString("name").trim().isEmpty())
+                                normalized.put("name", normalized.optString("room", "Отсек"));
+                            if (!normalized.has("type") || normalized.optString("type").trim().isEmpty())
+                                normalized.put("type", normalized.optString("section", "тип не указан"));
+                            result.add(normalized);
+                        } catch (JSONException ignored) {
+                            result.add(room);
+                        }
                     }
                 }
                 return result;
@@ -697,6 +733,68 @@ private static void upsertHull(List<JSONObject> hulls, List<String> labels, JSON
  private static String hullLabel(JSONObject hull) {
                  return hull.optString("name", "Корпус") + " • ур. " + hull.optInt("level", 1)
                          + " • ID " + hull.optString("id");
+     }
+
+private static List<Integer> availableRoomLevels(JSONObject room) {
+                 List<Integer> levels = new ArrayList<>();
+                 if (room == null) return levels;
+                 String values = room.optString("values", "");
+                 java.util.regex.Matcher levelMatcher = java.util.regex.Pattern.compile("Уровень\\s*=\\s*([^;]+)", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(values);
+                 if (levelMatcher.find()) {
+                     java.util.regex.Matcher numbers = java.util.regex.Pattern.compile("\\d+").matcher(levelMatcher.group(1));
+                     while (numbers.find()) try { int value = Integer.parseInt(numbers.group()); if (value > 0 && !levels.contains(value)) levels.add(value); } catch (NumberFormatException ignored) { }
+                 }
+                 int explicit = room.optInt("level", 0);
+                 if (explicit > 0 && !levels.contains(explicit)) levels.add(explicit);
+                 java.util.Collections.sort(levels);
+                 return levels;
+     }
+
+ private static int parseLevelSelection(Object selected) {
+                 if (selected == null) return 0;
+                 java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(\\d+)").matcher(selected.toString());
+                 if (!matcher.find()) return 0;
+                 try { return Integer.parseInt(matcher.group(1)); } catch (NumberFormatException ignored) { return 0; }
+     }
+
+ private void showEnergyBalance(JSONArray placements, TextView status) {
+                 try {
+                     StringBuilder source = new StringBuilder();
+                     try (java.io.InputStream input = activity.getAssets().open("room-energy-snapshot.json")) {
+                         byte[] buffer = new byte[4096]; int count;
+                         while ((count = input.read(buffer)) != -1) source.append(new String(buffer, 0, count, java.nio.charset.StandardCharsets.UTF_8));
+                     }
+                     JSONObject root = new JSONObject(source.toString());
+                     JSONArray rows = root.getJSONArray("records");
+                     List<EnergyBalanceCalculator.EnergyRecord> snapshot = new ArrayList<>();
+                     for (int i = 0; i < rows.length(); i++) {
+                         JSONObject row = rows.getJSONObject(i);
+                         JSONArray levelsJson = row.optJSONArray("levels");
+                         int[] levels = new int[levelsJson == null ? 0 : levelsJson.length()];
+                         for (int j = 0; j < levels.length; j++) levels[j] = levelsJson.optInt(j);
+                         snapshot.add(new EnergyBalanceCalculator.EnergyRecord(row.optString("name"), row.optInt("power"), levels,
+                                 "generator".equals(row.optString("role")), row.optString("source")));
+                     }
+                     List<EnergyBalanceCalculator.InstalledRoom> installed = new ArrayList<>();
+                     for (int i = 0; i < placements.length(); i++) {
+                         JSONObject room = placements.optJSONObject(i);
+                         if (room != null) installed.add(new EnergyBalanceCalculator.InstalledRoom(room.optString("name", "Отсек"), room.optInt("level", 0)));
+                     }
+                     EnergyBalanceCalculator.Result result = EnergyBalanceCalculator.calculate(installed, snapshot);
+                     StringBuilder message = new StringBuilder();
+                     message.append("Известная генерация: ").append(result.generation).append("\n")
+                             .append("Известное максимальное потребление: ").append(result.consumption).append("\n")
+                             .append("Разница по известным данным: ").append(result.knownDifference()).append("\n")
+                             .append("Учтено отсеков: ").append(result.matchedRooms).append(" из ").append(result.totalRooms).append("\n\n");
+                     if (result.isComplete()) message.append("Полный баланс для этого макета рассчитан по точным совпадениям имени и уровня.");
+                     else {
+                         message.append("Полный баланс не подтверждён. Неизвестные данные:\n");
+                         for (String unknown : result.unknownRooms) message.append("• ").append(unknown).append("\n");
+                     }
+                     message.append("\nИсточник — частичный снимок проверенных значений. Учитывается максимальное потребление/генерация, а не фактически выделенная мощность.");
+                     status.setText("Энергобаланс: учтено " + result.matchedRooms + " из " + result.totalRooms + " отсеков.");
+                     new AlertDialog.Builder(activity).setTitle("Энергобаланс корабля").setMessage(message.toString()).setPositiveButton("Закрыть", null).show();
+                 } catch (Exception error) { status.setText("Не удалось рассчитать энергобаланс: " + error.getMessage()); }
      }
 
 private static int findHullPositionByKey(List<JSONObject> hulls, String key) {

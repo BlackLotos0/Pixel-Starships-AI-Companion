@@ -1,0 +1,659 @@
+{
+  "schema_version": 1,
+  "game": "Pixel Starships 1",
+  "status": "partial_verified_snapshot",
+  "notes": [
+    "Only listed room levels are supported.",
+    "No level interpolation.",
+    "Power values represent maximum Power Consumed or Power Generated, not actual allocated power.",
+    "Unknown rooms and levels must be reported, not estimated."
+  ],
+  "records": [
+    {
+      "name": "Bolter",
+      "power": 1,
+      "levels": [
+        5,
+        11
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Auxiliary Missile Launcher",
+      "power": 1,
+      "levels": [
+        1
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "K Blaster",
+      "power": 2,
+      "levels": [
+        1
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Missile Pod",
+      "power": 2,
+      "levels": [
+        1,
+        4,
+        6
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Photon Phaser",
+      "power": 2,
+      "levels": [
+        2,
+        3,
+        6
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Missile Launcher",
+      "power": 3,
+      "levels": [
+        1,
+        4
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Laser Blaster",
+      "power": 3,
+      "levels": [
+        1,
+        5
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Photon Disruptor",
+      "power": 3,
+      "levels": [
+        1
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Railgun",
+      "power": 3,
+      "levels": [
+        1,
+        2
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Plasma Discharger",
+      "power": 3,
+      "levels": [
+        2
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Cruise Missile Launcher",
+      "power": 3,
+      "levels": [
+        1
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Rocket Artillery Launcher",
+      "power": 4,
+      "levels": [
+        2
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Ion Cannon",
+      "power": 5,
+      "levels": [
+        3
+      ],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение в игре (2026-12-11)",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "EMP Cannon",
+      "power": 5,
+      "levels": [
+        2
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Gamma Beam Emitter",
+      "power": 5,
+      "levels": [],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение в игре (2026-12-11)",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Galactic Ion Cannon",
+      "power": 6,
+      "levels": [
+        4
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Launch Pad",
+      "power": 2,
+      "levels": [
+        1,
+        2
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Defense Hangar",
+      "power": 4,
+      "levels": [
+        1,
+        2
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Infected Hangar",
+      "power": 4,
+      "levels": [
+        10
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Hangar",
+      "power": 5,
+      "levels": [
+        1,
+        2,
+        5,
+        6
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Drone Hangar",
+      "power": 5,
+      "levels": [
+        1,
+        3,
+        5
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Starport",
+      "power": 5,
+      "levels": [
+        5
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Anti Craft Laser",
+      "power": 2,
+      "levels": [
+        1,
+        2
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Shield Capacitor",
+      "power": 2,
+      "levels": [
+        1
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Shield Battery",
+      "power": 2,
+      "levels": [
+        6
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Seeker Defense System",
+      "power": 2,
+      "levels": [
+        2
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Engine",
+      "power": 2,
+      "levels": [
+        1
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Ship Thrusters",
+      "power": 2,
+      "levels": [
+        3
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Engine",
+      "power": 3,
+      "levels": [
+        5
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Teleport Repulsor",
+      "power": 4,
+      "levels": [
+        1
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Cloak Generator",
+      "power": 5,
+      "levels": [
+        3
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Hologram Projector",
+      "power": 5,
+      "levels": [
+        5
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Shield Overcharger",
+      "power": 5,
+      "levels": [
+        1
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Command Center",
+      "power": 0,
+      "levels": [
+        1
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Mainframe",
+      "power": 0,
+      "levels": [
+        5
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Fleet Council",
+      "power": 0,
+      "levels": [
+        1
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Laboratory",
+      "power": 0,
+      "levels": [
+        3
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Academy",
+      "power": 0,
+      "levels": [
+        1
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Lift",
+      "power": 0,
+      "levels": [
+        5
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Bedroom",
+      "power": 0,
+      "levels": [
+        6
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Mineral Extractor",
+      "power": 0,
+      "levels": [
+        11
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Warehouse",
+      "power": 0,
+      "levels": [
+        11
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Med Bay",
+      "power": 2,
+      "levels": [
+        8
+      ],
+      "role": "consumer",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Shield",
+      "power": 3,
+      "levels": [],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение; уровень не указан",
+      "source_url": ""
+    },
+    {
+      "name": "Teleport",
+      "power": 3,
+      "levels": [],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение; уровень не указан",
+      "source_url": ""
+    },
+    {
+      "name": "Large Teleport",
+      "power": 4,
+      "levels": [],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение; уровень не указан",
+      "source_url": ""
+    },
+    {
+      "name": "Android Room",
+      "power": 3,
+      "levels": [],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение; уровень не указан",
+      "source_url": ""
+    },
+    {
+      "name": "Small Android Room",
+      "power": 2,
+      "levels": [],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение; уровень не указан",
+      "source_url": ""
+    },
+    {
+      "name": "Security Gate",
+      "power": 2,
+      "levels": [],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение; уровень не указан",
+      "source_url": ""
+    },
+    {
+      "name": "Security Trap",
+      "power": 1,
+      "levels": [],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение; уровень не указан",
+      "source_url": ""
+    },
+    {
+      "name": "Large Engine",
+      "power": 3,
+      "levels": [],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение; уровень не указан",
+      "source_url": ""
+    },
+    {
+      "name": "Small Engine",
+      "power": 2,
+      "levels": [],
+      "role": "consumer",
+      "source": "Пользовательское подтверждение; уровень не указан",
+      "source_url": ""
+    },
+    {
+      "name": "Torpedo Launcher",
+      "power": 5,
+      "levels": [
+        1
+      ],
+      "role": "consumer",
+      "source": "Каталог отсеков; только указанная база",
+      "source_url": ""
+    },
+    {
+      "name": "Warp Hangar",
+      "power": 4,
+      "levels": [
+        1
+      ],
+      "role": "consumer",
+      "source": "Каталог отсеков; только указанная база",
+      "source_url": ""
+    },
+    {
+      "name": "Tactical Hangar",
+      "power": 3,
+      "levels": [
+        1
+      ],
+      "role": "consumer",
+      "source": "Каталог отсеков; только указанная база",
+      "source_url": ""
+    },
+    {
+      "name": "Gatling Laser",
+      "power": 3,
+      "levels": [
+        1
+      ],
+      "role": "consumer",
+      "source": "Каталог отсеков; только указанная база",
+      "source_url": ""
+    },
+    {
+      "name": "Missile Array",
+      "power": 2,
+      "levels": [
+        1
+      ],
+      "role": "consumer",
+      "source": "Каталог отсеков; только указанная база",
+      "source_url": ""
+    },
+    {
+      "name": "Small Reactor",
+      "power": 2,
+      "levels": [
+        1
+      ],
+      "role": "generator",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Small Reactor",
+      "power": 10,
+      "levels": [
+        9
+      ],
+      "role": "generator",
+      "source": "Пользовательское подтверждение в игре",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Fusion Reactor",
+      "power": 4,
+      "levels": [
+        2
+      ],
+      "role": "generator",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Fusion Reactor",
+      "power": 6,
+      "levels": [
+        4
+      ],
+      "role": "generator",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Fusion Reactor",
+      "power": 8,
+      "levels": [
+        6
+      ],
+      "role": "generator",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Fusion Reactor",
+      "power": 14,
+      "levels": [
+        12
+      ],
+      "role": "generator",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Large Reactor",
+      "power": 5,
+      "levels": [
+        1
+      ],
+      "role": "generator",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    },
+    {
+      "name": "Coal Factory",
+      "power": 13,
+      "levels": [
+        11
+      ],
+      "role": "generator",
+      "source": "Pixel Prestige — сторонний каталог",
+      "source_url": "https://pixel-prestige.com/room-list.php"
+    }
+  ]
+}

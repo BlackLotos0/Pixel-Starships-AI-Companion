@@ -8,6 +8,7 @@ public final class CoreSelfTest {
     public static void main(String[] args) {
         parsesVerifiedRoomDimensions();
         validatesShipPlacementGeometry();
+        calculatesOnlyVerifiedEnergyLevels();
         analyzesCatalogCodesWithoutNumericIds();
         detectsRepeatedAndConflictingConditions();
         countsWinsAndLossesForExactScenario();
@@ -41,6 +42,33 @@ public final class CoreSelfTest {
         require(ShipPlacementValidator.overlaps(rooms, 4, 1, 1, 1, -1), "unknown legacy anchor must remain occupied");
         require(!ShipPlacementValidator.overlaps(rooms, 5, 1, 1, 1, -1), "unknown legacy size must not block unrelated cells");
         require(!ShipPlacementValidator.overlaps(rooms, 1, 0, 1, 1, 0), "moving room must ignore its own old placement");
+    }
+
+    private static void calculatesOnlyVerifiedEnergyLevels() {
+        List<EnergyBalanceCalculator.InstalledRoom> installed = Arrays.asList(
+                new EnergyBalanceCalculator.InstalledRoom("Small Reactor", 9),
+                new EnergyBalanceCalculator.InstalledRoom("Hangar", 5),
+                new EnergyBalanceCalculator.InstalledRoom("Engine", 1));
+        List<EnergyBalanceCalculator.EnergyRecord> snapshot = Arrays.asList(
+                new EnergyBalanceCalculator.EnergyRecord("Small Reactor", 10, new int[]{9}, true, "user"),
+                new EnergyBalanceCalculator.EnergyRecord("Hangar", 5, new int[]{1, 2, 5, 6}, false, "catalog"),
+                new EnergyBalanceCalculator.EnergyRecord("Engine", 2, new int[]{1}, false, "catalog"));
+        EnergyBalanceCalculator.Result result = EnergyBalanceCalculator.calculate(installed, snapshot);
+        require(result.isComplete(), "exact room levels should produce a complete balance");
+        require(result.generation == 10, "reactor generation must be summed separately");
+        require(result.consumption == 7, "room consumption must be summed separately");
+        require(result.knownDifference() == 3, "known balance must be generation minus consumption");
+
+        List<EnergyBalanceCalculator.InstalledRoom> unknownLevel = Arrays.asList(
+                new EnergyBalanceCalculator.InstalledRoom("Hangar", 0));
+        EnergyBalanceCalculator.Result incomplete = EnergyBalanceCalculator.calculate(unknownLevel, snapshot);
+        require(!incomplete.isComplete(), "missing room level must block complete balance");
+        require(incomplete.unknownRooms.size() == 1, "unknown level must be reported");
+
+        List<EnergyBalanceCalculator.InstalledRoom> unsupported = Arrays.asList(
+                new EnergyBalanceCalculator.InstalledRoom("Hangar", 4));
+        EnergyBalanceCalculator.Result noInterpolation = EnergyBalanceCalculator.calculate(unsupported, snapshot);
+        require(!noInterpolation.isComplete(), "unlisted intermediate level must not be interpolated");
     }
 
     private static AiRuleCatalog catalog() {
