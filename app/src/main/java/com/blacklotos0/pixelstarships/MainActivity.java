@@ -57,12 +57,8 @@ public final class MainActivity extends Activity {
     private AiEditorController aiEditor;
     private RoomCatalogController roomCatalogController;
     private ShipBuilderController shipBuilderController;
-    private EditText crewInput;
+    private SimulatorController simulatorController;
     private EditText playedCrewInput;
-    private EditText attackInput;
-    private EditText defenseInput;
-    private EditText enemyAttackInput;
-    private EditText enemyDefenseInput;
     private EditText ratingInput;
     private Spinner outcomeSpinner;
     private TextView resultView;
@@ -100,18 +96,14 @@ public final class MainActivity extends Activity {
         page.addView(aiEditor.createView());
         roomCatalogController = new RoomCatalogController(this, executor);
         shipBuilderController = new ShipBuilderController(this, this, roomCatalogController, () -> aiEditor.onProfileChanged());
-        crewInput = addField(page, "Кандидаты экипажа (Имя=оценка 0–100)", "Medic=72\nGunner=80\nEngineer=75");
+        simulatorController = new SimulatorController(this, message -> {
+            if (resultView != null) resultView.setText(message);
+        });
+        simulatorController.addTo(page);
         playedCrewInput = addField(page, "Экипаж, использованный в сохранённом бою (Имя + Имя)", "Medic + Gunner");
-        attackInput = addField(page, "Ваша атака (условная оценка 0–100)", "65", true);
-        defenseInput = addField(page, "Ваша защита (условная оценка 0–100)", "60", true);
-        enemyAttackInput = addField(page, "Атака соперника (условная оценка 0–100)", "55", true);
-        enemyDefenseInput = addField(page, "Защита соперника (условная оценка 0–100)", "50", true);
 
         Button diagnoseButton = addButton(page, "Проверить правила ИИ");
         diagnoseButton.setOnClickListener(view -> diagnose());
-
-        Button simulateButton = addButton(page, "Сравнить пары экипажа");
-        simulateButton.setOnClickListener(view -> simulate());
 
         Button roomCatalogButton = addButton(page, "Открыть каталог всех отсеков");
         roomCatalogButton.setOnClickListener(view -> roomCatalogController.openRoomCatalog());
@@ -246,36 +238,7 @@ public final class MainActivity extends Activity {
                 return result;
     }
 
-                                                                                                    private void simulate() {
-        hideKeyboard();
-        try {
-            List<CrewCandidate> crew = parseCandidates(crewInput.getText().toString());
-            List<SimulationResult> results = new BattleSimulator().compareCrew(
-                    crew,
-                    readRating(attackInput),
-                    readRating(defenseInput),
-                    readRating(enemyAttackInput),
-                    readRating(enemyDefenseInput),
-                    getFeedbackByCrew()
-            );
-            StringBuilder text = new StringBuilder("Оценка модели (500 прогонов на вариант):\n");
-            for (int i = 0; i < Math.min(5, results.size()); i++) {
-                SimulationResult result = results.get(i);
-                text.append(i + 1).append(". ").append(result.getCrew())
-                        .append(" — ")
-                        .append(String.format(Locale.getDefault(), "%.1f%%", result.getEstimatedWinRate() * 100))
-                        .append(" (ваших боёв: ").append(result.getPersonalBattles()).append(")\n");
-            }
-            text.append("\nЭто условная оценка для сравнения введённых вариантов, не прогноз реального боя.");
-            resultView.setText(text);
-        } catch (IllegalArgumentException error) {
-            resultView.setText(error.getMessage());
-        } catch (org.json.JSONException error) {
-            resultView.setText("Не удалось прочитать локальную историю боёв: " + error.getMessage());
-        }
-    }
-
-    private void saveBattle() {
+                                                                                                        private void saveBattle() {
         hideKeyboard();
         int rating;
         try {
@@ -290,7 +253,7 @@ public final class MainActivity extends Activity {
         boolean won = outcomeSpinner.getSelectedItemPosition() == 0;
         try {
             String playedCrew = playedCrewInput.getText().toString().trim();
-            validatePlayedCrew(playedCrew, parseCandidates(crewInput.getText().toString()));
+            validatePlayedCrew(playedCrew, simulatorController.getCandidates());
             JSONArray history = getHistory();
             JSONObject entry = new JSONObject();
             entry.put("rules", aiEditor.currentScriptKey());
@@ -336,7 +299,7 @@ public final class MainActivity extends Activity {
         return new JSONArray(stored);
     }
 
-    private Map<String, com.blacklotos0.pixelstarships.core.CrewFeedback> getFeedbackByCrew()
+    Map<String, com.blacklotos0.pixelstarships.core.CrewFeedback> getFeedbackByCrew()
             throws org.json.JSONException {
         Map<String, int[]> totals = new HashMap<>();
         JSONArray history = getHistory();
@@ -392,39 +355,7 @@ public final class MainActivity extends Activity {
         return BattleSimulator.crewKey(names[0], names[1]);
     }
 
-    private static List<CrewCandidate> parseCandidates(String input) {
-        List<CrewCandidate> candidates = new ArrayList<>();
-        for (String line : input.split("\\R")) {
-            String trimmed = line.trim();
-            if (trimmed.isEmpty()) {
-                continue;
-            }
-            String[] parts = trimmed.split("=", 2);
-            if (parts.length != 2) {
-                throw new IllegalArgumentException("Каждый кандидат должен быть в формате Имя=оценка.");
-            }
-            try {
-                candidates.add(new CrewCandidate(parts[0].trim(), Integer.parseInt(parts[1].trim())));
-            } catch (NumberFormatException error) {
-                throw new IllegalArgumentException("Оценка экипажа должна быть целым числом от 0 до 100.");
-            }
-        }
-        return candidates;
-    }
-
-    private static int readRating(EditText field) {
-        try {
-            int value = Integer.parseInt(field.getText().toString().trim());
-            if (value < 0 || value > 100) {
-                throw new NumberFormatException();
-            }
-            return value;
-        } catch (NumberFormatException error) {
-            throw new IllegalArgumentException("Все оценки должны быть целыми числами от 0 до 100.");
-        }
-    }
-
-    private static int readResearch(EditText field) {
+            private static int readResearch(EditText field) {
         try {
             int value = Integer.parseInt(field.getText().toString().trim());
             if (value < 0 || value > 1000) {
@@ -488,7 +419,7 @@ public final class MainActivity extends Activity {
         return (int) (value * getResources().getDisplayMetrics().density);
     }
 
-    private void hideKeyboard() {
+    void hideKeyboard() {
         View focused = getCurrentFocus();
         if (focused != null) {
             ((InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE))
