@@ -541,6 +541,22 @@ private JSONObject findSavedShip(String profile, String name) {
                 return null;
     }
 
+private static void upsertHull(List<JSONObject> hulls, List<String> labels, JSONObject incoming) {
+                 String id = incoming.optString("id", "").trim();
+                 if (id.isEmpty() || "custom".equals(id)) return;
+                 for (int i = 1; i < hulls.size(); i++) {
+                     if (id.equals(hulls.get(i).optString("id", "").trim())) {
+                         hulls.set(i, incoming); labels.set(i, hullLabel(incoming)); return;
+                     }
+                 }
+                 hulls.add(incoming); labels.add(hullLabel(incoming));
+     }
+
+ private static String hullLabel(JSONObject hull) {
+                 return hull.optString("name", "Корпус") + " • ур. " + hull.optInt("level", 1)
+                         + " • ID " + hull.optString("id");
+     }
+
 private static int findHullPosition(List<JSONObject> hulls, int id) {
                 for (int i = 0; i < hulls.size(); i++) {
                     if (hulls.get(i).optInt("id", -1) == id) {

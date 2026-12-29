@@ -90,6 +90,22 @@ JSONArray readShipCatalogCache() {
                 }
     }
 
+private static void upsertHull(List<JSONObject> hulls, List<String> labels, JSONObject incoming) {
+                 String id = incoming.optString("id", "").trim();
+                 if (id.isEmpty() || "custom".equals(id)) return;
+                 for (int i = 1; i < hulls.size(); i++) {
+                     if (id.equals(hulls.get(i).optString("id", "").trim())) {
+                         hulls.set(i, incoming); labels.set(i, hullLabel(incoming)); return;
+                     }
+                 }
+                 hulls.add(incoming); labels.add(hullLabel(incoming));
+     }
+
+ private static String hullLabel(JSONObject hull) {
+                 return hull.optString("name", "Корпус") + " • ур. " + hull.optInt("level", 1)
+                         + " • ID " + hull.optString("id");
+     }
+
 private static JSONArray parseCatalogMap(byte[] bytes, String catalogKey) throws JSONException {
                 JSONObject root = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
                 Object data = root.has("data") ? root.opt("data") : root;
