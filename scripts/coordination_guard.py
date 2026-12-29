@@ -41,7 +41,7 @@ def main():
         required = {'id', 'title', 'goal', 'paths', 'exclusive_actions', 'status'}
         missing = sorted(required - data.keys())
         if missing:
-            errors.append(f'{file.relative_to(ROOT)}: missing fields: {', '.join(missing)}')
+            errors.append('{}: missing fields: {}'.format(file.relative_to(ROOT), ', '.join(missing)))
             continue
         if not isinstance(data['id'], str) or not ID_RE.fullmatch(data['id']):
             errors.append(f'{file.relative_to(ROOT)}: invalid id')
