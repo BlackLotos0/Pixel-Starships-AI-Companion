@@ -92,6 +92,20 @@ public class AiScriptAnalysisServiceTest {
         assertTrue(json.has("history"));
     }
 
+    @Test public void exportsResolvedConditionAndActionProvenance() throws Exception {
+        JSONArray script = new JSONArray().put(new JSONObject()
+                .put("condition_code", "C001").put("action_code", "A001"));
+        AiScriptAnalysisService.AnalysisReport report = new AiScriptAnalysisService().analyze(
+                catalog(), script, new JSONArray(), "Main ship", Collections.emptyList());
+        JSONObject row = report.toJson().getJSONArray("rules").getJSONObject(0);
+        assertTrue(row.getBoolean("condition_catalog_match"));
+        assertTrue(row.getBoolean("action_catalog_match"));
+        assertTrue(row.getBoolean("condition_semantics_verified"));
+        assertTrue(row.getBoolean("action_semantics_verified"));
+        assertEquals("test", row.getString("condition_source"));
+        assertEquals("test", row.getString("action_source"));
+    }
+
     @Test public void buildsOneNormalizedOrderedHistoryKey() throws Exception {
         JSONArray script = new JSONArray()
                 .put(new JSONObject().put("condition_code", " C001 ").put("action_code", " A001 "))
