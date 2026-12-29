@@ -86,7 +86,7 @@ public final class BattleSimulator {
                 + feedback.getObservedQuality() * confidence;
     }
 
-    private double simulatePair(
+    private TrialResult simulatePair(
             CrewCandidate first,
             CrewCandidate second,
             int attack,
