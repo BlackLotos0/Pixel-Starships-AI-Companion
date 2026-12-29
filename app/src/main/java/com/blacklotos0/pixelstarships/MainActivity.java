@@ -1542,8 +1542,10 @@ public final class MainActivity extends Activity {
             text.append("Ошибки: ").append(errors)
                     .append(", предупреждения: ").append(warnings)
                     .append(", справочные сообщения: ").append(information).append(".\n");
-            for (String finding : report.getFindings()) {
-                text.append("• ").append(finding).append('\n');
+            for (StrategyAnalyzer.Diagnostic diagnostic : report.getDiagnostics()) {
+                text.append("• [").append(diagnostic.getSeverity()).append(" / ")
+                        .append(diagnostic.getCode()).append("] ")
+                        .append(diagnostic.getMessage()).append('\n');
             }
             text.append("\nДля этого профиля и этих же правил в истории: ")
                     .append(historyStats.getWins()).append(" побед, ")
