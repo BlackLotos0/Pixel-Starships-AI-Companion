@@ -58,6 +58,8 @@ public class AiCatalogRepositoryTest {
         AiCatalogRepository.CatalogSnapshot snapshot = load(duplicate);
         assertEquals("C002", AiCatalogRepository.findUniqueByCode(
                 snapshot.getConditions(), "c002").getString("id"));
+        assertEquals("C002", AiCatalogRepository.resolveEntry(
+                snapshot.getConditions(), "C002", "None").getString("id"));
         assertNull(AiCatalogRepository.resolveEntry(snapshot.getConditions(), "C999", "None"));
         assertNull(AiCatalogRepository.resolveEntry(snapshot.getConditions(), "", "None"));
     }
