@@ -1,0 +1,15 @@
+{
+  "id": "lotos-bulk-ai-paste",
+  "title": "Bulk AI clipboard paste and automatic validation",
+  "goal": "Integration only: user pastes full AI script as ordered English/Russian commands, official codes, supported tab/pipe/arrows, numbered rows or existing JSON. Auto-parse on paste, full batch preview/diagnostics, atomic append or separate scenario, optional exact installed-room context, no silent guessing/partial or overwrite. Preserve order and existing 50-row scenario cap. AiEditorController overlap limited to paste entrypoint and current scenario save/append; add synthetic emulator regression.",
+  "paths": [
+    "coordination/active/lotos-bulk-ai-paste.json",
+    "app/src/main/java/com/blacklotos0/pixelstarships/AiEditorController.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/AiBulkTextImport.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/data/ai/AiBulkTextImportTest.java",
+    ".github/scripts/android-functional-smoke.py",
+    "coordination/reports/lotos-bulk-ai-paste.md"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
