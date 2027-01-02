@@ -1,0 +1,16 @@
+{
+  "id": "lotos-energy-manager-v2",
+  "title": "Energy Manager 2.0 in shared ship simulator",
+  "goal": "Isolated PR40 exact core energy allocation/timers and metrics + simulator form/report; remove artificial 50 cap in app, strict damaged reactor generation unknown unless explicit linear hypothesis, distinguish reload rates and preserve unknowns; bounded energy summary and advisor, app and focused tests, CI smoke. No other branches or claims.",
+  "paths": [
+    "coordination/active/lotos-energy-manager-v2.json",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/EnergyManager.java",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/ShipBattleEngine.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/SimulatorController.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/data/ai/EnergyManagerTest.java",
+    ".github/scripts/android-functional-smoke.py",
+    "coordination/reports/lotos-energy-manager-v2.md"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
