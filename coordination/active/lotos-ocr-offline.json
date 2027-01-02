@@ -1,0 +1,16 @@
+{
+  "id": "lotos-ocr-offline",
+  "title": "Enable first-launch offline OCR with pinned models",
+  "goal": "Bundle the pinned Apache-2.0 tessdata_fast English and Russian models already used by the app; extract and SHA256-validate local assets instead of network downloads, update matching UI/help and validator. Isolated integration branch only, LocalOcrService/UI overlap requires review; no other agent branches touched.",
+  "paths": [
+    "coordination/active/lotos-ocr-offline.json",
+    "app/src/main/assets/tessdata",
+    "app/src/main/java/com/blacklotos0/pixelstarships/ocr/LocalOcrService.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/MainActivity.java",
+    "scripts/validate_local_ocr_assets.py",
+    "docs/local-ocr.md",
+    "coordination/reports/lotos-ocr-offline.md"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
