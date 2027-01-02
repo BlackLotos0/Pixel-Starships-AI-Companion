@@ -54,17 +54,20 @@ public final class ShipBattleEngine {
         public final List<EnergyManager.Sample> energyTimeline;
         public final long deficitTicks,plannedDeficitTicks,unknownBudgetTicks,emergencyTicks;
         public final EnergyManager.Advice energyAdvice;
+        public final EnergyManager.PriorityAudit priorityAudit;
         private ShipMetrics(RuntimeShip ship,MetricCounter counter,boolean incompleteBattle){
             shipId=ship.source.id;
             remainingHullHp=knownHp(ship.hullHp);remainingShieldHp=knownHp(ship.shieldHp);
-            int rooms=0,unknownRooms=0;double roomSum=0;List<RoomMetrics> perRoom=new ArrayList<>();
+            int rooms=0,unknownRooms=0;double roomSum=0;List<RoomMetrics> perRoom=new ArrayList<>();List<Integer> priorities=new ArrayList<>();
             for(RuntimeRoom room:ship.rooms.values()){
                 if(isArmorRoom(room.source))continue;
                 perRoom.add(new RoomMetrics(room,counter.roomCounts.get(room.source.id),ship.energyStateKnown));
+                if(!room.destroyed&&room.source.generatorOutput==null&&room.requestedPower!=0)
+                    priorities.add(room.source.priority);
                 rooms++;Double hp=knownHp(room.hp);
                 if(hp==null)unknownRooms++;else roomSum+=hp;
             }
-            this.rooms=Collections.unmodifiableList(perRoom);
+            this.rooms=Collections.unmodifiableList(perRoom);priorityAudit=EnergyManager.auditPriorities(priorities);
             List<EnergyManager.Sample> samples=new ArrayList<>(counter.samples);
             if(counter.lastSample!=null&&(samples.isEmpty()||samples.get(samples.size()-1).tick!=counter.lastSample.tick))
                 samples.add(counter.lastSample);
@@ -118,11 +121,12 @@ public final class ShipBattleEngine {
         public final int aiRows;
         public final long executed,skipped,unknown,powerStarved;
         public final Double remainingHp;
-        public final Integer requestedPower,plannedPower,allocatedPower;
+        public final Integer requestedPower,plannedPower,allocatedPower,priority;
         public final boolean emergencyCut;
         private RoomMetrics(RuntimeRoom room,long[] counts,boolean allocationKnown){
             label=room.source.name+" Lv"+room.source.level+" ("+room.source.x+","+room.source.y+")";
             aiRows=room.source.aiRows.size();remainingHp=ShipMetrics.knownHp(room.hp);
+            priority=room.source.generatorOutput==null&&room.source.priority>=1&&room.source.priority<=50?room.source.priority:null;
             requestedPower=room.source.generatorOutput==null&&room.requestedPower>=0?room.requestedPower:null;
             plannedPower=room.source.generatorOutput==null&&room.plannedPower>=0?room.plannedPower:null;
             emergencyCut=room.emergencyCut;

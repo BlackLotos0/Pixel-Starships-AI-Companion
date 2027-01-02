@@ -151,6 +151,18 @@ public class EnergyManagerTest {
         assertTrue(managed.emergencyCuts.contains("hangar"));
         assertEquals(0,EnergyManager.fitBudget(req,15).uncoveredDeficit);
     }
+    @Test public void priorityResearchAllowsSameNumberAndKeepsDirection(){
+        EnergyManager.PriorityAudit same=EnergyManager.auditPriorities(Arrays.asList(1,1,1,1));
+        assertTrue(same.allSame);assertEquals(1,same.sharedGroups);assertEquals(4,same.activeRooms);
+        EnergyManager.PriorityAudit mixed=EnergyManager.auditPriorities(Arrays.asList(50,1,3,50,0,51));
+        assertFalse(mixed.allSame);assertEquals(Arrays.asList(1,3,50),new ArrayList<>(mixed.groups.keySet()));
+        assertEquals(2,mixed.unknown);assertEquals(1,mixed.sharedGroups);
+        ShipBattleEngine.Result equal=run(Arrays.asList(reactor(2,10,10),load("a",2,1,2),load("b",2,1,2)),1,0,EnergyManager.Mode.STRICT);
+        assertTrue(equal.attackerMetrics.priorityAudit.allSame);assertNull(last(equal).allocated);
+        ShipBattleEngine.Result ordered=run(Arrays.asList(reactor(2,10,10),load("high",2,1,2),load("low",2,50,2)),1,0,EnergyManager.Mode.STRICT);
+        assertEquals(Integer.valueOf(2),ordered.attackerMetrics.rooms.get(1).allocatedPower);
+        assertEquals(Integer.valueOf(0),ordered.attackerMetrics.rooms.get(2).allocatedPower);
+    }
     @Test public void advisorSavesCoolingAndReadyBeforeSpreadingChargingCuts(){
         List<EnergyManager.Request> req=Arrays.asList(
             new EnergyManager.Request("shield",3,1,EnergyManager.State.UNKNOWN,true),

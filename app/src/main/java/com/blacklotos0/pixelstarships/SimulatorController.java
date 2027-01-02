@@ -115,6 +115,9 @@ final class SimulatorController {
             "Строгая: лимит игры 50, неизвестные формулы не угадывать",
             "Гипотеза: линейная генерация и зарядка, лимит 50",
             "Песочница: линейная гипотеза без лимита 50"});
+        TextView priorityRule=new TextView(host);
+        priorityRule.setText("Исследование Priority: 1 — высший, 50 — низший. Одинаковый номер допустим; порядок внутри группы при дефиците неизвестен.");
+        page.addView(priorityRule);
         energyPlannerInput=addBattleStateSpinner(page,"AI-координатор энергобюджета",new String[]{
             "Автоматически подгонять запросы к доступной энергии",
             "Отключить для сравнения исходных AI"});
@@ -498,11 +501,17 @@ final class SimulatorController {
                 .append(", выделено ").append(metric(last.allocated)).append(", свободно ").append(metric(last.free))
                 .append(", дефицит исходный/после координации ").append(metric(last.deficit)).append("/").append(metric(last.plannedDeficit)).append("\n");
         }
+        EnergyManager.PriorityAudit priority=metrics.priorityAudit;
+        report.append("Priority 1–50 (1 — высший): ").append(priority.groups.size()).append(" групп, одинаковых групп ")
+            .append(priority.sharedGroups).append(", неизвестных номеров ").append(priority.unknown).append("\n");
+        if(priority.allSame)report.append("Все запрашивающие отсеки имеют один Priority. Это допустимо, но при дефиците не задаёт очередность важных систем. Лучше разделить их по роли.\n");
+        else if(priority.sharedGroups>0)report.append("Одинаковый Priority: порядок внутри обесточенной группы неизвестен. Координатор выбирает план, а не имитирует этот порядок игры.\n");
+        if(priority.unknown>0)report.append("Без известного Priority распределение не угадывается. Проверьте исследование и номера.\n");
         for(ShipBattleEngine.RoomMetrics r:metrics.rooms){
             if(r.aiRows==0&&r.powerStarved==0&&r.requestedPower==null)continue;
             report.append(side).append(" / ").append(r.label).append(" | AI: ").append(r.aiRows).append(" строк, выполнялись ").append(r.executed)
                 .append(", пропущены ").append(r.skipped).append(", неизвестные/неподдержанные ").append(r.unknown)
-                .append("; нехватка энергии ").append(r.powerStarved).append("; запрос/план/выделено ").append(metric(r.requestedPower))
+                .append("; Priority ").append(r.priority==null?"UNKNOWN":r.priority).append("; нехватка энергии ").append(r.powerStarved).append("; запрос/план/выделено ").append(metric(r.requestedPower))
                 .append("/").append(metric(r.plannedPower)).append("/").append(metric(r.allocatedPower))
                 .append(r.emergencyCut?" [АВАРИЙНО: возможна потеря готовности/эффективности]":"").append("; HP ").append(metric(r.remainingHp)).append("\n");
         }

@@ -47,6 +47,25 @@ public final class EnergyManager {
             plannedDeficit=generation!=null&&plannedDemand!=null?Math.max(0L,plannedDemand-generation):null;
         }
     }
+    /** Priority research: one integer 1..50 per room; identical values are legal. */
+    public static final class PriorityAudit {
+        public final Map<Integer,Integer> groups;
+        public final int unknown,activeRooms,sharedGroups;
+        public final boolean allSame;
+        private PriorityAudit(Map<Integer,Integer> groups,int unknown,int total){
+            this.groups=Collections.unmodifiableMap(new TreeMap<>(groups));this.unknown=unknown;activeRooms=total;
+            int shared=0;for(Integer count:groups.values())if(count>1)shared++;sharedGroups=shared;
+            allSame=total>1&&unknown==0&&groups.size()==1;
+        }
+    }
+    public static PriorityAudit auditPriorities(List<Integer> values){
+        Map<Integer,Integer> groups=new TreeMap<>();int unknown=0;
+        for(Integer value:values){
+            if(value==null||value<1||value>50)unknown++;
+            else groups.merge(value,1,Integer::sum);
+        }
+        return new PriorityAudit(groups,unknown,values.size());
+    }
     public enum State { COOLING, READY, CHARGING, UNKNOWN }
     public static final class Request {
         public final String label;
