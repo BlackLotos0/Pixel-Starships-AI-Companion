@@ -1,0 +1,14 @@
+{
+  "id": "lotos-training-outbox",
+  "title": "Preserve training outbox on write failures and bound offline transfers",
+  "goal": "Remove destructive fallbacks and cap training-data sync work so unavailable GitHub does not starve local features; preserve unsent and malformed records without publishing any training data.",
+  "paths": [
+    "coordination/active/lotos-training-outbox.json",
+    "app/src/main/java/com/blacklotos0/pixelstarships/GitHubTrainingSync.java",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/TrainingOutboxPolicy.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/TrainingOutboxPolicyTest.java",
+    "coordination/reports/lotos-training-outbox.md"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
