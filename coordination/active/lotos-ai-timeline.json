@@ -1,0 +1,14 @@
+{
+  "id": "lotos-ai-timeline",
+  "title": "Time-dependent AI variant scoring and context safety",
+  "goal": "Only on fix/lotos-android-stability: exact phase timing with continuous circular scheduler, optional worst-phase objective, same-room-only optimizer pool, focused tests. AiEditorController overlap limited to optimizer setup/results hunks, not crew/recovery/integration work. No merge.",
+  "paths": [
+    "coordination/active/lotos-ai-timeline.json",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/AiVariantOptimizer.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/AiVariantOptimizerTest.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/AiEditorController.java",
+    "coordination/reports/lotos-ai-timeline.md"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
