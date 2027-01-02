@@ -9,7 +9,8 @@
     "app/src/main/java/com/blacklotos0/pixelstarships/SimulatorController.java",
     "core/src/main/java/com/blacklotos0/pixelstarships/core/ShipBattleEngine.java",
     "core/src/test/java/com/blacklotos0/pixelstarships/core/CoreSelfTest.java",
-    "coordination/reports/lotos-analyzer-ui-performance.md"
+    "coordination/reports/lotos-analyzer-ui-performance.md",
+    "app/src/test/java/com/blacklotos0/pixelstarships/data/ai/AiCatalogRepositoryTest.java"
   ],
   "exclusive_actions": [],
   "status": "active"
