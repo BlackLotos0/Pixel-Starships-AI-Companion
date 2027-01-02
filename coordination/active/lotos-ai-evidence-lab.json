@@ -1,0 +1,15 @@
+{
+  "id": "lotos-ai-evidence-lab",
+  "title": "Local AI experiment and observation journal",
+  "goal": "Add profile-scoped, version-bound manual experiments and observations for AI scenarios, with explicit confidence/outcome and bounded validated local persistence. Never change runtime verification flags or upload observations, no fabricated evidence. Isolated PR40 editor integration and new data/UI classes with unit tests only.",
+  "paths": [
+    "coordination/active/lotos-ai-evidence-lab.json",
+    "app/src/main/java/com/blacklotos0/pixelstarships/AiEditorController.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/AiEvidenceController.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/AiEvidenceStore.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/data/ai/AiEvidenceStoreTest.java",
+    "coordination/reports/lotos-ai-evidence-lab.md"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
