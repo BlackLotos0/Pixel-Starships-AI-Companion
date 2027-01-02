@@ -527,6 +527,12 @@ final class AiEditorController {
         input.enemyShield=goalSpinner(page,"Активные щиты противника",tri);
         input.special=goalSpinner(page,"Спецспособность доступна",tri);
         input.targetDestroyed=goalSpinner(page,"Текущая цель разрушена",tri);
+        // Distinct accessibility labels for the two matching goal forms.
+        input.action.setContentDescription(title+": желаемое действие");
+        input.ownShield.setContentDescription(title+": свои активные щиты");
+        input.enemyShield.setContentDescription(title+": активные щиты противника");
+        input.special.setContentDescription(title+": спецспособность доступна");
+        input.targetDestroyed.setContentDescription(title+": текущая цель разрушена");
         input.hp=new EditText(activity);input.hp.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
         input.hp.setHint("HP текущей цели 0–100%, пусто = неизвестно");page.addView(input.hp);
         return input;

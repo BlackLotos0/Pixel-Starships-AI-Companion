@@ -47,18 +47,19 @@ def hierarchy():
     return ET.fromstring(adb("shell", "cat", DUMP))
 
 
-def scroll(root):
+def scroll(root, *, toward_top=False):
     boxes = [rect(n) for n in root.iter("node")
              if n.get("package") == PACKAGE and n.get("scrollable") == "true" and rect(n)]
     if not boxes:
         raise AssertionError("No scrollable Companion view")
     x1, y1, x2, y2 = max(boxes, key=lambda b: (b[2]-b[0])*(b[3]-b[1]))
     x = (x1+x2)//2
-    adb("shell", "input", "swipe", str(x), str(y1+(y2-y1)*4//5),
-        str(x), str(y1+(y2-y1)//5), "350")
+    low, high = y1+(y2-y1)//5, y1+(y2-y1)*4//5
+    start, end = (low, high) if toward_top else (high, low)
+    adb("shell", "input", "swipe", str(x), str(start), str(x), str(end), "350")
 
 
-def locate(label, *, prefix=False, description=False, swipes=0):
+def locate(label, *, prefix=False, description=False, swipes=0, toward_top=False):
     last = None
     for attempt in range(swipes+4):
         try:
@@ -69,7 +70,7 @@ def locate(label, *, prefix=False, description=False, swipes=0):
             if len(matches) > 1:
                 raise AssertionError(f"Ambiguous UI label: {label}")
             if attempt < swipes:
-                scroll(root)
+                scroll(root, toward_top=toward_top)
             last = "not visible"
         except (subprocess.SubprocessError, ET.ParseError) as exc:
             last = str(exc)
@@ -126,15 +127,30 @@ def main():
     tap("Автооптимизатор вариантов ИИ", swipes=4)
     tap("Только готовые пары")
     see("Кандидатов: 6", prefix=True)
-    tap("Сценарий A: 1", description=True, swipes=5)
-    tap("Полезно +1")
+    tap("Автоматически оценить по целям и состояниям", swipes=4)
+    see("Цели и состояния")
+    # A and B independently desire the catalogue action paired with None.
+    # Under the explicit compatibility assumption, this known pair scores +2.
+    for state in ("A", "B"):
+        tap(f"Ситуация {state}: желаемое действие", description=True, swipes=5)
+        tap("Установить нулевую мощность")
+    tap("В этой условной проверке считать пары допустимыми", prefix=True, swipes=5)
+    tap("Заполнить оценки")
     tap("Перебрать")
     see("Лучшие варианты (", prefix=True)
     tap("TOP 1", prefix=True)
     see("Вариант AI")
-    see("Средняя условная полезность:", prefix=True)
+    see("Средняя условная полезность: 2.00", prefix=True)
+    tap("Сохранить отдельным")
+    see("Новый сценарий, 1 строк")
+    tap("Сохранить")
+    see("Создан отдельный сценарий", prefix=True)
+    tap("Основной — оптимизация", swipes=6, toward_top=True)
+    tap("Основной")
+    node = locate("Профиль:", prefix=True, swipes=3)
+    assert "Команд: 6 / 50" in node.get("text", ""), "Original six-row script did not survive candidate save"
     check_process(pid)
-    print("Functional smoke passed: tabs, dialogs, template, optimizer result.", flush=True)
+    print("Functional smoke passed: tabs, dialogs, template, automatic goal score, separate save and original scenario.", flush=True)
 
 
 if __name__ == "__main__":
