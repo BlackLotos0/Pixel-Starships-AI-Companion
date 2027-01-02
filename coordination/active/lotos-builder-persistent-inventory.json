@@ -1,0 +1,15 @@
+{
+  "id": "lotos-builder-persistent-inventory",
+  "title": "Persistent removed room inventory and exact reinstallation",
+  "goal": "For integration branch: store removed room instance with its original ID/settings in ship-local draft/saved inventory, choose and place original instance, check limits/mask/collision/duplicate crew, undo/redo both collections, backward compatible snapshot. Synthetic real Android return/undo/reinstall test. ShipBuilderController changes limited to inventory and local snapshot/undo lifecycle hunks, no other branches or main merge.",
+  "paths": [
+    "coordination/active/lotos-builder-persistent-inventory.json",
+    "app/src/main/java/com/blacklotos0/pixelstarships/ShipBuilderController.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/ShipRoomInventory.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/ShipRoomInventoryTest.java",
+    ".github/scripts/android-functional-smoke.py",
+    "coordination/reports/lotos-builder-persistent-inventory.md"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
