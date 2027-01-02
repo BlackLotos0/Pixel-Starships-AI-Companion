@@ -1,0 +1,16 @@
+{
+  "id": "lotos-sim-perf",
+  "title": "Optimize deterministic simulation work and responsive UI",
+  "goal": "Reuse identical deterministic base crew trials by rating sum, preserve pair-specific feedback and learned adjustments, benchmark and ensure cancellation. Isolate training sync from general background work; keep existing semantics. Work only in PR40 branch; exact overlap hunks reviewable.",
+  "paths": [
+    "coordination/active/lotos-sim-perf.json",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/BattleSimulator.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/CoreSelfTest.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/BattleSimulatorPerfTest.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/MainActivity.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/SimulatorController.java",
+    "coordination/reports/lotos-sim-perf.md"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
