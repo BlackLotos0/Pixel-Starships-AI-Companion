@@ -1,0 +1,14 @@
+{
+  "id": "lotos-hull-rendering",
+  "title": "Render verified hull silhouette and reject outside-cell taps",
+  "goal": "Correct full-rectangle grid painting in ShipLayoutView for a valid nonrectangular hull mask; retain explicit free-grid fallback rather than inventing game hull datasets.",
+  "paths": [
+    "coordination/active/lotos-hull-rendering.json",
+    "app/src/main/java/com/blacklotos0/pixelstarships/ShipLayoutView.java",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/ShipHullGrid.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/ShipHullGridTest.java",
+    "coordination/reports/lotos-hull-rendering.md"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
