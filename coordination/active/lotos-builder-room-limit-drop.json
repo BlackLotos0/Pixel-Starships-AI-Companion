@@ -1,7 +1,7 @@
 {
   "id": "lotos-builder-room-limit-drop",
   "title": "Enforce confirmed installation limits, drag out to inventory",
-  "goal": "On integration branch only, recognize exact Tactical Nuke Launcher aliases and single placement on ship, preserve other confirmed limits and unknowns. Distinguish intentional pointer release beyond hull/view from invalid in-hull placement and tap/pinch; remove only explicit outside drag, preserve undo and room limit count/draft. ShipBuilderController exact move/delete callback hunks only; no merge.",
+  "goal": "On integration branch only, recognize exact Tactical Nuke Launcher aliases and single placement on ship, preserve other confirmed limits and unknowns. Distinguish intentional pointer release beyond hull/view from invalid in-hull placement and tap/pinch; remove only explicit outside drag, preserve undo and room limit count/draft. ShipBuilderController exact move/delete callback hunks only; no merge. Add isolated synthetic emulator UI gesture regression and accessible grid label.",
   "paths": [
     "coordination/active/lotos-builder-room-limit-drop.json",
     "app/src/main/java/com/blacklotos0/pixelstarships/RoomLimitPolicy.java",
@@ -10,7 +10,8 @@
     "app/src/main/java/com/blacklotos0/pixelstarships/ShipDropPolicy.java",
     "app/src/test/java/com/blacklotos0/pixelstarships/RoomLimitPolicyTest.java",
     "app/src/test/java/com/blacklotos0/pixelstarships/ShipDropPolicyTest.java",
-    "coordination/reports/lotos-builder-room-limit-drop.md"
+    "coordination/reports/lotos-builder-room-limit-drop.md",
+    ".github/scripts/android-functional-smoke.py"
   ],
   "exclusive_actions": [],
   "status": "active"
