@@ -1,7 +1,7 @@
 {
   "id": "lotos-crew-transfer-battle",
   "title": "Apply explicit crew transfers during battle simulation",
-  "goal": "Integration-only: from route planner select a known starting crew member and destination, calculate modeled departure/arrival timing using supplied rates, schedule an explicit transfer in both normal battle and modeled script comparison. Crew physically leaves source, waits if destination full, arrives when free, changes repair and explicit applicable stat sums; no unknown rate, autonomous game AI, movement damage or full emulator claims. SimulatorController hunks limited to route callback and exact simulation calls, ShipBattleEngine scoped runtime/transfer phases/metrics. No main merge.",
+  "goal": "Integration-only: from route planner select a known starting crew member and destination, calculate modeled departure/arrival timing using supplied rates, schedule an explicit transfer in both normal battle and modeled script comparison. Crew physically leaves source, waits if destination full, arrives when free, changes repair and explicit applicable stat sums; no unknown rate, autonomous game AI, movement damage or full emulator claims. SimulatorController hunks limited to route callback and exact simulation calls, ShipBattleEngine scoped runtime/transfer phases/metrics. No main merge. Validate scheduling a real transfer through route UI and confirm battle report.",
   "paths": [
     "coordination/active/lotos-crew-transfer-battle.json",
     "core/src/main/java/com/blacklotos0/pixelstarships/core/CrewTransferPlan.java",
@@ -9,7 +9,8 @@
     "app/src/main/java/com/blacklotos0/pixelstarships/CrewRouteDialog.java",
     "app/src/main/java/com/blacklotos0/pixelstarships/SimulatorController.java",
     "app/src/test/java/com/blacklotos0/pixelstarships/CrewTransferPlanTest.java",
-    "coordination/reports/lotos-crew-transfer-battle.md"
+    "coordination/reports/lotos-crew-transfer-battle.md",
+    ".github/scripts/android-functional-smoke.py"
   ],
   "exclusive_actions": [],
   "status": "active"
