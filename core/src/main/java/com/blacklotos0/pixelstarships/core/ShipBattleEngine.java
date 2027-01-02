@@ -13,7 +13,7 @@ import java.util.Random;
 /** Deterministic two-ship tick engine. It never invents missing weapon, HP or energy values. */
 public final class ShipBattleEngine {
     public static final int TICKS_PER_SECOND=40;
-    public enum EventType { AI_ROW_EXECUTED, AI_ROW_SKIPPED, AI_ROW_UNKNOWN, AI_ROW_UNSUPPORTED, ENERGY_ALLOCATED, ENERGY_UNCERTAIN, POWER_STARVED, WEAPON_READY, WEAPON_FIRED, PROJECTILE_HIT, PROJECTILE_MISSED, SHIELD_DAMAGE, DAMAGE_APPLIED, ROOM_DESTROYED, UNSUPPORTED_MECHANIC, BATTLE_FINISHED, ANDROID_SPAWNED, ANDROID_WAITING_SPACE, ROOM_REPAIRED, SHIELD_RECOVERED, EVASION_RECOVERED }
+    public enum EventType { AI_ROW_EXECUTED, AI_ROW_SKIPPED, AI_ROW_UNKNOWN, AI_ROW_UNSUPPORTED, ENERGY_ALLOCATED, ENERGY_UNCERTAIN, POWER_STARVED, WEAPON_READY, WEAPON_FIRED, PROJECTILE_HIT, PROJECTILE_MISSED, SHIELD_DAMAGE, DAMAGE_APPLIED, ROOM_DESTROYED, UNSUPPORTED_MECHANIC, BATTLE_FINISHED, ANDROID_SPAWNED, ANDROID_WAITING_SPACE, ROOM_REPAIRED, SHIELD_RECOVERED, EVASION_RECOVERED, CREW_DEPARTED, CREW_WAITING_SPACE, CREW_ARRIVED }
     /** Explicit estimates only; the owner has not confirmed the amount or percentage convention. */
     public enum MissileEvasion {
         UNKNOWN, POINTS_5, POINTS_6, RELATIVE_5, RELATIVE_6;
@@ -63,7 +63,7 @@ public final class ShipBattleEngine {
         public final Double remainingHullHp,remainingShieldHp,remainingRoomHp,maxShieldHp,currentEvasion,maxEvasion;
         public final int modeledRoomCount,unknownRoomHpCount;
         /** Exact emitted counts attributed to event.shipId, independent of retained event limit. */
-        public final long firedCount,hitCount,powerStarvedCount,unknownEventCount,weaponReadyCount;
+        public final long firedCount,hitCount,powerStarvedCount,unknownEventCount,weaponReadyCount,crewDeparted,crewArrived,crewWaiting;
         /** Counts modeled allocated power after the allocation phase, summed over observed ticks. */
         public final Long allocatedPowerTicks;
         public final long knownAllocatedPowerTicks;
@@ -105,6 +105,7 @@ public final class ShipBattleEngine {
             remainingRoomHp=rooms>0&&unknownRooms==0?knownHp(roomSum):null;
             firedCount=counter.count(EventType.WEAPON_FIRED);hitCount=counter.count(EventType.PROJECTILE_HIT);
             powerStarvedCount=counter.count(EventType.POWER_STARVED);weaponReadyCount=counter.count(EventType.WEAPON_READY);
+            crewDeparted=counter.count(EventType.CREW_DEPARTED);crewArrived=counter.count(EventType.CREW_ARRIVED);crewWaiting=counter.count(EventType.CREW_WAITING_SPACE);
             unknownEventCount=counter.unknownCount();
             knownAllocatedPowerTicks=counter.knownAllocatedPowerTicks;
             energyKnownTicks=counter.energyKnownTicks;energyTotalTicks=counter.energyTotalTicks;
@@ -174,7 +175,7 @@ public final class ShipBattleEngine {
             androidOccupied=room.source.android==null?null:room.androidOccupied;androidReloadRemaining=room.androidReload;androidSpawned=room.androidSpawned;
             androidIntent=room.source.android==null?null:EnergyManager.androidIntent(room.source.android.role);
             androidTargetCandidates=Collections.unmodifiableList(new ArrayList<>(room.androidTargets));
-            repairStatSum=room.source.repair==null?null:room.source.repair.repairStatSum;repairedHp=room.repairedHp;
+            repairStatSum=room.repairSum;repairedHp=room.repairedHp;
             repairCombatTicks=room.repairCombatTicks;unknownRepairTicks=room.unknownRepairTicks;shieldReloadRemaining=room.shieldReload;restoredShieldHp=room.shieldRestoredUnknown?null:room.shieldRestored;engineReloadRemaining=room.engineReload;restoredEvasion=room.evasionRestoredUnknown?null:room.evasionRestored;
             priority=room.source.generatorOutput==null&&room.source.priority>=1&&room.source.priority<=50?room.source.priority:null;
             requestedPower=room.source.generatorOutput==null&&room.requestedPower>=0?room.requestedPower:null;
@@ -255,8 +256,9 @@ public final class ShipBattleEngine {
         }
     }
     private static final class RuntimeRoom {
+        Double repairSum,crewBonus;int assignedCrew;
         final BattleShipModel.Room source; double hp,maxHp,reload; int allocated,cooldown,requestedPower,plannedPower,aiPointer; String targetRoomId; boolean destroyed,emergencyCut,androidWaiting,shieldRestoredUnknown,evasionRestoredUnknown;Double androidReload;int androidOccupied;long androidSpawned,repairCombatTicks,unknownRepairTicks;double repairedHp,shieldRestored,evasionRestored;Double shieldReload,engineReload;List<String> androidTargets=Collections.emptyList();
-        RuntimeRoom(BattleShipModel.Room room) { source=room; hp=room.hitPoints==null?-1.0:room.hitPoints.doubleValue();
+        RuntimeRoom(BattleShipModel.Room room) { source=room;repairSum=room.repair==null?null:room.repair.repairStatSum;assignedCrew=room.repair==null?-1:room.repair.friendlyCrew;crewBonus=room.crewReloadStatSum; hp=room.hitPoints==null?-1.0:room.hitPoints.doubleValue();
             maxHp=room.maxHitPoints==null?-1.0:room.maxHitPoints.doubleValue();destroyed=hp==0;
             reload=room.weapon==null?0:(room.weapon.initialReloadTicks==null?-1:room.weapon.initialReloadTicks);
             if(room.android!=null){androidReload=(double)room.android.initialRemaining;androidOccupied=room.android.occupied;}
@@ -333,7 +335,15 @@ public final class ShipBattleEngine {
             throw new IllegalArgumentException("Only explicit sandbox hypothesis can exceed current game cap");
         return simulate(attacker,defender,durationTicks,uncappedHypothesis?Integer.MAX_VALUE:EnergyManager.CURRENT_GAME_CAP,eventLimit,mode,economyHypothesis,attackerStrategy,defenderStrategy,missileEvasion,attackerBoarding,defenderBoarding);
     }
+    public Result simulateWithCrewTransfers(BattleShipModel attacker,BattleShipModel defender,int durationTicks,int eventLimit,EnergyManager.Mode mode,boolean uncappedHypothesis,boolean economyHypothesis,EnergyManager.Strategy attackerStrategy,EnergyManager.Strategy defenderStrategy,MissileEvasion missileEvasion,EnergyManager.BoardingObservation attackerBoarding,EnergyManager.BoardingObservation defenderBoarding,List<CrewTransferPlan> attackerTransfers,List<CrewTransferPlan> defenderTransfers){
+        if(mode==null||mode==EnergyManager.Mode.LEGACY_NOMINAL||uncappedHypothesis&&mode!=EnergyManager.Mode.LINEAR_HYPOTHESIS)
+            throw new IllegalArgumentException("Select a current valid energy policy");
+        return simulate(attacker,defender,durationTicks,uncappedHypothesis?Integer.MAX_VALUE:EnergyManager.CURRENT_GAME_CAP,eventLimit,mode,economyHypothesis,attackerStrategy,defenderStrategy,missileEvasion,attackerBoarding,defenderBoarding,attackerTransfers,defenderTransfers);
+    }
     private Result simulate(BattleShipModel attacker,BattleShipModel defender,int durationTicks,int energyCap,int eventLimit,EnergyManager.Mode mode,boolean economyHypothesis,EnergyManager.Strategy attackerStrategy,EnergyManager.Strategy defenderStrategy,MissileEvasion missileEvasion,EnergyManager.BoardingObservation attackerBoarding,EnergyManager.BoardingObservation defenderBoarding) {
+        return simulate(attacker,defender,durationTicks,energyCap,eventLimit,mode,economyHypothesis,attackerStrategy,defenderStrategy,missileEvasion,attackerBoarding,defenderBoarding,Collections.emptyList(),Collections.emptyList());
+    }
+    private Result simulate(BattleShipModel attacker,BattleShipModel defender,int durationTicks,int energyCap,int eventLimit,EnergyManager.Mode mode,boolean economyHypothesis,EnergyManager.Strategy attackerStrategy,EnergyManager.Strategy defenderStrategy,MissileEvasion missileEvasion,EnergyManager.BoardingObservation attackerBoarding,EnergyManager.BoardingObservation defenderBoarding,List<CrewTransferPlan> attackerTransfers,List<CrewTransferPlan> defenderTransfers) {
         if (eventLimit<0) throw new IllegalArgumentException("Negative event limit");
         if (attacker==null || defender==null) throw new IllegalArgumentException("Both ship snapshots are required");
         if (attacker.id.equals(defender.id)) throw new IllegalArgumentException("Attacker and defender must be different ships");
@@ -341,6 +351,8 @@ public final class ShipBattleEngine {
         if (energyCap<1) throw new IllegalArgumentException("Energy cap must be positive");
         RuntimeShip a=new RuntimeShip(attacker,mode,energyCap,economyHypothesis,attackerStrategy,missileEvasion,attackerBoarding), d=new RuntimeShip(defender,mode,energyCap,economyHypothesis,defenderStrategy,missileEvasion,defenderBoarding);
         EventLog events=new EventLog(eventLimit,attacker.id,defender.id); List<String> limitations=new ArrayList<>();
+        List<TransferState> leftTransfers=transferStates(a,attackerTransfers),rightTransfers=transferStates(d,defenderTransfers);
+        if(!leftTransfers.isEmpty()||!rightTransfers.isEmpty())limitations.add("Explicit timed crew transfers: route arrival estimate, stationary repair/reload contribution and slot waiting only; crew AI, combat damage to crew and route changes not modeled.");
         events.attackerMetrics.stride=events.defenderMetrics.stride=Math.max(1,(durationTicks+63)/64);
         if(mode==EnergyManager.Mode.LINEAR_HYPOTHESIS)
             limitations.add("Explicit half-up reactor tie and proportional partial-power reload hypothesis; not measured game formulas.");
@@ -357,6 +369,7 @@ public final class ShipBattleEngine {
         for (int tick=0;tick<durationTicks;tick++) {
             if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
             resolveProjectiles(projectiles,a,d,tick,events,hitRandom);
+            advanceCrewTransfers(a,leftTransfers,tick,events,unknown);advanceCrewTransfers(d,rightTransfers,tick,events,unknown);
             advanceRepairs(a,tick,events,unknown);advanceRepairs(d,tick,events,unknown);
             executeAiRows(a,d,tick,events,unknown); executeAiRows(d,a,tick,events,unknown);
             allocateEnergy(a,energyCap,tick,events,unknown); allocateEnergy(d,energyCap,tick,events,unknown);
@@ -930,7 +943,7 @@ public final class ShipBattleEngine {
             if(cfg.restoredPerCycle==null){unresolved=true;continue;}
             boolean readyBefore=room.shieldReload!=null&&room.shieldReload==0;
             if(room.shieldReload!=null&&room.shieldReload>0)
-                room.shieldReload=EnergyManager.advanceReload(room.shieldReload,room.allocated,room.source.maxPower,ship.mode,room.source.crewReloadStatSum);
+                room.shieldReload=EnergyManager.advanceReload(room.shieldReload,room.allocated,room.source.maxPower,ship.mode,room.crewBonus);
             if(room.shieldReload==null){unresolved=true;continue;}
             if(room.shieldReload==0)(readyBefore?alreadyReady:newlyReady).add(room);
         }
@@ -1003,7 +1016,7 @@ public final class ShipBattleEngine {
             if(room.allocated==0){room.engineReload=cfg.reloadTicks>0?(double)cfg.reloadTicks:null;continue;}
             if(cfg.restoredPerCycle==null){unresolved=true;continue;}
             if(room.engineReload!=null&&room.engineReload>0)
-                room.engineReload=EnergyManager.advanceReload(room.engineReload,room.allocated,room.source.maxPower,ship.mode,room.source.crewReloadStatSum);
+                room.engineReload=EnergyManager.advanceReload(room.engineReload,room.allocated,room.source.maxPower,ship.mode,room.crewBonus);
             if(room.engineReload==null){unresolved=true;continue;}
             if(room.engineReload==0)ready.add(room);
         }
@@ -1021,13 +1034,65 @@ public final class ShipBattleEngine {
         }
         if(restored>0)events.add(new Event(tick,ship.source.id,"","",EventType.EVASION_RECOVERED,"Engines restored "+(restored*100)+" percentage points of modeled evasion."));
     }
+    private static final class TransferState {
+        final CrewTransferPlan plan;boolean departed,arrived,waiting,failed;
+        TransferState(CrewTransferPlan plan){this.plan=plan;}
+    }
+    private static List<TransferState> transferStates(RuntimeShip ship,List<CrewTransferPlan> supplied){
+        if(supplied==null||supplied.size()>100)throw new IllegalArgumentException("Invalid crew transfer list");
+        List<TransferState> out=new ArrayList<>();java.util.Set<String> ids=new java.util.HashSet<>();
+        for(CrewTransferPlan p:supplied){
+            if(p==null||!ids.add(p.memberId)||!ship.rooms.containsKey(p.sourceRoomId)||!ship.rooms.containsKey(p.destinationRoomId))
+                throw new IllegalArgumentException("Duplicate crew transfer or missing source/destination");
+            RuntimeRoom from=ship.rooms.get(p.sourceRoomId),to=ship.rooms.get(p.destinationRoomId);
+            if(from.assignedCrew<1||from.repairSum==null||to.assignedCrew<0||to.repairSum==null||from.source.width<1||to.source.width<1||
+                from.assignedCrew>from.source.width||to.assignedCrew>to.source.width)throw new IllegalArgumentException("Transfer requires exact starting friendly crew and Repair in both rooms");
+            out.add(new TransferState(p));
+        }
+        return out;
+    }
+    private static int physicalOccupancy(RuntimeRoom room){return room.source.android==null?room.assignedCrew:room.androidOccupied;}
+    private static Double changeBonus(Double sum,Double change,boolean arrival){
+        if(sum==null||change==null)return null;
+        if(!arrival&&change>sum+1e-8)return null;
+        double next=arrival?sum+change:Math.max(0,sum-change);
+        return next>100000?null:next;
+    }
+    private static void advanceCrewTransfers(RuntimeShip ship,List<TransferState> transfers,int tick,List<Event> events,boolean[] unknown){
+        if(transfers.isEmpty())return;
+        // Departures first; arrivals claim the first available physical slot with deterministic tie ordering.
+        for(TransferState s:transfers){
+            CrewTransferPlan p=s.plan;if(s.failed||s.departed||tick<p.departureTick)continue;
+            RuntimeRoom from=ship.rooms.get(p.sourceRoomId);
+            if(from.assignedCrew<=0||physicalOccupancy(from)<=0||from.repairSum==null||from.repairSum+1e-8<p.repairStat){
+                s.failed=true;unknown[0]=true;events.add(new Event(tick,ship.source.id,p.sourceRoomId,p.destinationRoomId,EventType.UNSUPPORTED_MECHANIC,"Crew departure inconsistent with explicit starting crew stats."));continue;
+            }
+            from.assignedCrew--;if(from.source.android!=null)from.androidOccupied--;
+            from.repairSum=Math.max(0,from.repairSum-p.repairStat);
+            from.crewBonus=physicalOccupancy(from)==0?Double.valueOf(0.0):changeBonus(from.crewBonus,p.sourceReloadStat,false);
+            if(from.crewBonus==null)unknown[0]=true;
+            s.departed=true;events.add(new Event(tick,ship.source.id,p.sourceRoomId,p.destinationRoomId,EventType.CREW_DEPARTED,"Crew left source; Repair and reload contribution removed."));
+        }
+        for(TransferState s:transfers){
+            CrewTransferPlan p=s.plan;if(s.failed||!s.departed||s.arrived||tick<(long)p.departureTick+p.travelTicks)continue;
+            RuntimeRoom to=ship.rooms.get(p.destinationRoomId);
+            if(physicalOccupancy(to)>=to.source.width){
+                if(!s.waiting){s.waiting=true;events.add(new Event(tick,ship.source.id,p.sourceRoomId,p.destinationRoomId,EventType.CREW_WAITING_SPACE,"Destination full; crew waits outside without bonuses."));}continue;
+            }
+            if(to.assignedCrew<0||to.repairSum==null){s.failed=true;unknown[0]=true;continue;}
+            to.crewBonus=physicalOccupancy(to)==0?p.destinationReloadStat:changeBonus(to.crewBonus,p.destinationReloadStat,true);
+            to.assignedCrew++;if(to.source.android!=null)to.androidOccupied++;
+            to.repairSum+=p.repairStat;if(to.crewBonus==null)unknown[0]=true;
+            s.arrived=true;events.add(new Event(tick,ship.source.id,p.sourceRoomId,p.destinationRoomId,EventType.CREW_ARRIVED,"Crew occupies destination; Repair and applicable reload contribution added."));
+        }
+    }
     private static void advanceRepairs(RuntimeShip ship,int tick,List<Event> events,boolean[] unknown){
         for(RuntimeRoom room:ship.rooms.values()){
             BattleShipModel.RepairConfig cfg=room.source.repair;
-            if(cfg==null||cfg.friendlyCrew==0||room.hp==room.maxHp&&room.hp>=0)continue;
+            if(cfg==null||room.assignedCrew<=0||room.hp==room.maxHp&&room.hp>=0)continue;
             Boolean hostile=ship.boarding.roomEnemyCrew(room.source.id);
             if(Boolean.TRUE.equals(hostile)){room.repairCombatTicks++;continue;}
-            Double result=EnergyManager.repairTick(room.hp,room.maxHp,cfg.repairStatSum,cfg.hpPerTickPerStat,hostile);
+            Double result=room.repairSum==null?null:EnergyManager.repairTick(room.hp,room.maxHp,room.repairSum,cfg.hpPerTickPerStat,hostile);
             if(result==null){room.unknownRepairTicks++;unknown[0]=true;continue;}
             if(result>room.hp){
                 double restored=result-room.hp;room.hp=result;room.repairedHp+=restored;
@@ -1063,7 +1128,7 @@ public final class ShipBattleEngine {
                 room.androidReload=null;unknown[0]=true;continue;
             }
             EnergyManager.AndroidStep step=EnergyManager.androidTick(cfg.capacity,room.androidOccupied,cfg.reloadTicks,
-                room.androidReload,room.allocated,room.source.maxPower,ship.mode,room.source.crewReloadStatSum);
+                room.androidReload,room.allocated,room.source.maxPower,ship.mode,room.crewBonus);
             room.androidReload=step.remaining;room.androidOccupied=step.occupied;
             if(step.remaining==null)unknown[0]=true;
             if(step.spawned){
@@ -1115,7 +1180,7 @@ public final class ShipBattleEngine {
             }
             if (room.cooldown>0) { room.cooldown--; continue; }
             if (room.reload>0) {
-                Double progress=EnergyManager.advanceReload(room.reload,room.allocated,room.source.maxPower,attacker.mode,room.source.crewReloadStatSum);
+                Double progress=EnergyManager.advanceReload(room.reload,room.allocated,room.source.maxPower,attacker.mode,room.crewBonus);
                 if(progress==null){
                     room.reload=-1;unknown[0]=true;
                     events.add(new Event(tick,attacker.source.id,room.source.id,"",EventType.UNSUPPORTED_MECHANIC,

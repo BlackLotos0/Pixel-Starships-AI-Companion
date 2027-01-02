@@ -110,6 +110,10 @@ def multi_room_battle_smoke():
                     power=power, priority=priority, hp=10, max_hp=10, type=kind)
     a = dict(name="CI Alpha",columns=5,rows=2,mask="1111111111",rooms=[room("Small Reactor", 1, 0, 0, 1, "Reactor"),
              room("K Blaster", 1, 1, 0, 1, "Other"), room("Photon Phaser", 2, 2, 0, 2, "Other")])
+    # Explicit measured fixture for a single timed transfer; no real character stats inferred.
+    a["rooms"][0].update(initial_crew=[dict(instance_id="11111111-1111-4111-8111-111111111111",alias="CI repair",repair_stat=2)],crew_reload_stat_sum=0)
+    a["rooms"][1].update(initial_crew=[],crew_reload_stat_sum=0)
+    a["rooms"][2].update(initial_crew=[],crew_reload_stat_sum=0)
     b = dict(name="CI Beta", rooms=[room("Small Reactor", 1, 0, 0, 1, "Reactor"),
              room("K Blaster", 1, 1, 0, 1, "Other")])
     def row(name, level, code):
@@ -134,6 +138,17 @@ def multi_room_battle_smoke():
     see("Маршруты экипажа и время реакции")
     tap("Рассчитать маршруты и время",swipes=5)
     see("Доступно по геометрии: 3/3",prefix=True,swipes=4)
+    tap("Целевой отсек маршрута",description=True,swipes=4,toward_top=True)
+    tap("K Blaster (1,0) • 0/1")
+    tap("Walking Speed (клеток/с)",description=True,swipes=4)
+    adb("shell","input","text","1")
+    adb("shell","input","keyevent","4")
+    tap("Текущая выносливость",description=True,swipes=4)
+    adb("shell","input","text","0")
+    adb("shell","input","keyevent","4")
+    tap("Запланировать переход в бою",swipes=5)
+    see("Переход одного члена экипажа")
+    tap("Добавить переход")
     tap("Закрыть")
     tap("Назначить AI каждому отсеку и запустить",swipes=32)
     see("AI отдельных отсеков")
@@ -144,6 +159,7 @@ def multi_room_battle_smoke():
     see("Общая симуляция отсеков")
     report=locate("БОЙ ДВУХ КОРАБЛЕЙ",prefix=True).get("text","")
     assert "AI строк A: 3; AI строк B: 2" in report, "Wrong combined AI counts"
+    assert "Переходы экипажа: вышли 1, прибыли 1" in report,"Timed crew transfer was not applied in battle"
     for label in ("A / K Blaster Lv1 (1,0) | AI: 2", "A / Photon Phaser Lv2 (2,0) | AI: 1",
                   "B / K Blaster Lv1 (1,0) | AI: 2"):
         assert label in report, "Missing per-room report: "+label

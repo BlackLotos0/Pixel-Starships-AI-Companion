@@ -46,6 +46,13 @@ final class SimulatorController {
     private final Supplier<Set<String>> availableResearchSupplier;
     private final Supplier<com.blacklotos0.pixelstarships.core.CrewLearningModel> learningModelSupplier;
     private final Supplier<List<JSONObject>> shipSnapshotsSupplier;
+    private final List<com.blacklotos0.pixelstarships.core.CrewTransferPlan> crewTransfers=new ArrayList<>();
+    private String crewTransferSnapshot="",crewTransferProfile="";
+    private Button clearCrewTransfers;
+    private List<com.blacklotos0.pixelstarships.core.CrewTransferPlan> currentTransfers(JSONObject snapshot){
+        if(snapshot==null||!snapshot.toString().equals(crewTransferSnapshot)||!activeProfile().equals(crewTransferProfile))return Collections.emptyList();
+        return new ArrayList<>(crewTransfers);
+    }
     private Spinner opponentShipSpinner;
     private EditText battleDurationInput;
     private Spinner specialPowerStateInput, ownShieldStateInput, ownCloakStateInput, enemyShieldStateInput, enemyCloakStateInput, armorFormulaInput;
@@ -91,7 +98,19 @@ final class SimulatorController {
 
     void addBattleControls(LinearLayout page) {
         host.addHeading(page, "Боевая симуляция двух макетов");
-        host.addButton(page,"Маршруты экипажа и время реакции").setOnClickListener(view->CrewRouteDialog.show(host,shipSnapshotSupplier==null?null:shipSnapshotSupplier.get()));
+        host.addButton(page,"Маршруты экипажа и время реакции").setOnClickListener(view->{
+            JSONObject snapshot=shipSnapshotSupplier==null?null:shipSnapshotSupplier.get();
+            CrewRouteDialog.show(host,snapshot,plan->{
+                String fingerprint=snapshot==null?"":snapshot.toString();
+                if(!fingerprint.equals(crewTransferSnapshot)||!activeProfile().equals(crewTransferProfile)){crewTransfers.clear();crewTransferSnapshot=fingerprint;crewTransferProfile=activeProfile();}
+                crewTransfers.removeIf(existing->existing.memberId.equals(plan.memberId));
+                if(crewTransfers.size()>=100)throw new IllegalArgumentException("Слишком много переходов.");
+                crewTransfers.add(plan);clearCrewTransfers.setText("Очистить переходы экипажа в бою ("+crewTransfers.size()+")");
+                resultSink.accept("Переход экипажа учтён в следующей симуляции текущего макета.");
+            });
+        });
+        clearCrewTransfers=host.addButton(page,"Очистить переходы экипажа в бою (0)");
+        clearCrewTransfers.setOnClickListener(v->{crewTransfers.clear();crewTransferSnapshot="";crewTransferProfile="";clearCrewTransfers.setText("Очистить переходы экипажа в бою (0)");});
         TextView description = new TextView(host);
         description.setText("Первый корабль — текущий активный макет. Второй — отдельный сохранённый макет этого профиля.");
         page.addView(description);
@@ -314,6 +333,7 @@ final class SimulatorController {
             refreshOpponentShips();int selected=requested==null?opponentShipSpinner.getSelectedItemPosition():opponentIndex(requested);
             if(selected<0||selected>=opponentShips.size())throw new IllegalArgumentException("Выберите второй сохранённый макет.");
             JSONObject ownSnapshot=new JSONObject(own.toString()),enemySnapshot=new JSONObject(opponentShips.get(selected).toString());
+            List<com.blacklotos0.pixelstarships.core.CrewTransferPlan> transfers=currentTransfers(ownSnapshot);
             boolean armor=armorFormulaInput!=null&&armorFormulaInput.getSelectedItemPosition()==1;
             Double os=battlePercent(ownShieldPercentInput),es=battlePercent(enemyShieldPercentInput);
             Double osh=optionalNonNegativeNumber(ownShieldHpInput),esh=optionalNonNegativeNumber(enemyShieldHpInput);
@@ -342,7 +362,7 @@ final class SimulatorController {
                     for(java.util.Map.Entry<String,JSONArray> e:variants.entrySet()){
                         if(Thread.currentThread().isInterrupted())return;
                         BattleSnapshotMapper.Result first=mapper.map(ownSnapshot,"ship-A",e.getValue(),of,oh,new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(osh,osm),ownDodge);
-                        com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result run=new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship,enemy.ship,ticks,0,mode,uncapped,planner,ownStrategy,enemyStrategy,evasion,ownBoarding,enemyBoarding);
+                        com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result run=new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulateWithCrewTransfers(first.ship,enemy.ship,ticks,0,mode,uncapped,planner,ownStrategy,enemyStrategy,evasion,ownBoarding,enemyBoarding,transfers,Collections.emptyList());
                         results.add(new ModeledOption(e.getKey(),run,first.limitations.size()+enemy.limitations.size()));
                     }
                     StringBuilder report=new StringBuilder("Одинаковые исходные макеты и модельные условия, до "+ticks+" тиков на сценарий.\n"
@@ -448,6 +468,8 @@ final class SimulatorController {
     private void launchShipBattle(JSONObject ownSnapshot,JSONObject opponentSnapshot,JSONArray activeAi,JSONArray enemyAi,int seconds,String assignments){
         if(closed||shipBattleTask!=null)return;
         try {
+            final List<com.blacklotos0.pixelstarships.core.CrewTransferPlan> transfers=currentTransfers(ownSnapshot);
+            final boolean staleTransfers=!crewTransfers.isEmpty()&&transfers.isEmpty();
             final boolean useArmor = armorFormulaInput != null && armorFormulaInput.getSelectedItemPosition() == 1;
             Double ownShieldPercent = battlePercent(ownShieldPercentInput);
             Double enemyShieldPercent = battlePercent(enemyShieldPercentInput);
@@ -492,11 +514,12 @@ final class SimulatorController {
                     BattleSnapshotMapper.Result second = mapper.map(opponentSnapshot, "ship-B", enemyAi, enemyFlags, enemyHullHp,
                             new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(enemyShieldHp,enemyShieldMax),enemyDodge);
             com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result battle =
-                    new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship, second.ship, seconds * 40, 80, mode,uncapped,planner,ownStrategy,enemyStrategy,evasion,ownBoarding,enemyBoarding);
+                    new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulateWithCrewTransfers(first.ship, second.ship, seconds * 40, 80, mode,uncapped,planner,ownStrategy,enemyStrategy,evasion,ownBoarding,enemyBoarding,transfers,Collections.emptyList());
             chartResult=battle;
             StringBuilder report = new StringBuilder("БОЙ ДВУХ КОРАБЛЕЙ\n")
                     .append("AI строк A: ").append(activeAi == null ? 0 : activeAi.length()).append("; AI строк B: ").append(enemyAi==null?0:enemyAi.length()).append("\n")
                     .append(assignments)
+                    .append(staleTransfers?"Макет/профиль изменился, старые переходы не применены.\n":"Запланировано переходов A: "+transfers.size()+"\n")
                     .append("Каждый отсек выполняет собственный цикл; энергия общая в пределах корабля. Это частичная модель, не игровой движок.\n")
                     .append(energyModeLabel(mode,uncapped)).append(planner?"\nAI-координатор: включён. Подгоняет запросы к известному бюджету, не изменяет сохранённые AI; результат — модель стратегии.":"\nAI-координатор: выключен.")
                     .append("\nСтратегия A: ").append(strategyLabel(ownStrategy)).append("; B: ").append(strategyLabel(enemyStrategy))
@@ -557,6 +580,8 @@ final class SimulatorController {
             .append("Общий щит HP/максимум: ").append(metric(metrics.remainingShieldHp)).append("/").append(metric(metrics.maxShieldHp)).append("\n")
             .append("Уклонение %/максимум: ").append(metric(metrics.currentEvasion==null?null:metrics.currentEvasion*100))
             .append("/").append(metric(metrics.maxEvasion==null?null:metrics.maxEvasion*100)).append("\n");
+        if(metrics.crewDeparted>0||metrics.crewArrived>0||metrics.crewWaiting>0)
+            report.append("Переходы экипажа: вышли ").append(metrics.crewDeparted).append(", прибыли ").append(metrics.crewArrived).append(", ожидали места ").append(metrics.crewWaiting).append("\n");
         if(!metrics.energyTimeline.isEmpty()){
             EnergyManager.Sample last=metrics.energyTimeline.get(metrics.energyTimeline.size()-1);
             report.append("Последний тик: доступная генерация ").append(metric(last.generation)).append(", запрос ").append(metric(last.demand))
