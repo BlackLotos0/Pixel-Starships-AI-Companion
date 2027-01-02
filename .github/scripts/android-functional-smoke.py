@@ -130,7 +130,7 @@ def multi_room_battle_smoke():
     new_pid=adb("shell","pidof",PACKAGE)
     assert new_pid,"Companion fixture startup failed"
     tap("Экипаж")
-    tap("Назначить AI каждому отсеку и запустить",swipes=22)
+    tap("Назначить AI каждому отсеку и запустить",swipes=32)
     see("AI отдельных отсеков")
     see("Ваш корабль: CI Alpha: K Blaster Lv1 (1,0)",description=True,swipes=5)
     tap("Корабль противника: CI Beta: K Blaster Lv1 (1,0)",description=True,swipes=8)

@@ -468,7 +468,7 @@ JSONObject currentSnapshot() {
                         EditText priority = new EditText(activity); priority.setSingleLine(true); priority.setInputType(InputType.TYPE_CLASS_NUMBER);
                         priority.setHint("Priority 1–50 (пусто = неизвестно)"); priority.setText(existingRoom.has("priority") ? String.valueOf(existingRoom.optInt("priority")) : ""); settings.addView(priority);
                         EditText hp = new EditText(activity); hp.setSingleLine(true); hp.setInputType(InputType.TYPE_CLASS_NUMBER);
-                        hp.setHint("HP отсека (только подтверждённое значение)"); hp.setText(existingRoom.has("hp") ? String.valueOf(existingRoom.optInt("hp")) : ""); settings.addView(hp);
+                        hp.setHint("HP отсека (0 = разрушен, пусто = неизвестно)"); hp.setText(existingRoom.has("hp") ? String.valueOf(existingRoom.optInt("hp")) : ""); settings.addView(hp);
                         EditText maxHp = new EditText(activity); maxHp.setSingleLine(true); maxHp.setInputType(InputType.TYPE_CLASS_NUMBER);
                         maxHp.setHint("Максимальный HP отсека (если известен)"); maxHp.setText(existingRoom.has("max_hp") ? String.valueOf(existingRoom.optInt("max_hp")) : ""); settings.addView(maxHp);
                         EditText reload = new EditText(activity); reload.setSingleLine(true); reload.setInputType(InputType.TYPE_CLASS_NUMBER);
@@ -479,13 +479,55 @@ JSONObject currentSnapshot() {
                         initialReload.setHint("Остаток reload при старте (0 = готово)"); initialReload.setText(existingRoom.has("initial_reload_ticks") ? String.valueOf(existingRoom.optInt("initial_reload_ticks")) : ""); settings.addView(initialReload);
                         final boolean androidFacility=com.blacklotos0.pixelstarships.core.EnergyManager.androidFacility(existingRoom.optString("name"));
                         EditText androidCapacity=new EditText(activity),androidOccupied=new EditText(activity);
+                        Spinner androidRole=new Spinner(activity);
                         if(androidFacility){
                             androidCapacity.setSingleLine(true);androidCapacity.setInputType(InputType.TYPE_CLASS_NUMBER);
                             androidCapacity.setHint("Вместимость Android Room (если известна)");
                             androidCapacity.setText(existingRoom.has("android_capacity")?String.valueOf(existingRoom.optInt("android_capacity")):"");settings.addView(androidCapacity);
                             androidOccupied.setSingleLine(true);androidOccupied.setInputType(InputType.TYPE_CLASS_NUMBER);
                             androidOccupied.setHint("Занято мест в Android Room");androidOccupied.setText(existingRoom.has("android_occupied")?String.valueOf(existingRoom.optInt("android_occupied")):"");settings.addView(androidOccupied);
+                            androidRole.setAdapter(new ArrayAdapter<>(activity,android.R.layout.simple_spinner_dropdown_item,
+                                new String[]{"Роль неизвестна","Медик","Ремонтный","Абордажник","Антиабордажник"}));
+                            try{androidRole.setSelection(com.blacklotos0.pixelstarships.core.EnergyManager.AndroidRole.valueOf(existingRoom.optString("android_role","UNKNOWN")).ordinal());}catch(Exception ignored){}
+                            settings.addView(androidRole);
                         }
+                        final boolean shieldFacility=com.blacklotos0.pixelstarships.core.EnergyManager.shieldFacility(existingRoom.optString("name"));
+                        EditText shieldRestore=new EditText(activity),shieldContribution=new EditText(activity),shieldThreshold=new EditText(activity);
+                        Spinner shieldCapacityType=new Spinner(activity);
+                        if(shieldFacility){
+                            shieldRestore.setSingleLine(true);shieldRestore.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                            shieldRestore.setHint("Генерация щита за цикл, HP (0 = не восстанавливает)");
+                            shieldRestore.setText(existingRoom.has("shield_restore_per_cycle")?String.valueOf(existingRoom.optDouble("shield_restore_per_cycle")):"");
+                            settings.addView(shieldRestore);
+                            shieldContribution.setSingleLine(true);shieldContribution.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                            shieldContribution.setHint("Вклад в максимальный запас щита (0 = только восстановление)");
+                            shieldContribution.setText(existingRoom.has("shield_capacity_contribution")?String.valueOf(existingRoom.optDouble("shield_capacity_contribution")):"");settings.addView(shieldContribution);
+                            shieldCapacityType.setAdapter(new ArrayAdapter<>(activity,android.R.layout.simple_spinner_dropdown_item,
+                                new String[]{"Влияние питания на ёмкость неизвестно","Основной/большой: вклад только при питании","Пассивный +1: всегда пока цел"}));
+                            if(existingRoom.has("shield_capacity_needs_power"))shieldCapacityType.setSelection(existingRoom.optBoolean("shield_capacity_needs_power")?1:2);
+                            settings.addView(shieldCapacityType);
+                            shieldThreshold.setSingleLine(true);shieldThreshold.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                            shieldThreshold.setHint("Порог восстановления общего щита, % (обычно 100)");
+                            shieldThreshold.setText(String.valueOf(existingRoom.optDouble("shield_activation_threshold",100.0)));settings.addView(shieldThreshold);
+                        }
+                        final boolean engineFacility=com.blacklotos0.pixelstarships.core.EnergyManager.engineFacility(existingRoom.optString("name"));
+                        EditText engineContribution=new EditText(activity),engineRecovery=new EditText(activity);
+                        if(engineFacility){
+                            engineContribution.setSingleLine(true);engineContribution.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                            engineContribution.setHint("Вклад двигателя в максимум уклонения, % (если известен)");
+                            engineContribution.setText(existingRoom.has("engine_evasion_pct")?String.valueOf(existingRoom.optDouble("engine_evasion_pct")):"");settings.addView(engineContribution);
+                            engineRecovery.setSingleLine(true);engineRecovery.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                            engineRecovery.setHint("Восстановление уклонения за цикл, процентные пункты");
+                            engineRecovery.setText(existingRoom.has("engine_recovery_pct")?String.valueOf(existingRoom.optDouble("engine_recovery_pct")):"");settings.addView(engineRecovery);
+                        }
+                        EditText repairStats=new EditText(activity);repairStats.setSingleLine(true);
+                        repairStats.setHint("Repair своих членов экипажа в отсеке (через ;)");
+                        JSONArray prevStats=existingRoom.optJSONArray("repair_stats");StringBuilder prev=new StringBuilder();
+                        if(prevStats!=null)for(int ri=0;ri<prevStats.length();ri++){if(ri>0)prev.append(";");prev.append(prevStats.optDouble(ri));}
+                        repairStats.setText(prev.toString());settings.addView(repairStats);
+                        EditText repairCoef=new EditText(activity);repairCoef.setSingleLine(true);repairCoef.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                        repairCoef.setHint("HP/тик на 1 Repair (если измерено)");
+                        repairCoef.setText(existingRoom.has("repair_hp_per_tick_per_stat")?String.valueOf(existingRoom.optDouble("repair_hp_per_tick_per_stat")):"");settings.addView(repairCoef);
                         EditText apDamage = new EditText(activity); apDamage.setSingleLine(true); apDamage.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
                         apDamage.setHint("AP Damage (armor bypass)"); apDamage.setText(existingRoom.has("ap_damage") ? String.valueOf(existingRoom.optDouble("ap_damage")) : ""); settings.addView(apDamage);
                         EditText shieldDamage = new EditText(activity); shieldDamage.setSingleLine(true); shieldDamage.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
@@ -535,7 +577,7 @@ JSONObject currentSnapshot() {
                                         String initialReloadValue = initialReload.getText().toString().trim();
                                         if (!powerValue.isEmpty() && (Integer.parseInt(powerValue) < 0 || Integer.parseInt(powerValue) > 6)) throw new IllegalArgumentException("Power должен быть от 0 до 6.");
                                         if (!priorityValue.isEmpty() && (Integer.parseInt(priorityValue) < 1 || Integer.parseInt(priorityValue) > 50)) throw new IllegalArgumentException("Priority должен быть от 1 до 50.");
-                                        if (!hpValue.isEmpty() && Integer.parseInt(hpValue) <= 0) throw new IllegalArgumentException("HP должен быть положительным.");
+                                        if (!hpValue.isEmpty() && Integer.parseInt(hpValue) < 0) throw new IllegalArgumentException("HP не может быть отрицательным.");
                                         if (!maxHpValue.isEmpty() && Integer.parseInt(maxHpValue) <= 0) throw new IllegalArgumentException("Max HP должен быть положительным.");
                                         if (!hpValue.isEmpty() && !maxHpValue.isEmpty() && Integer.parseInt(hpValue) > Integer.parseInt(maxHpValue)) throw new IllegalArgumentException("Current HP не может превышать Max HP.");
                                         if (!damageValue.isEmpty() && Double.parseDouble(damageValue.replace(',', '.')) < 0) throw new IllegalArgumentException("Урон не может быть отрицательным.");
@@ -551,6 +593,40 @@ JSONObject currentSnapshot() {
                                                 throw new IllegalArgumentException("Для симуляции андроидов задайте вместимость, занятые места, Reload и остаток Reload.");
                                             new com.blacklotos0.pixelstarships.core.BattleShipModel.AndroidConfig(Integer.parseInt(capacityValue),Integer.parseInt(occupiedValue),
                                                 Integer.parseInt(reloadValue),Integer.parseInt(initialReloadValue));
+                                        }
+                                        String restoreValue=shieldRestore.getText().toString().trim(),contributionValue=shieldContribution.getText().toString().trim();
+                                        int shieldKind=shieldCapacityType.getSelectedItemPosition();
+                                        Double shieldRestoreValue=restoreValue.isEmpty()?null:Double.parseDouble(restoreValue.replace(',','.'));
+                                        Double shieldContributionValue=contributionValue.isEmpty()?null:Double.parseDouble(contributionValue.replace(',','.'));
+                                        Boolean shieldNeedsPower=null;
+                                        double shieldThresholdValue=shieldThreshold.getText().toString().trim().isEmpty()?100:Double.parseDouble(shieldThreshold.getText().toString().trim().replace(',','.'));
+                                        if(shieldFacility&&(!Double.isFinite(shieldThresholdValue)||shieldThresholdValue<0||shieldThresholdValue>100))
+                                            throw new IllegalArgumentException("Порог щита должен быть от 0 до 100.");
+                                        if(shieldFacility&&shieldKind==1)shieldNeedsPower=true;
+                                        if(shieldFacility&&shieldKind==2){shieldNeedsPower=false;shieldContributionValue=1.0;shieldRestoreValue=0.0;}
+                                        if(shieldFacility&&(shieldRestoreValue!=null||shieldContributionValue!=null)){
+                                            boolean regen=shieldRestoreValue!=null&&shieldRestoreValue>0;
+                                            if(regen&&(reloadValue.isEmpty()||initialReloadValue.isEmpty()))throw new IllegalArgumentException("Для восстановления щита задайте Reload и остаток Reload.");
+                                            new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldConfig(shieldRestoreValue,
+                                                regen?Integer.parseInt(reloadValue):0,regen?Integer.parseInt(initialReloadValue):0,shieldContributionValue,shieldNeedsPower,shieldThresholdValue);
+                                        }
+                                        String engineContributionText=engineContribution.getText().toString().trim(),engineRecoveryText=engineRecovery.getText().toString().trim();
+                                        Double engineContributionValue=engineContributionText.isEmpty()?null:Double.parseDouble(engineContributionText.replace(',','.'));
+                                        Double engineRecoveryValue=engineRecoveryText.isEmpty()?null:Double.parseDouble(engineRecoveryText.replace(',','.'));
+                                        if(engineFacility&&(engineContributionValue!=null||engineRecoveryValue!=null)){
+                                            boolean regen=engineRecoveryValue!=null&&engineRecoveryValue>0;
+                                            if(regen&&(reloadValue.isEmpty()||initialReloadValue.isEmpty()))throw new IllegalArgumentException("Для восстановления уклонения задайте Reload и остаток Reload.");
+                                            new com.blacklotos0.pixelstarships.core.BattleShipModel.EngineConfig(engineContributionValue==null?null:engineContributionValue/100,
+                                                engineRecoveryValue==null?null:engineRecoveryValue/100,regen?Integer.parseInt(reloadValue):0,regen?Integer.parseInt(initialReloadValue):0);
+                                        }
+                                        String repairText=repairStats.getText().toString().trim(),coefText=repairCoef.getText().toString().trim();
+                                        JSONArray statsJson=null;Double coef=null;
+                                        if(!coefText.isEmpty()&&repairText.isEmpty())throw new IllegalArgumentException("Сначала задайте показатели Repair присутствующего экипажа.");
+                                        if(!repairText.isEmpty()){
+                                            String[] items=repairText.split(";",-1);double[] stats=new double[items.length];statsJson=new JSONArray();
+                                            for(int j=0;j<items.length;j++){stats[j]=Double.parseDouble(items[j].trim().replace(',','.'));statsJson.put(stats[j]);}
+                                            coef=coefText.isEmpty()?null:Double.parseDouble(coefText.replace(',','.'));
+                                            new com.blacklotos0.pixelstarships.core.BattleShipModel.RepairConfig(stats,coef);
                                         }
                                         if (!travelValue.isEmpty() && Integer.parseInt(travelValue) < 0) throw new IllegalArgumentException("Время полёта не может быть отрицательным.");
                                         if (!hitValue.isEmpty() && (Double.parseDouble(hitValue.replace(',', '.')) < 0 || Double.parseDouble(hitValue.replace(',', '.')) > 1)) throw new IllegalArgumentException("Вероятность попадания должна быть от 0 до 1.");
@@ -570,7 +646,20 @@ JSONObject currentSnapshot() {
                                         if(androidFacility){
                                             if(capacityValue.isEmpty())existingRoom.remove("android_capacity");else existingRoom.put("android_capacity",Integer.parseInt(capacityValue));
                                             if(occupiedValue.isEmpty())existingRoom.remove("android_occupied");else existingRoom.put("android_occupied",Integer.parseInt(occupiedValue));
+                                            existingRoom.put("android_role",com.blacklotos0.pixelstarships.core.EnergyManager.AndroidRole.values()[Math.max(0,androidRole.getSelectedItemPosition())].name());
                                         }
+                                        if(shieldFacility){
+                                            if(shieldRestoreValue==null)existingRoom.remove("shield_restore_per_cycle");else existingRoom.put("shield_restore_per_cycle",shieldRestoreValue);
+                                            if(shieldContributionValue==null)existingRoom.remove("shield_capacity_contribution");else existingRoom.put("shield_capacity_contribution",shieldContributionValue);
+                                            if(shieldNeedsPower==null)existingRoom.remove("shield_capacity_needs_power");else existingRoom.put("shield_capacity_needs_power",shieldNeedsPower);
+                                            existingRoom.put("shield_activation_threshold",shieldThresholdValue);
+                                        }
+                                        if(engineFacility){
+                                            if(engineContributionValue==null)existingRoom.remove("engine_evasion_pct");else existingRoom.put("engine_evasion_pct",engineContributionValue);
+                                            if(engineRecoveryValue==null)existingRoom.remove("engine_recovery_pct");else existingRoom.put("engine_recovery_pct",engineRecoveryValue);
+                                        }
+                                        if(statsJson==null)existingRoom.remove("repair_stats");else existingRoom.put("repair_stats",statsJson);
+                                        if(coef==null)existingRoom.remove("repair_hp_per_tick_per_stat");else existingRoom.put("repair_hp_per_tick_per_stat",coef);
                                         if (travelValue.isEmpty()) existingRoom.remove("projectile_travel_ticks"); else existingRoom.put("projectile_travel_ticks", Integer.parseInt(travelValue));
                                         if (hitValue.isEmpty()) existingRoom.remove("hit_chance"); else existingRoom.put("hit_chance", Double.parseDouble(hitValue.replace(',', '.')));
                                         String targetId = targetIds.get(target.getSelectedItemPosition());

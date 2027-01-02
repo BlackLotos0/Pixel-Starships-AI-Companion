@@ -51,7 +51,7 @@ final class SimulatorController {
     private Spinner specialPowerStateInput, ownShieldStateInput, ownCloakStateInput, enemyShieldStateInput, enemyCloakStateInput, armorFormulaInput;
     private Spinner ownHasCloakInput, enemyHasCloakInput, energyModelInput, energyPlannerInput, ownStrategyInput, enemyStrategyInput, missileEvasionInput, ownBoardingInput, enemyBoardingInput;
     private EditText ownBoardingRoomInput, enemyBoardingRoomInput;
-    private EditText ownShieldPercentInput, enemyShieldPercentInput, ownHullHpInput, enemyHullHpInput, ownShieldHpInput, enemyShieldHpInput;
+    private EditText ownShieldPercentInput, enemyShieldPercentInput, ownHullHpInput, enemyHullHpInput, ownShieldHpInput, enemyShieldHpInput, ownShieldMaxInput, enemyShieldMaxInput, ownEvasionInput, enemyEvasionInput, ownEvasionMaxInput, enemyEvasionMaxInput;
     private final List<JSONObject> opponentShips = new ArrayList<>();
     private final java.util.concurrent.ExecutorService shipBattleExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
     private java.util.concurrent.Future<?> shipBattleTask;
@@ -109,6 +109,12 @@ final class SimulatorController {
         enemyShieldPercentInput = host.addField(page, "Щит противника: процент 0–100 (если известен)", "", true);
         ownShieldHpInput = host.addField(page, "Ваш текущий Shield HP (если известен)", "", true);
         enemyShieldHpInput = host.addField(page, "Текущий Shield HP противника (если известен)", "", true);
+        ownShieldMaxInput=host.addField(page,"Максимум щита A при всех включённых модулях (если известен)","",true);
+        enemyShieldMaxInput=host.addField(page,"Максимум щита B при всех включённых модулях (если известен)","",true);
+        ownEvasionInput=host.addField(page,"Текущее уклонение A, % (если известно)","",true);
+        enemyEvasionInput=host.addField(page,"Текущее уклонение B, % (если известно)","",true);
+        ownEvasionMaxInput=host.addField(page,"Максимум уклонения A, % (все двигатели включены)","",true);
+        enemyEvasionMaxInput=host.addField(page,"Максимум уклонения B, % (все двигатели включены)","",true);
         ownHullHpInput = host.addField(page, "Ваш Hull HP (если известен)", "", true);
         enemyHullHpInput = host.addField(page, "Hull HP противника (если известен)", "", true);
         armorFormulaInput = addBattleStateSpinner(page, "Броня: применять формулу сообщества?", new String[]{"Нет — не рассчитывать System Damage по броне", "Да — применять приближение сообщества"});
@@ -145,6 +151,10 @@ final class SimulatorController {
         Spinner spinner=new Spinner(host);
         spinner.setAdapter(new ArrayAdapter<>(host,android.R.layout.simple_spinner_dropdown_item,options));
         page.addView(spinner); return spinner;
+    }
+    private static com.blacklotos0.pixelstarships.core.BattleShipModel.EvasionState evasionState(EditText current,EditText max){
+        Double c=battlePercent(current),m=battlePercent(max);
+        return new com.blacklotos0.pixelstarships.core.BattleShipModel.EvasionState(c==null?null:c/100,m==null?null:m/100);
     }
     private static Boolean battleTriState(Spinner spinner) {
         if(spinner==null || spinner.getSelectedItemPosition()==0)return null;
@@ -306,6 +316,8 @@ final class SimulatorController {
             boolean armor=armorFormulaInput!=null&&armorFormulaInput.getSelectedItemPosition()==1;
             Double os=battlePercent(ownShieldPercentInput),es=battlePercent(enemyShieldPercentInput);
             Double osh=optionalNonNegativeNumber(ownShieldHpInput),esh=optionalNonNegativeNumber(enemyShieldHpInput);
+            Double osm=optionalPositiveNumber(ownShieldMaxInput),esm=optionalPositiveNumber(enemyShieldMaxInput);
+            com.blacklotos0.pixelstarships.core.BattleShipModel.EvasionState ownDodge=evasionState(ownEvasionInput,ownEvasionMaxInput),enemyDodge=evasionState(enemyEvasionInput,enemyEvasionMaxInput);
             Boolean osa=BattleAiAssignments.shieldState(osh,os,battleTriState(ownShieldStateInput));
             Boolean esa=BattleAiAssignments.shieldState(esh,es,battleTriState(enemyShieldStateInput));
             Boolean oc=battleTriState(ownCloakStateInput),ec=battleTriState(enemyCloakStateInput);
@@ -324,11 +336,11 @@ final class SimulatorController {
                 String text;
                 try{
                     BattleSnapshotMapper mapper=new BattleSnapshotMapper(host.getApplicationContext());
-                    BattleSnapshotMapper.Result enemy=mapper.map(enemySnapshot,"ship-B",null,ef,eh,new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(esh));
+                    BattleSnapshotMapper.Result enemy=mapper.map(enemySnapshot,"ship-B",null,ef,eh,new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(esh,esm),enemyDodge);
                     List<ModeledOption> results=new ArrayList<>();
                     for(java.util.Map.Entry<String,JSONArray> e:variants.entrySet()){
                         if(Thread.currentThread().isInterrupted())return;
-                        BattleSnapshotMapper.Result first=mapper.map(ownSnapshot,"ship-A",e.getValue(),of,oh,new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(osh));
+                        BattleSnapshotMapper.Result first=mapper.map(ownSnapshot,"ship-A",e.getValue(),of,oh,new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(osh,osm),ownDodge);
                         com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result run=new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship,enemy.ship,ticks,0,mode,uncapped,planner,ownStrategy,enemyStrategy,evasion,ownBoarding,enemyBoarding);
                         results.add(new ModeledOption(e.getKey(),run,first.limitations.size()+enemy.limitations.size()));
                     }
@@ -440,6 +452,8 @@ final class SimulatorController {
             Double enemyShieldPercent = battlePercent(enemyShieldPercentInput);
             Double ownShieldHp = optionalNonNegativeNumber(ownShieldHpInput);
             Double enemyShieldHp = optionalNonNegativeNumber(enemyShieldHpInput);
+            Double ownShieldMax=optionalPositiveNumber(ownShieldMaxInput),enemyShieldMax=optionalPositiveNumber(enemyShieldMaxInput);
+            com.blacklotos0.pixelstarships.core.BattleShipModel.EvasionState ownDodge=evasionState(ownEvasionInput,ownEvasionMaxInput),enemyDodge=evasionState(enemyEvasionInput,enemyEvasionMaxInput);
             Boolean ownShieldActive = BattleAiAssignments.shieldState(ownShieldHp,ownShieldPercent,battleTriState(ownShieldStateInput));
             Boolean enemyShieldActive = BattleAiAssignments.shieldState(enemyShieldHp,enemyShieldPercent,battleTriState(enemyShieldStateInput));
             Boolean ownCloakActive = battleTriState(ownCloakStateInput);
@@ -473,9 +487,9 @@ final class SimulatorController {
                     if (Thread.currentThread().isInterrupted()) return;
                     BattleSnapshotMapper mapper = new BattleSnapshotMapper(context);
                     BattleSnapshotMapper.Result first = mapper.map(ownSnapshot, "ship-A", activeAi, ownFlags, ownHullHp,
-                            new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(ownShieldHp));
+                            new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(ownShieldHp,ownShieldMax),ownDodge);
                     BattleSnapshotMapper.Result second = mapper.map(opponentSnapshot, "ship-B", enemyAi, enemyFlags, enemyHullHp,
-                            new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(enemyShieldHp));
+                            new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(enemyShieldHp,enemyShieldMax),enemyDodge);
             com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result battle =
                     new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship, second.ship, seconds * 40, 80, mode,uncapped,planner,ownStrategy,enemyStrategy,evasion,ownBoarding,enemyBoarding);
             chartResult=battle;
@@ -488,7 +502,7 @@ final class SimulatorController {
                     .append("\nНачальная выделенная мощность в модели начинается с нуля.\n")
                     .append("Armor formula: ").append(useArmor
                             ? "community approximation enabled (not official)" : "disabled; armored System Damage may remain unresolved").append("\n")
-                    .append("Shield regeneration: не моделируется; используется введённый current Shield HP.\n")
+                    .append("Щиты: восстановление моделируется только при заданных HP/maxHP, генерации и таймерах отсека. Неизвестное не подменяется оценкой.\n")
                     .append(first.ship.name).append(" против ").append(second.ship.name).append("\n")
                     .append("Тиков: ").append(battle.ticksRun).append(" (40 тиков/с).\n")
                     .append("Победитель: ").append(battle.winnerShipId == null ? (battle.draw ? "ничья" : "не определён (Hull HP не задан или лимит времени)" ) : battle.winnerShipId).append("\n")
@@ -538,7 +552,10 @@ final class SimulatorController {
     private static void appendRoomMetrics(StringBuilder report,String side,ShipBattleEngine.ShipMetrics metrics){
         report.append("\nКорабль ").append(side).append(": энергия-тиков ").append(metric(metrics.allocatedPowerTicks))
             .append("; тики дефицита исходного AI ").append(metrics.deficitTicks)
-            .append("; после координации ").append(metrics.plannedDeficitTicks).append("; аварийные сокращения (тики) ").append(metrics.emergencyTicks).append("; неизвестный бюджет ").append(metrics.unknownBudgetTicks).append("\n");
+            .append("; после координации ").append(metrics.plannedDeficitTicks).append("; аварийные сокращения (тики) ").append(metrics.emergencyTicks).append("; неизвестный бюджет ").append(metrics.unknownBudgetTicks).append("\n")
+            .append("Общий щит HP/максимум: ").append(metric(metrics.remainingShieldHp)).append("/").append(metric(metrics.maxShieldHp)).append("\n")
+            .append("Уклонение %/максимум: ").append(metric(metrics.currentEvasion==null?null:metrics.currentEvasion*100))
+            .append("/").append(metric(metrics.maxEvasion==null?null:metrics.maxEvasion*100)).append("\n");
         if(!metrics.energyTimeline.isEmpty()){
             EnergyManager.Sample last=metrics.energyTimeline.get(metrics.energyTimeline.size()-1);
             report.append("Последний тик: доступная генерация ").append(metric(last.generation)).append(", запрос ").append(metric(last.demand))
@@ -555,7 +572,12 @@ final class SimulatorController {
                 .append("; Priority ").append(r.priority==null?"UNKNOWN":r.priority).append("; нехватка энергии ").append(r.powerStarved).append("; запрос/план/выделено ").append(metric(r.requestedPower))
                 .append("/").append(metric(r.plannedPower)).append("/").append(metric(r.allocatedPower))
                 .append(r.emergencyCut?" [АВАРИЙНО: возможна потеря готовности/эффективности]":"").append("; HP ").append(metric(r.remainingHp));
-            if(r.androidOccupied!=null)report.append("; андроидов создано ").append(r.androidSpawned).append(", занято мест ").append(r.androidOccupied).append(", остаток зарядки ").append(metric(r.androidReloadRemaining));
+            if(r.androidOccupied!=null)report.append("; андроидов создано ").append(r.androidSpawned).append(", занято мест ").append(r.androidOccupied).append(", остаток зарядки ").append(metric(r.androidReloadRemaining))
+                .append(", собственная роль ").append(r.androidIntent);
+            if(r.repairStatSum!=null)report.append("; сумма Repair ").append(metric(r.repairStatSum)).append(", восстановлено HP ").append(metric(r.repairedHp))
+                .append(", тики боя экипажа ").append(r.repairCombatTicks).append(", неизвестных тиков ремонта ").append(r.unknownRepairTicks);
+            if(r.shieldReloadRemaining!=null||r.restoredShieldHp==null||r.restoredShieldHp>0)report.append("; восстановлено Shield HP ").append(metric(r.restoredShieldHp)).append(", остаток зарядки щита ").append(metric(r.shieldReloadRemaining));
+            if(r.engineReloadRemaining!=null||r.restoredEvasion==null||r.restoredEvasion>0)report.append("; восстановлено уклонение, п.п. ").append(metric(r.restoredEvasion==null?null:100*r.restoredEvasion)).append(", остаток зарядки двигателя ").append(metric(r.engineReloadRemaining));
             report.append("\n");
         }
         if(metrics.energyAdvice!=null){

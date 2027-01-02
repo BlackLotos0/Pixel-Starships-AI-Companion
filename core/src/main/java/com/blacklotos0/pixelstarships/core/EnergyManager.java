@@ -50,6 +50,36 @@ public final class EnergyManager {
         return next<1e-9?0.0:next;
     }
 
+    /** Spawned units use their own role AI, not the generating room's target. */
+    public enum AndroidRole { UNKNOWN, MEDIC, REPAIR_ROOM, BOARDER, ANTI_BOARDER }
+    public enum AndroidIntent { UNKNOWN, HEAL_INJURED_CREW, REPAIR_DAMAGED_ROOM, BOARD_ENEMY_BY_OWN_CONDITIONS, DEFEND_OBSERVED_FRIENDLY_ROOM }
+    public static AndroidIntent androidIntent(AndroidRole role){
+        if(role==null)return AndroidIntent.UNKNOWN;
+        switch(role){
+            case MEDIC:return AndroidIntent.HEAL_INJURED_CREW;
+            case REPAIR_ROOM:return AndroidIntent.REPAIR_DAMAGED_ROOM;
+            case BOARDER:return AndroidIntent.BOARD_ENEMY_BY_OWN_CONDITIONS;
+            case ANTI_BOARDER:return AndroidIntent.DEFEND_OBSERVED_FRIENDLY_ROOM;
+            default:return AndroidIntent.UNKNOWN;
+        }
+    }
+    /** Sum of explicit present friendly crew Repair stats; no inferred stat-to-time conversion. */
+    public static double summedRepair(double[] stats){
+        if(stats==null||stats.length>100)throw new IllegalArgumentException("Invalid Repair list");
+        double sum=0;for(double stat:stats){
+            if(!Double.isFinite(stat)||stat<0||stat>1000000)throw new IllegalArgumentException("Invalid Repair stat");
+            sum+=stat;
+        }
+        return sum;
+    }
+    /** Known-rate repair: crew fights instead if opponent present; external damage is independent. */
+    public static Double repairTick(double hp,double maxHp,double sum,Double hpPerTickPerStat,Boolean enemyPresent){
+        if(!Double.isFinite(hp)||!Double.isFinite(maxHp)||hp<0||maxHp<=0||hp>maxHp||
+            !Double.isFinite(sum)||sum<0)return null;
+        if(hp==maxHp||sum==0||Boolean.TRUE.equals(enemyPresent))return hp;
+        if(enemyPresent==null||hpPerTickPerStat==null||!Double.isFinite(hpPerTickPerStat)||hpPerTickPerStat<0)return null;
+        return Math.min(maxHp,hp+sum*hpPerTickPerStat);
+    }
     /** Explicit capacity and timer. No generated parameters or invented movement. */
     public static final class AndroidStep {
         public final Double remaining;
@@ -69,6 +99,32 @@ public final class EnergyManager {
         if(remaining>0)return new AndroidStep(remaining,occupied,false,false);
         if(occupied>=capacity)return new AndroidStep(0.0,occupied,false,true);
         return new AndroidStep((double)reloadTicks,occupied+1,true,false);
+    }
+    /** A charged shield room waits while the shared protection pool is full. */
+    public static final class ShieldStep {
+        public final double shieldHp,restored;
+        public final Double remaining;
+        ShieldStep(double hp,double restored,Double remaining){shieldHp=hp;this.restored=restored;this.remaining=remaining;}
+    }
+    public static ShieldStep shieldTick(double hp,double maxHp,double amount,int rechargeTicks,Double remaining,int allocated,int maximum,Mode mode){
+        if(!Double.isFinite(hp)||!Double.isFinite(maxHp)||!Double.isFinite(amount)||hp<0||maxHp<=0||hp>maxHp||amount<=0||rechargeTicks<=0)
+            throw new IllegalArgumentException("Exact shield parameters required");
+        if(allocated==0)return new ShieldStep(hp,0,(double)rechargeTicks);
+        if(remaining==null||allocated<0)return new ShieldStep(hp,0,null);
+        if(remaining>0)remaining=advanceReload(remaining,allocated,maximum,mode);
+        if(remaining==null||remaining>0||hp>=maxHp)return new ShieldStep(hp,0,remaining);
+        double next=Math.min(maxHp,hp+amount);
+        return new ShieldStep(next,next-hp,(double)rechargeTicks);
+    }
+    public static boolean engineFacility(String label){
+        if(label==null)return false;
+        String n=label.trim().toLowerCase(Locale.ROOT);
+        return n.equals("engine")||n.equals("small engine")||n.equals("large engine")||n.equals("ship thrusters");
+    }
+    public static boolean shieldFacility(String label){
+        if(label==null)return false;
+        String n=label.trim().toLowerCase(Locale.ROOT);
+        return n.equals("shield")||n.equals("main shield")||n.equals("large shield")||n.equals("shield generator")||n.equals("shield capacitor")||n.equals("shield battery")||n.equals("shield overcharger");
     }
     /** Bounded UI time sample; null means not determined, never an inferred zero. */
     public static final class Sample {
@@ -104,7 +160,7 @@ public final class EnergyManager {
         }
         return new PriorityAudit(groups,unknown,values.size());
     }
-    public enum State { COOLING, READY, CHARGING, UNKNOWN }
+    public enum State { IDLE_SAFE, COOLING, READY, CHARGING, UNKNOWN }
     public static final class Request {
         public final String label;
         public final int power,priority;
@@ -211,10 +267,10 @@ public final class EnergyManager {
             if(r.power>0){highest=Math.min(highest,r.priority);lowest=Math.max(lowest,r.priority);}
         }
         long rest=deficit;
-        for(State state:new State[]{State.COOLING,State.READY})for(Request r:sorted){
+        for(State state:new State[]{State.IDLE_SAFE,State.COOLING,State.READY})for(Request r:sorted){
             if(rest==0)break;
             if(r.protectedSystem||r.state!=state)continue;
-            int floor=state==State.COOLING?0:1;
+            int floor=state==State.COOLING||state==State.IDLE_SAFE?0:1;
             int cut=(int)Math.min(rest,Math.max(0,power.get(r.label)-floor));
             power.put(r.label,power.get(r.label)-cut);rest-=cut;
         }

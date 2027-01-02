@@ -13,10 +13,17 @@ import java.util.Random;
 /** Deterministic two-ship tick engine. It never invents missing weapon, HP or energy values. */
 public final class ShipBattleEngine {
     public static final int TICKS_PER_SECOND=40;
-    public enum EventType { AI_ROW_EXECUTED, AI_ROW_SKIPPED, AI_ROW_UNKNOWN, AI_ROW_UNSUPPORTED, ENERGY_ALLOCATED, ENERGY_UNCERTAIN, POWER_STARVED, WEAPON_READY, WEAPON_FIRED, PROJECTILE_HIT, PROJECTILE_MISSED, SHIELD_DAMAGE, DAMAGE_APPLIED, ROOM_DESTROYED, UNSUPPORTED_MECHANIC, BATTLE_FINISHED, ANDROID_SPAWNED, ANDROID_WAITING_SPACE }
+    public enum EventType { AI_ROW_EXECUTED, AI_ROW_SKIPPED, AI_ROW_UNKNOWN, AI_ROW_UNSUPPORTED, ENERGY_ALLOCATED, ENERGY_UNCERTAIN, POWER_STARVED, WEAPON_READY, WEAPON_FIRED, PROJECTILE_HIT, PROJECTILE_MISSED, SHIELD_DAMAGE, DAMAGE_APPLIED, ROOM_DESTROYED, UNSUPPORTED_MECHANIC, BATTLE_FINISHED, ANDROID_SPAWNED, ANDROID_WAITING_SPACE, ROOM_REPAIRED, SHIELD_RECOVERED, EVASION_RECOVERED }
     /** Explicit estimates only; the owner has not confirmed the amount or percentage convention. */
     public enum MissileEvasion {
         UNKNOWN, POINTS_5, POINTS_6, RELATIVE_5, RELATIVE_6;
+        public Double afterHit(double current){
+            if(!Double.isFinite(current)||current<0||current>1)return null;
+            if(current==0)return 0.0;
+            if(this==UNKNOWN)return null;
+            double drop=this==POINTS_5||this==RELATIVE_5?0.05:0.06;
+            return this==POINTS_5||this==POINTS_6?Math.max(0,current-drop):current*(1-drop);
+        }
         public Double chance(double initial,int hits){
             if(!Double.isFinite(initial)||initial<0||initial>1||hits<0)return null;
             if(hits==0)return initial;
@@ -53,7 +60,7 @@ public final class ShipBattleEngine {
     public static final class ShipMetrics {
         public final String shipId;
         /** Null if the input/remaining value is unknown or nonfinite. Room HP sums exclude passive armor. */
-        public final Double remainingHullHp,remainingShieldHp,remainingRoomHp;
+        public final Double remainingHullHp,remainingShieldHp,remainingRoomHp,maxShieldHp,currentEvasion,maxEvasion;
         public final int modeledRoomCount,unknownRoomHpCount;
         /** Exact emitted counts attributed to event.shipId, independent of retained event limit. */
         public final long firedCount,hitCount,powerStarvedCount,unknownEventCount,weaponReadyCount;
@@ -77,7 +84,7 @@ public final class ShipBattleEngine {
                 .thenComparing(r->r.source.id));
             List<String> riskIds=new ArrayList<>();for(int i=0;i<Math.min(3,risks.size());i++)riskIds.add(risks.get(i).source.id);
             boardingRiskRooms=Collections.unmodifiableList(riskIds);
-            remainingHullHp=knownHp(ship.hullHp);remainingShieldHp=knownHp(ship.shieldHp);
+            remainingHullHp=knownHp(ship.hullHp);remainingShieldHp=knownHp(ship.shieldHp);maxShieldHp=ship.maxShieldHp;currentEvasion=ship.evasion;maxEvasion=ship.maxEvasion;
             int rooms=0,unknownRooms=0;double roomSum=0;List<RoomMetrics> perRoom=new ArrayList<>();List<Integer> priorities=new ArrayList<>();
             for(RuntimeRoom room:ship.rooms.values()){
                 if(isArmorRoom(room.source))continue;
@@ -123,7 +130,12 @@ public final class ShipBattleEngine {
             room.reload==0?EnergyManager.State.READY:EnergyManager.State.CHARGING;
         boolean boardingDefence=ship.boarding.threat==EnergyManager.BoardingThreat.ABOARD&&
             (EnergyManager.androidFacility(room.source.name)||name.contains("security"));
-        return new EnergyManager.Request(key,request,room.source.priority,state,protectedSystem,EnergyManager.primaryDefence(room.source.name)||boardingDefence,EnergyManager.strategicRoom(room.source.name,ship.strategy));
+        BattleShipModel.ShieldConfig shield=room.source.shieldRecovery;
+        boolean regenOnlyFull=shield!=null&&shield.capacityContribution!=null&&shield.capacityContribution==0&&
+            (shield.restoredPerCycle!=null&&shield.restoredPerCycle>0||room.source.name.equalsIgnoreCase("Shield Capacitor"))&&ship.maxShieldHp!=null&&!ship.shieldStateInvalid&&ship.shieldHp>=ship.maxShieldHp;
+        if(regenOnlyFull){protectedSystem=false;state=EnergyManager.State.IDLE_SAFE;}
+        return new EnergyManager.Request(key,request,room.source.priority,state,protectedSystem,
+            (!regenOnlyFull&&EnergyManager.primaryDefence(room.source.name))||boardingDefence,EnergyManager.strategicRoom(room.source.name,ship.strategy));
     }
     private static EnergyManager.Advice plan(RuntimeShip ship,boolean byId){
         List<EnergyManager.Request> requests=new ArrayList<>();int index=0;long generation=0,demand=0;
@@ -150,7 +162,8 @@ public final class ShipBattleEngine {
         public final int aiRows;
         public final long executed,skipped,unknown,powerStarved;
         public final Double remainingHp,remainingReloadTicks;
-        public final Integer coolingTicks,androidOccupied;public final Double androidReloadRemaining;public final long androidSpawned;
+        public final Integer coolingTicks,androidOccupied;public final Double androidReloadRemaining;public final long androidSpawned,repairCombatTicks,unknownRepairTicks;public final Double repairStatSum,shieldReloadRemaining,restoredShieldHp,engineReloadRemaining;public final Double restoredEvasion;public final double repairedHp;
+        public final EnergyManager.AndroidIntent androidIntent;public final List<String> androidTargetCandidates;
         public final Integer requestedPower,plannedPower,allocatedPower,priority;
         public final boolean emergencyCut;
         private RoomMetrics(RuntimeRoom room,long[] counts,boolean allocationKnown){
@@ -159,6 +172,10 @@ public final class ShipBattleEngine {
             remainingReloadTicks=room.source.weapon==null||room.reload<0?null:room.reload;
             coolingTicks=room.source.weapon==null?null:room.cooldown;
             androidOccupied=room.source.android==null?null:room.androidOccupied;androidReloadRemaining=room.androidReload;androidSpawned=room.androidSpawned;
+            androidIntent=room.source.android==null?null:EnergyManager.androidIntent(room.source.android.role);
+            androidTargetCandidates=Collections.unmodifiableList(new ArrayList<>(room.androidTargets));
+            repairStatSum=room.source.repair==null?null:room.source.repair.repairStatSum;repairedHp=room.repairedHp;
+            repairCombatTicks=room.repairCombatTicks;unknownRepairTicks=room.unknownRepairTicks;shieldReloadRemaining=room.shieldReload;restoredShieldHp=room.shieldRestoredUnknown?null:room.shieldRestored;engineReloadRemaining=room.engineReload;restoredEvasion=room.evasionRestoredUnknown?null:room.evasionRestored;
             priority=room.source.generatorOutput==null&&room.source.priority>=1&&room.source.priority<=50?room.source.priority:null;
             requestedPower=room.source.generatorOutput==null&&room.requestedPower>=0?room.requestedPower:null;
             plannedPower=room.source.generatorOutput==null&&room.plannedPower>=0?room.plannedPower:null;
@@ -230,30 +247,55 @@ public final class ShipBattleEngine {
     }
     private static final class PendingProjectile {
         final String attackerShipId,sourceRoomId,targetRoomId; final int impactTick; final Double damage,hullDamage,shieldDamage,apDamage;
-        final double hitChance; final boolean bypassShield,explicitDroneAttack,explicitMissileAttack;
+        final Double hitChance; final boolean bypassShield,explicitDroneAttack,explicitMissileAttack;
         PendingProjectile(String a,String s,String t,int impact,Double damage,Double apDamage,Double hullDamage,Double shieldDamage,
-                          boolean bypassShield,double chance,boolean explicitDroneAttack,boolean explicitMissileAttack) {
+                          boolean bypassShield,Double chance,boolean explicitDroneAttack,boolean explicitMissileAttack) {
             attackerShipId=a;sourceRoomId=s;targetRoomId=t;impactTick=impact;this.damage=damage;this.apDamage=apDamage;
             this.hullDamage=hullDamage;this.shieldDamage=shieldDamage;this.bypassShield=bypassShield;hitChance=chance;this.explicitDroneAttack=explicitDroneAttack;this.explicitMissileAttack=explicitMissileAttack;
         }
     }
     private static final class RuntimeRoom {
-        final BattleShipModel.Room source; double hp,maxHp,reload; int allocated,cooldown,requestedPower,plannedPower,aiPointer; String targetRoomId; boolean destroyed,emergencyCut,androidWaiting;Double androidReload;int androidOccupied;long androidSpawned;
+        final BattleShipModel.Room source; double hp,maxHp,reload; int allocated,cooldown,requestedPower,plannedPower,aiPointer; String targetRoomId; boolean destroyed,emergencyCut,androidWaiting,shieldRestoredUnknown,evasionRestoredUnknown;Double androidReload;int androidOccupied;long androidSpawned,repairCombatTicks,unknownRepairTicks;double repairedHp,shieldRestored,evasionRestored;Double shieldReload,engineReload;List<String> androidTargets=Collections.emptyList();
         RuntimeRoom(BattleShipModel.Room room) { source=room; hp=room.hitPoints==null?-1.0:room.hitPoints.doubleValue();
-            maxHp=room.maxHitPoints==null?-1.0:room.maxHitPoints.doubleValue();
+            maxHp=room.maxHitPoints==null?-1.0:room.maxHitPoints.doubleValue();destroyed=hp==0;
             reload=room.weapon==null?0:(room.weapon.initialReloadTicks==null?-1:room.weapon.initialReloadTicks);
             if(room.android!=null){androidReload=(double)room.android.initialRemaining;androidOccupied=room.android.occupied;}
+            if(room.shieldRecovery!=null&&room.shieldRecovery.restoredPerCycle!=null&&room.shieldRecovery.restoredPerCycle>0)shieldReload=(double)room.shieldRecovery.initialRemaining;
+            if(room.engineRecovery!=null&&room.engineRecovery.restoredPerCycle!=null&&room.engineRecovery.restoredPerCycle>0)engineReload=(double)room.engineRecovery.initialRemaining;
             cooldown=0; requestedPower=room.requestedPower;plannedPower=requestedPower;targetRoomId=room.targetRoomId; }
     }
     private static final class RuntimeShip {
         final BattleShipModel source; final Map<String,RuntimeRoom> rooms=new LinkedHashMap<>();
-        Boolean specialPowerAvailable; boolean energyStateKnown=true,allocationHistoryUncertain,emergencyThisTick; double hullHp,shieldHp;
+        Boolean specialPowerAvailable; boolean energyStateKnown=true,allocationHistoryUncertain,emergencyThisTick,shieldStateInvalid; double hullHp,shieldHp,initialShieldHp;Double maxShieldHp;final Double fullShieldCapacity;Double evasion,maxEvasion;final Double fullEvasion;final boolean evasionModel;
         Long knownGeneration,generationMin,generationMax,knownDemand,knownPlannedDemand;
         final EnergyManager.Mode mode;
         final int energyCap;final boolean economyHypothesis;final EnergyManager.Strategy strategy;final MissileEvasion missileEvasion;final EnergyManager.BoardingObservation boarding;int missileHits;
         RuntimeShip(BattleShipModel ship,EnergyManager.Mode mode,int energyCap,boolean economyHypothesis,EnergyManager.Strategy strategy,MissileEvasion missileEvasion,EnergyManager.BoardingObservation boarding) { source=ship;this.boarding=java.util.Objects.requireNonNull(boarding);this.strategy=java.util.Objects.requireNonNull(strategy);this.missileEvasion=java.util.Objects.requireNonNull(missileEvasion);this.mode=mode;this.energyCap=energyCap;this.economyHypothesis=economyHypothesis;specialPowerAvailable=ship.flags.specialPowerAvailable;
             hullHp=ship.hullHp==null?-1.0:ship.hullHp.doubleValue();
             shieldHp=ship.shield==null || ship.shield.currentHp==null?-1.0:ship.shield.currentHp.doubleValue();
+            initialShieldHp=shieldHp;
+            Double full=ship.shield==null?null:ship.shield.maxHp;
+            if(full==null){
+                double sum=0;boolean any=false,complete=true;
+                for(BattleShipModel.Room r:ship.rooms)if(EnergyManager.shieldFacility(r.name)){
+                    any=true;if(r.shieldRecovery==null||r.shieldRecovery.capacityContribution==null){complete=false;break;}
+                    sum+=r.shieldRecovery.capacityContribution;
+                }
+                if(any&&complete)full=sum;
+            }
+            fullShieldCapacity=full;maxShieldHp=full;
+            if(full!=null&&shieldHp>full){shieldHp=-1;shieldStateInvalid=true;}
+            Double fullDodge=ship.evasion==null?null:ship.evasion.max;
+            evasion=ship.evasion==null?null:ship.evasion.current;
+            boolean hasConfig=false,completeEngine=true;double contribution=0;
+            for(BattleShipModel.Room r:ship.rooms)if(EnergyManager.engineFacility(r.name)){
+                if(r.engineRecovery!=null){hasConfig=true;if(r.engineRecovery.contribution!=null)contribution+=r.engineRecovery.contribution;else completeEngine=false;}
+                else completeEngine=false;
+            }
+            if(hasConfig&&completeEngine&&(fullDodge==null||fullDodge>=1&&contribution>=1))fullDodge=contribution;
+            fullEvasion=fullDodge;maxEvasion=fullDodge==null?null:Math.min(1,fullDodge);
+            if(evasion!=null&&maxEvasion!=null&&evasion>maxEvasion)evasion=null;
+            evasionModel=hasConfig||fullDodge!=null||evasion!=null;
             for (BattleShipModel.Room room:ship.rooms) rooms.put(room.id,new RuntimeRoom(room));
             if(!boarding.observedRoomId.isEmpty()&&!rooms.containsKey(boarding.observedRoomId))
                 throw new IllegalArgumentException("Observed boarding room not in ship snapshot");
@@ -315,12 +357,19 @@ public final class ShipBattleEngine {
         for (int tick=0;tick<durationTicks;tick++) {
             if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
             resolveProjectiles(projectiles,a,d,tick,events,hitRandom);
+            advanceRepairs(a,tick,events,unknown);advanceRepairs(d,tick,events,unknown);
             executeAiRows(a,d,tick,events,unknown); executeAiRows(d,a,tick,events,unknown);
             allocateEnergy(a,energyCap,tick,events,unknown); allocateEnergy(d,energyCap,tick,events,unknown);
+            updateShieldCapacity(a,tick,events,unknown);updateShieldCapacity(d,tick,events,unknown);
+            updateEngineCapacity(a,tick,events,unknown);updateEngineCapacity(d,tick,events,unknown);
             events.attackerMetrics.sampleEnergy(a);events.defenderMetrics.sampleEnergy(d);
             advanceAndroids(a,tick,events,unknown);advanceAndroids(d,tick,events,unknown);
+            advanceShields(a,tick,events,unknown);advanceShields(d,tick,events,unknown);
+            advanceEngines(a,tick,events,unknown);advanceEngines(d,tick,events,unknown);
             fireReadyWeapons(a,d,tick,events,unknown,projectiles); fireReadyWeapons(d,a,tick,events,unknown,projectiles);
             resolveProjectiles(projectiles,a,d,tick,events,hitRandom);
+            updateShieldCapacity(a,tick,events,unknown);updateShieldCapacity(d,tick,events,unknown);
+            updateEngineCapacity(a,tick,events,unknown);updateEngineCapacity(d,tick,events,unknown);
             if(a.hullHp>=0 && d.hullHp>=0 && (a.hullHp<=0 || d.hullHp<=0)) {
                 boolean aDead=a.hullHp<=0, dDead=d.hullHp<=0;
                 String winner=aDead?(dDead?null:d.source.id):(dDead?a.source.id:null);
@@ -369,7 +418,11 @@ public final class ShipBattleEngine {
             PendingProjectile projectile=iterator.next(); if(projectile.impactTick>tick)continue;
             RuntimeShip defender=projectile.attackerShipId.equals(a.source.id)?b:a;
             RuntimeRoom target=defender.rooms.get(projectile.targetRoomId);
-            Double chance=projectile.explicitMissileAttack?defender.missileEvasion.chance(projectile.hitChance,defender.missileHits):Double.valueOf(projectile.hitChance);
+            Double chance=projectile.hitChance;
+            if(projectile.explicitMissileAttack){
+                if(defender.evasionModel)chance=defender.evasion==null?null:1-defender.evasion;
+                else if(chance!=null)chance=defender.missileEvasion.chance(chance,defender.missileHits);
+            }
             if(!projectile.explicitDroneAttack&&Boolean.TRUE.equals(defender.source.flags.ownCloakActive)) {
                 events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
                         EventType.PROJECTILE_MISSED,"Active ship Cloak caused the incoming projectile to miss."));
@@ -385,11 +438,11 @@ public final class ShipBattleEngine {
             } else {
                 events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
                         EventType.PROJECTILE_HIT,"Projectile reached the ship."));
-                if(projectile.explicitMissileAttack)defender.missileHits++;
-                Boolean shieldActive=defender.source.flags.ownShieldActive;
-                if(defender.shieldHp>=0)shieldActive=defender.shieldHp>0;
-                else if(shieldActive==null&&defender.source.flags.ownShieldPercent!=null)
-                    shieldActive=defender.source.flags.ownShieldPercent>0;
+                if(projectile.explicitMissileAttack){
+                    defender.missileHits++;
+                    if(defender.evasionModel&&defender.evasion!=null)defender.evasion=defender.missileEvasion.afterHit(defender.evasion);
+                }
+                Boolean shieldActive=shieldActive(defender);
                 if(!projectile.bypassShield && shieldActive==null) {
                     events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
                             EventType.UNSUPPORTED_MECHANIC,"Shield state unknown; projectile damage channels unresolved."));
@@ -482,6 +535,11 @@ public final class ShipBattleEngine {
 
     private static Boolean evaluateCondition(String code,RuntimeShip ship,RuntimeRoom room,RuntimeShip enemy) {
         BattleShipModel.BattleFlags flags=ship.source.flags;
+        boolean current=ship.mode!=EnergyManager.Mode.LEGACY_NOMINAL;
+        Boolean ownShield=current?shieldActive(ship):flags.ownShieldActive;
+        Boolean enemyShield=current?shieldActive(enemy):flags.enemyShieldActive;
+        Double ownShieldPercent=current?shieldPercent(ship):flags.ownShieldPercent;
+        Double enemyShieldPercent=current?shieldPercent(enemy):flags.enemyShieldPercent;
         RuntimeRoom target=room.targetRoomId.isEmpty()?null:enemy.rooms.get(room.targetRoomId);
         switch(code) {
             case "C001": return true;
@@ -493,28 +551,28 @@ public final class ShipBattleEngine {
             case "C066": return ship.specialPowerAvailable;
             case "C261": return flags.ownHasCloak;
             case "C262": return flags.ownHasCloak==null?null:!flags.ownHasCloak;
-            case "C326": return flags.ownShieldActive==null?null:!flags.ownShieldActive;
-            case "C327": return flags.ownShieldActive;
-            case "C328": return flags.ownShieldPercent==null?null:flags.ownShieldPercent<=25;
-            case "C329": return flags.ownShieldPercent==null?null:flags.ownShieldPercent>25;
-            case "C330": return flags.ownShieldPercent==null?null:flags.ownShieldPercent<=50;
-            case "C331": return flags.ownShieldPercent==null?null:flags.ownShieldPercent>50;
-            case "C332": return flags.ownShieldPercent==null?null:flags.ownShieldPercent<=75;
-            case "C333": return flags.ownShieldPercent==null?null:flags.ownShieldPercent>75;
-            case "C334": return flags.ownShieldPercent==null?null:flags.ownShieldPercent<100;
-            case "C335": return flags.ownShieldPercent==null?null:flags.ownShieldPercent>=100;
+            case "C326": return ownShield==null?null:!ownShield;
+            case "C327": return ownShield;
+            case "C328": return ownShieldPercent==null?null:ownShieldPercent<=25;
+            case "C329": return ownShieldPercent==null?null:ownShieldPercent>25;
+            case "C330": return ownShieldPercent==null?null:ownShieldPercent<=50;
+            case "C331": return ownShieldPercent==null?null:ownShieldPercent>50;
+            case "C332": return ownShieldPercent==null?null:ownShieldPercent<=75;
+            case "C333": return ownShieldPercent==null?null:ownShieldPercent>75;
+            case "C334": return ownShieldPercent==null?null:ownShieldPercent<100;
+            case "C335": return ownShieldPercent==null?null:ownShieldPercent>=100;
             case "C545": return flags.enemyHasCloak;
             case "C546": return flags.enemyHasCloak==null?null:!flags.enemyHasCloak;
-            case "C601": return flags.enemyShieldActive==null?null:!flags.enemyShieldActive;
-            case "C602": return flags.enemyShieldActive;
-            case "C603": return flags.enemyShieldPercent==null?null:flags.enemyShieldPercent<=25;
-            case "C604": return flags.enemyShieldPercent==null?null:flags.enemyShieldPercent>25;
-            case "C605": return flags.enemyShieldPercent==null?null:flags.enemyShieldPercent<=50;
-            case "C606": return flags.enemyShieldPercent==null?null:flags.enemyShieldPercent>50;
-            case "C607": return flags.enemyShieldPercent==null?null:flags.enemyShieldPercent<=75;
-            case "C608": return flags.enemyShieldPercent==null?null:flags.enemyShieldPercent>75;
-            case "C609": return flags.enemyShieldPercent==null?null:flags.enemyShieldPercent<100;
-            case "C610": return flags.enemyShieldPercent==null?null:flags.enemyShieldPercent>=100;
+            case "C601": return enemyShield==null?null:!enemyShield;
+            case "C602": return enemyShield;
+            case "C603": return enemyShieldPercent==null?null:enemyShieldPercent<=25;
+            case "C604": return enemyShieldPercent==null?null:enemyShieldPercent>25;
+            case "C605": return enemyShieldPercent==null?null:enemyShieldPercent<=50;
+            case "C606": return enemyShieldPercent==null?null:enemyShieldPercent>50;
+            case "C607": return enemyShieldPercent==null?null:enemyShieldPercent<=75;
+            case "C608": return enemyShieldPercent==null?null:enemyShieldPercent>75;
+            case "C609": return enemyShieldPercent==null?null:enemyShieldPercent<100;
+            case "C610": return enemyShieldPercent==null?null:enemyShieldPercent>=100;
             case "C085": return allEnemyRoomsState(enemy,true);
             case "C086": return allEnemyRoomsState(enemy,false);
             case "C105": return target==null || target.hp<0?null:target.hp>0;
@@ -803,6 +861,200 @@ public final class ShipBattleEngine {
                 "Partial known-only energy allocation completed; unresolved consumers may change actual Priority allocation. Weapon firing remains blocked."));
     }
 
+    private static Boolean shieldActive(RuntimeShip ship){
+        if(ship.shieldStateInvalid)return null;
+        if(ship.shieldHp>=0)return ship.shieldHp>0;
+        if(ship.source.flags.ownShieldActive!=null)return ship.source.flags.ownShieldActive;
+        return ship.source.flags.ownShieldPercent==null?null:ship.source.flags.ownShieldPercent>0;
+    }
+    private static Double shieldPercent(RuntimeShip ship){
+        if(ship.shieldStateInvalid)return null;
+        if(ship.shieldHp>=0&&ship.maxShieldHp!=null)return ship.maxShieldHp==0?0.0:100.0*ship.shieldHp/ship.maxShieldHp;
+        if(ship.shieldHp!=ship.initialShieldHp)return null;
+        return ship.source.flags.ownShieldPercent;
+    }
+    /**
+     * Full installed capacity is distinct from current shield HP. Destroyed/unpowered
+     * capacity providers lose their contribution; regeneration-only units change no cap.
+     * When a partially used pool loses capacity, exact HP handling is unconfirmed.
+     */
+    private static void updateShieldCapacity(RuntimeShip ship,int tick,List<Event> events,boolean[] unknown){
+        if(ship.mode==EnergyManager.Mode.LEGACY_NOMINAL||ship.fullShieldCapacity==null)return;
+        double inactive=0;boolean unresolved=false;boolean any=false;
+        for(RuntimeRoom room:ship.rooms.values()){
+            if(!EnergyManager.shieldFacility(room.source.name))continue;
+            any=true;
+            BattleShipModel.ShieldConfig cfg=room.source.shieldRecovery;
+            if(cfg==null||cfg.capacityContribution==null){
+                if(room.destroyed||room.allocated==0||!ship.energyStateKnown)unresolved=true;
+                continue;
+            }
+            if(cfg.capacityContribution==0)continue;
+            if(room.destroyed){inactive+=cfg.capacityContribution;continue;}
+            if(Boolean.FALSE.equals(cfg.capacityNeedsPower))continue;
+            if(!ship.energyStateKnown){unresolved=true;continue;}
+            if(room.allocated==0){
+                if(cfg.capacityNeedsPower==null)unresolved=true;else inactive+=cfg.capacityContribution;
+            }
+        }
+        if(!any)return;
+        Double previous=ship.maxShieldHp;
+        double next=Math.max(0,ship.fullShieldCapacity-inactive);
+        if(unresolved||inactive>ship.fullShieldCapacity+1e-9){
+            ship.maxShieldHp=null;ship.shieldStateInvalid=true;ship.shieldHp=-1;unknown[0]=true;return;
+        }
+        ship.maxShieldHp=next;
+        if(next==0){ship.shieldHp=0;ship.shieldStateInvalid=false;return;}
+        if(previous==null||ship.shieldStateInvalid||ship.shieldHp<0)return;
+        if(next<previous-1e-9){
+            double lower=Math.max(0,ship.shieldHp-(previous-next));
+            double upper=Math.min(ship.shieldHp,next);
+            if(Math.abs(lower-upper)<1e-9){ship.shieldHp=upper;}
+            else{
+                ship.shieldStateInvalid=true;ship.shieldHp=-1;unknown[0]=true;
+                events.add(new Event(tick,ship.source.id,"","",EventType.UNSUPPORTED_MECHANIC,"Shield capacity decreased; exact current HP after partial-pool loss unknown."));
+            }
+        }else if(next>previous+1e-9){
+            ship.shieldStateInvalid=true;ship.shieldHp=-1;unknown[0]=true;
+            events.add(new Event(tick,ship.source.id,"","",EventType.UNSUPPORTED_MECHANIC,"Shield capacity restored; instantaneous current HP change is not confirmed."));
+        }
+    }
+    private static void advanceShields(RuntimeShip ship,int tick,List<Event> events,boolean[] unknown){
+        List<RuntimeRoom> alreadyReady=new ArrayList<>(),newlyReady=new ArrayList<>();boolean unresolved=false;
+        for(RuntimeRoom room:ship.rooms.values()){
+            BattleShipModel.ShieldConfig cfg=room.source.shieldRecovery;
+            if(cfg==null||room.destroyed)continue;
+            if(cfg.restoredPerCycle!=null&&cfg.restoredPerCycle==0)continue;
+            if(!ship.energyStateKnown){room.shieldReload=null;unresolved=true;continue;}
+            if(room.allocated==0){room.shieldReload=cfg.reloadTicks>0?(double)cfg.reloadTicks:null;continue;}
+            if(cfg.restoredPerCycle==null){unresolved=true;continue;}
+            boolean readyBefore=room.shieldReload!=null&&room.shieldReload==0;
+            if(room.shieldReload!=null&&room.shieldReload>0)
+                room.shieldReload=EnergyManager.advanceReload(room.shieldReload,room.allocated,room.source.maxPower,ship.mode);
+            if(room.shieldReload==null){unresolved=true;continue;}
+            if(room.shieldReload==0)(readyBefore?alreadyReady:newlyReady).add(room);
+        }
+        if(alreadyReady.isEmpty()&&newlyReady.isEmpty()&&!unresolved)return;
+        if(ship.shieldStateInvalid||ship.shieldHp<0||ship.maxShieldHp==null){unknown[0]=true;return;}
+        // Full pool: finish charging, then hold. Previously-ready modules respond together to new damage.
+        if(ship.shieldHp>=ship.maxShieldHp)return;
+        if(unresolved){
+            ship.shieldStateInvalid=true;ship.shieldHp=-1;unknown[0]=true;
+            events.add(new Event(tick,ship.source.id,"","",EventType.UNSUPPORTED_MECHANIC,"Shield recovery unresolved: partial-power readiness or regeneration amount unknown."));
+            return;
+        }
+        // User-chosen AI thresholds gate activation, not the ability to finish charging.
+        alreadyReady.removeIf(r->100.0*ship.shieldHp/ship.maxShieldHp>r.source.shieldRecovery.activationThresholdPercent);
+        if(!alreadyReady.isEmpty())applyShieldBatch(ship,alreadyReady,tick,events);
+        if(ship.shieldHp>=ship.maxShieldHp||newlyReady.isEmpty())return;
+        newlyReady.removeIf(r->100.0*ship.shieldHp/ship.maxShieldHp>r.source.shieldRecovery.activationThresholdPercent);
+        if(newlyReady.isEmpty())return;
+        double sum=0;for(RuntimeRoom room:newlyReady)sum+=room.source.shieldRecovery.restoredPerCycle;
+        double gap=ship.maxShieldHp-ship.shieldHp;
+        if(newlyReady.size()>1&&sum>gap+1e-9){
+            // Multiple rooms first reach ready within the same modeled tick: exact sub-tick order unknown.
+            ship.shieldHp=ship.maxShieldHp;unknown[0]=true;
+            for(RuntimeRoom room:newlyReady){room.shieldReload=null;room.shieldRestoredUnknown=true;}
+            events.add(new Event(tick,ship.source.id,"","",EventType.UNSUPPORTED_MECHANIC,
+                "Shield filled by simultaneously newly-ready rooms; exact charge usage/order within tick unknown."));
+        }else applyShieldBatch(ship,newlyReady,tick,events);
+    }
+    private static void applyShieldBatch(RuntimeShip ship,List<RuntimeRoom> batch,int tick,List<Event> events){
+        double sum=0;for(RuntimeRoom room:batch)sum+=room.source.shieldRecovery.restoredPerCycle;
+        double previous=ship.shieldHp;ship.shieldHp=Math.min(ship.maxShieldHp,ship.shieldHp+sum);
+        double restored=ship.shieldHp-previous;
+        for(RuntimeRoom room:batch){
+            BattleShipModel.ShieldConfig cfg=room.source.shieldRecovery;room.shieldReload=(double)cfg.reloadTicks;
+            if(batch.size()==1)room.shieldRestored+=restored;
+            else if(Math.abs(restored-sum)<1e-9)room.shieldRestored+=cfg.restoredPerCycle;
+            else room.shieldRestoredUnknown=true;
+        }
+        if(restored>0)events.add(new Event(tick,ship.source.id,"","",EventType.SHIELD_RECOVERED,
+            batch.size()+" ready shield room(s) restored total "+restored+" HP; shared shield "+ship.shieldHp));
+    }
+    private static void updateEngineCapacity(RuntimeShip ship,int tick,List<Event> events,boolean[] unknown){
+        if(ship.mode==EnergyManager.Mode.LEGACY_NOMINAL||ship.fullEvasion==null)return;
+        double inactive=0;boolean unresolved=false,any=false;
+        for(RuntimeRoom room:ship.rooms.values())if(EnergyManager.engineFacility(room.source.name)){
+            any=true;
+            BattleShipModel.EngineConfig cfg=room.source.engineRecovery;
+            if(room.destroyed||ship.energyStateKnown&&room.allocated==0){
+                if(cfg==null||cfg.contribution==null)unresolved=true;else inactive+=cfg.contribution;
+            }else if(!ship.energyStateKnown)unresolved=true;
+        }
+        if(!any)return;
+        if(unresolved||inactive>ship.fullEvasion+1e-9){ship.maxEvasion=null;ship.evasion=null;unknown[0]=true;return;}
+        double next=Math.min(1,Math.max(0,ship.fullEvasion-inactive));Double previous=ship.maxEvasion;ship.maxEvasion=next;
+        if(next==0){ship.evasion=0.0;return;}
+        if(previous==null||ship.evasion==null)return;
+        if(next<previous-1e-9){
+            double lower=Math.max(0,ship.evasion-(previous-next)),upper=Math.min(ship.evasion,next);
+            if(Math.abs(lower-upper)<1e-9)ship.evasion=upper;
+            else {ship.evasion=null;unknown[0]=true;}
+        }else if(next>previous+1e-9){ship.evasion=null;unknown[0]=true;}
+    }
+    private static void advanceEngines(RuntimeShip ship,int tick,List<Event> events,boolean[] unknown){
+        List<RuntimeRoom> ready=new ArrayList<>();boolean unresolved=false;
+        for(RuntimeRoom room:ship.rooms.values()){
+            BattleShipModel.EngineConfig cfg=room.source.engineRecovery;
+            if(cfg==null||room.destroyed)continue;
+            if(cfg.restoredPerCycle!=null&&cfg.restoredPerCycle==0)continue;
+            if(!ship.energyStateKnown){room.engineReload=null;unresolved=true;continue;}
+            if(room.allocated==0){room.engineReload=cfg.reloadTicks>0?(double)cfg.reloadTicks:null;continue;}
+            if(cfg.restoredPerCycle==null){unresolved=true;continue;}
+            if(room.engineReload!=null&&room.engineReload>0)
+                room.engineReload=EnergyManager.advanceReload(room.engineReload,room.allocated,room.source.maxPower,ship.mode);
+            if(room.engineReload==null){unresolved=true;continue;}
+            if(room.engineReload==0)ready.add(room);
+        }
+        if(ready.isEmpty()&&!unresolved)return;
+        if(ship.evasion==null||ship.maxEvasion==null){unknown[0]=true;return;}
+        if(ship.evasion>=ship.maxEvasion)return; // full evasion holds ready charge
+        if(unresolved){ship.evasion=null;unknown[0]=true;return;}
+        double total=0;for(RuntimeRoom r:ready)total+=r.source.engineRecovery.restoredPerCycle;
+        double restored=Math.min(total,ship.maxEvasion-ship.evasion);
+        ship.evasion+=restored;
+        for(RuntimeRoom r:ready){
+            r.engineReload=(double)r.source.engineRecovery.reloadTicks;
+            if(ready.size()==1)r.evasionRestored+=restored;
+            else if(Math.abs(total-restored)<1e-9)r.evasionRestored+=r.source.engineRecovery.restoredPerCycle;else r.evasionRestoredUnknown=true;
+        }
+        if(restored>0)events.add(new Event(tick,ship.source.id,"","",EventType.EVASION_RECOVERED,"Engines restored "+(restored*100)+" percentage points of modeled evasion."));
+    }
+    private static void advanceRepairs(RuntimeShip ship,int tick,List<Event> events,boolean[] unknown){
+        for(RuntimeRoom room:ship.rooms.values()){
+            BattleShipModel.RepairConfig cfg=room.source.repair;
+            if(cfg==null||cfg.friendlyCrew==0||room.hp==room.maxHp&&room.hp>=0)continue;
+            Boolean hostile=ship.boarding.roomEnemyCrew(room.source.id);
+            if(Boolean.TRUE.equals(hostile)){room.repairCombatTicks++;continue;}
+            Double result=EnergyManager.repairTick(room.hp,room.maxHp,cfg.repairStatSum,cfg.hpPerTickPerStat,hostile);
+            if(result==null){room.unknownRepairTicks++;unknown[0]=true;continue;}
+            if(result>room.hp){
+                double restored=result-room.hp;room.hp=result;room.repairedHp+=restored;
+                if(room.destroyed&&room.hp>0){
+                    room.destroyed=false;
+                    if(room.source.weapon!=null)room.reload=-1;
+                    if(room.source.android!=null)room.androidReload=null;
+                    if(room.source.shieldRecovery!=null)room.shieldReload=null;
+                    if(room.source.engineRecovery!=null)room.engineReload=null;
+                }
+                events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.ROOM_REPAIRED,"Explicit crew repair restored "+restored+" HP; HP "+room.hp));
+            }
+        }
+    }
+    private static List<String> androidTargets(RuntimeShip ship,EnergyManager.AndroidRole role){
+        List<String> candidates=new ArrayList<>();
+        if(role==EnergyManager.AndroidRole.ANTI_BOARDER&&!ship.boarding.observedRoomId.isEmpty()){
+            RuntimeRoom room=ship.rooms.get(ship.boarding.observedRoomId);
+            if(room!=null)candidates.add(room.source.name+" ("+room.source.x+","+room.source.y+")");
+        }else if(role==EnergyManager.AndroidRole.REPAIR_ROOM){
+            for(RuntimeRoom room:ship.rooms.values())if(!isArmorRoom(room.source)&&room.hp>=0&&room.maxHp>0&&room.hp<room.maxHp){
+                if(candidates.size()>=16)break;
+                candidates.add(room.source.name+" ("+room.source.x+","+room.source.y+")");
+            }
+        }
+        return candidates;
+    }
     private static void advanceAndroids(RuntimeShip ship,int tick,List<Event> events,boolean[] unknown){
         for(RuntimeRoom room:ship.rooms.values()){
             BattleShipModel.AndroidConfig cfg=room.source.android;
@@ -816,7 +1068,10 @@ public final class ShipBattleEngine {
             if(step.remaining==null)unknown[0]=true;
             if(step.spawned){
                 room.androidSpawned++;
-                events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.ANDROID_SPAWNED,"Android created in available slot; movement not modeled."));
+                room.androidTargets=androidTargets(ship,cfg.role);
+                events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.ANDROID_SPAWNED,
+                    "Android created; own internal AI intent "+EnergyManager.androidIntent(cfg.role)+
+                    "; known target candidates "+room.androidTargets.size()+"; movement/healing/combat timing not modeled."));
             }
             if(step.waitingForSpace&&!room.androidWaiting)events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.ANDROID_WAITING_SPACE,"Charged Android facility waits for free capacity."));
             room.androidWaiting=step.waitingForSpace;
@@ -885,7 +1140,7 @@ public final class ShipBattleEngine {
             boolean roomDamageKnown=systemDamageKnown || apDamageKnown;
             boolean hullDamageKnown=room.source.weapon.hullDamage!=null && defender.hullHp>=0;
             if ((!roomDamageKnown && !hullDamageKnown && room.source.weapon.shieldDamage==null) || room.source.weapon.travelTicks==null
-                    || room.source.weapon.hitChance==null) {
+                    || (room.source.weapon.hitChance==null&&!(missileAttack&&defender.evasionModel))) {
                 unknown[0]=true; events.add(new Event(tick,attacker.source.id,room.source.id,targetId,EventType.UNSUPPORTED_MECHANIC,
                         "Урон не применён: нужны точные damage, projectile travel ticks, hit chance и HP цели."));
             } else {

@@ -333,6 +333,140 @@ public class EnergyManagerTest {
         assertTrue(result.events.stream().anyMatch(e->e.type==ShipBattleEngine.EventType.ANDROID_SPAWNED));
         assertTrue(result.events.stream().anyMatch(e->e.type==ShipBattleEngine.EventType.ANDROID_WAITING_SPACE));
     }
+    @Test public void crewRepairSumsStatsRestoresDestroyedReactorAndUpdatesGeneration(){
+        BattleShipModel.RepairConfig repair=new BattleShipModel.RepairConfig(new double[]{2,3},.2);
+        assertEquals(5.0,repair.repairStatSum,.00001);
+        assertNull(EnergyManager.repairTick(3,10,5,null,false));
+        assertEquals(4.0,EnergyManager.repairTick(3,10,5,.2,false),.00001);
+        assertEquals(3.0,EnergyManager.repairTick(3,10,5,.2,true),.00001);
+        BattleShipModel.Room generator=new BattleShipModel.Room("gen","Reactor","Reactor",1,0,0,1,1,-1,1,10,0,10,-1,0,0.0,"",null,Collections.emptyList(),null,repair);
+        BattleShipModel a=ship("A",Arrays.asList(generator,load("consumer",2,1,2)));
+        BattleShipModel b=ship("B",Collections.singletonList(reactor(1,10,10)));
+        EnergyManager.BoardingObservation clear=new EnergyManager.BoardingObservation(EnergyManager.BoardingThreat.CLEAR,"");
+        ShipBattleEngine.Result r=new ShipBattleEngine().simulate(a,b,2,0,EnergyManager.Mode.STRICT,false,true,EnergyManager.Strategy.PRIORITY,EnergyManager.Strategy.PRIORITY,
+            ShipBattleEngine.MissileEvasion.UNKNOWN,clear,clear);
+        assertEquals(2.0,r.attackerMetrics.rooms.get(0).remainingHp,.00001);
+        assertEquals(2.0,r.attackerMetrics.rooms.get(0).repairedHp,.00001);
+        assertEquals(Long.valueOf(1),r.attackerMetrics.energyTimeline.get(0).generation);
+        assertEquals(Long.valueOf(2),last(r).generation);
+        assertEquals(Long.valueOf(2),last(r).allocated);
+    }
+    @Test public void crewCombatPausesRepairButExternalFireStillDamagesRoom(){
+        BattleShipModel.RepairConfig repair=new BattleShipModel.RepairConfig(new double[]{2,3},.2);
+        BattleShipModel.Room target=new BattleShipModel.Room("target","Target","Other",1,0,0,1,1,0,1,null,8,10,0,0,0.0,"",null,Collections.emptyList(),null,repair);
+        BattleShipModel a=ship("A",Arrays.asList(reactor(1,10,10),target));
+        BattleShipModel.Weapon projectile=new BattleShipModel.Weapon(1,0,1.0,0,1.0,"fictional",0);
+        BattleShipModel b=ship("B",Arrays.asList(reactor(1,10,10),room("test",1,1,null,10,10,1,projectile,Collections.emptyList())));
+        EnergyManager.BoardingObservation board=new EnergyManager.BoardingObservation(EnergyManager.BoardingThreat.ABOARD,"target");
+        EnergyManager.BoardingObservation clear=new EnergyManager.BoardingObservation(EnergyManager.BoardingThreat.CLEAR,"");
+        ShipBattleEngine.Result r=new ShipBattleEngine().simulate(a,b,1,100,EnergyManager.Mode.STRICT,false,true,EnergyManager.Strategy.PRIORITY,EnergyManager.Strategy.PRIORITY,
+            ShipBattleEngine.MissileEvasion.UNKNOWN,board,clear);
+        assertEquals(7.0,r.attackerMetrics.rooms.get(1).remainingHp,.00001);
+        assertEquals(0.0,r.attackerMetrics.rooms.get(1).repairedHp,.00001);
+        assertEquals(1,r.attackerMetrics.rooms.get(1).repairCombatTicks);
+    }
+    @Test public void spawnedAndroidUsesOwnRoleAndKnownDamagedRoomCandidates(){
+        BattleShipModel.Room facility=new BattleShipModel.Room("android","Android Room","Support",1,0,0,1,1,1,1,null,10,10,1,0,0.0,"",
+            null,Collections.emptyList(),new BattleShipModel.AndroidConfig(1,0,2,0,EnergyManager.AndroidRole.REPAIR_ROOM));
+        ShipBattleEngine.Result result=run(Arrays.asList(reactor(2,5,10),facility),1,10,EnergyManager.Mode.STRICT);
+        assertEquals(1,result.attackerMetrics.rooms.get(1).androidSpawned);
+        assertEquals(EnergyManager.AndroidIntent.REPAIR_DAMAGED_ROOM,result.attackerMetrics.rooms.get(1).androidIntent);
+        assertEquals(Collections.singletonList("generator (0,0)"),result.attackerMetrics.rooms.get(1).androidTargetCandidates);
+        assertEquals(EnergyManager.AndroidIntent.HEAL_INJURED_CREW,EnergyManager.androidIntent(EnergyManager.AndroidRole.MEDIC));
+        assertEquals(EnergyManager.AndroidIntent.BOARD_ENEMY_BY_OWN_CONDITIONS,EnergyManager.androidIntent(EnergyManager.AndroidRole.BOARDER));
+    }
+    private static BattleShipModel.Room shieldRoom(String id,String name,int requested,int maxPower,BattleShipModel.ShieldConfig cfg){
+        return new BattleShipModel.Room(id,name,"Defence",1,0,0,1,1,requested,1,null,10,10,maxPower,0,0.0,"",null,Collections.emptyList(),null,null,cfg);
+    }
+    @Test public void shieldReadyWaitsAndRegeneratesFractionalUnderCloak(){
+        EnergyManager.ShieldStep ready=EnergyManager.shieldTick(10,10,.5,2,1.0,1,1,EnergyManager.Mode.STRICT);
+        assertEquals(0.0,ready.remaining,1e-9);assertEquals(0.0,ready.restored,1e-9);
+        EnergyManager.ShieldStep after=EnergyManager.shieldTick(9,10,.5,2,ready.remaining,1,1,EnergyManager.Mode.STRICT);
+        assertEquals(9.5,after.shieldHp,1e-9);assertEquals(2.0,after.remaining,1e-9);
+        BattleShipModel a=new BattleShipModel("A","A",Arrays.asList(reactor(2,10,10),shieldRoom("cap","Shield Capacitor",1,1,new BattleShipModel.ShieldConfig(.5,2,0,0.0,null))),
+            new BattleShipModel.BattleFlags(false,true,true,false,false),100.0,new BattleShipModel.ShieldState(9.0,10.0));
+        ShipBattleEngine.Result r=new ShipBattleEngine().simulate(a,ship("B",Collections.singletonList(reactor(1,10,10))),1,0,EnergyManager.Mode.STRICT,false,true);
+        assertEquals(9.5,r.attackerMetrics.remainingShieldHp,1e-9);
+        assertEquals(.5,r.attackerMetrics.rooms.get(1).restoredShieldHp,1e-9);
+    }
+    @Test public void poweredCapacityAndPassivePlusOneHaveDistinctEffects(){
+        List<BattleShipModel.Room> rooms=Arrays.asList(reactor(10,10,10),
+            shieldRoom("main","Main Shield",0,5,new BattleShipModel.ShieldConfig(0.0,0,0,5.0,true)),
+            shieldRoom("large","Large Shield",3,3,new BattleShipModel.ShieldConfig(0.0,0,0,4.0,true)),
+            shieldRoom("passive","Shield",0,0,new BattleShipModel.ShieldConfig(0.0,0,0,1.0,false)),
+            shieldRoom("regen","Shield Capacitor",0,2,new BattleShipModel.ShieldConfig(1.0,3,0,0.0,null)));
+        BattleShipModel.BattleFlags flags=new BattleShipModel.BattleFlags(false,true,false,false,false);
+        BattleShipModel b=ship("B",Collections.singletonList(reactor(1,10,10)));
+        ShipBattleEngine engine=new ShipBattleEngine();
+        BattleShipModel full=new BattleShipModel("A","A",rooms,flags,100.0,new BattleShipModel.ShieldState(10.0,10.0));
+        ShipBattleEngine.Result r=engine.simulate(full,b,1,0,EnergyManager.Mode.STRICT,false,false);
+        assertEquals(5.0,r.attackerMetrics.maxShieldHp,1e-9);assertEquals(5.0,r.attackerMetrics.remainingShieldHp,1e-9);
+        BattleShipModel partial=new BattleShipModel("A","A",rooms,flags,100.0,new BattleShipModel.ShieldState(3.0,10.0));
+        ShipBattleEngine.Result unknown=engine.simulate(partial,b,1,0,EnergyManager.Mode.STRICT,false,false);
+        assertEquals(5.0,unknown.attackerMetrics.maxShieldHp,1e-9);assertNull(unknown.attackerMetrics.remainingShieldHp);
+    }
+    @Test public void independentShieldThresholdsAvoidUnnecessaryDischarge(){
+        BattleShipModel a=new BattleShipModel("A","A",Arrays.asList(reactor(3,10,10),
+            shieldRoom("late","Shield Capacitor",1,1,new BattleShipModel.ShieldConfig(.5,2,0,0.0,null,75)),
+            shieldRoom("early","Shield Overcharger",1,1,new BattleShipModel.ShieldConfig(.5,2,0,0.0,null,100))),
+            new BattleShipModel.BattleFlags(false,true,false,false,false),100.0,new BattleShipModel.ShieldState(8.0,10.0));
+        ShipBattleEngine.Result r=new ShipBattleEngine().simulate(a,ship("B",Collections.singletonList(reactor(1,10,10))),1,0,EnergyManager.Mode.STRICT,false,false);
+        assertEquals(8.5,r.attackerMetrics.remainingShieldHp,1e-9);
+        assertEquals(0.0,r.attackerMetrics.rooms.get(1).shieldReloadRemaining,1e-9);
+        assertEquals(2.0,r.attackerMetrics.rooms.get(2).shieldReloadRemaining,1e-9);
+    }
+    @Test public void readyShieldModulesCanSpendTogetherWithoutExceedingCapacity(){
+        BattleShipModel a=new BattleShipModel("A","A",Arrays.asList(reactor(3,10,10),
+            shieldRoom("a","Shield Capacitor",1,1,new BattleShipModel.ShieldConfig(1.0,2,0,0.0,null)),
+            shieldRoom("b","Shield Overcharger",1,1,new BattleShipModel.ShieldConfig(1.0,2,0,0.0,null))),
+            new BattleShipModel.BattleFlags(false,true,false,false,false),100.0,new BattleShipModel.ShieldState(9.0,10.0));
+        ShipBattleEngine.Result r=new ShipBattleEngine().simulate(a,ship("B",Collections.singletonList(reactor(1,10,10))),1,0,EnergyManager.Mode.STRICT,false,false);
+        assertEquals(10.0,r.attackerMetrics.remainingShieldHp,1e-9);
+        assertEquals(2.0,r.attackerMetrics.rooms.get(1).shieldReloadRemaining,1e-9);
+        assertEquals(2.0,r.attackerMetrics.rooms.get(2).shieldReloadRemaining,1e-9);
+        assertNull(r.attackerMetrics.rooms.get(1).restoredShieldHp);
+    }
+    private static BattleShipModel.Room engineRoom(String id,String name,int requested,int maxPower,BattleShipModel.EngineConfig cfg){
+        return new BattleShipModel.Room(id,name,"Defence",1,0,0,1,1,requested,1,null,10,10,maxPower,0,0.0,"",null,Collections.emptyList(),null,null,null,cfg);
+    }
+    @Test public void engineContributionsAndRecoverySumAndFullEvasionHolds(){
+        List<BattleShipModel.Room> rooms=Arrays.asList(reactor(3,10,10),
+            engineRoom("e1","Engine",1,1,new BattleShipModel.EngineConfig(.3,.1,2,0)),
+            engineRoom("e2","Large Engine",1,1,new BattleShipModel.EngineConfig(.2,.05,2,0)));
+        BattleShipModel.BattleFlags flags=new BattleShipModel.BattleFlags(false,false,true,false,false);
+        BattleShipModel a=new BattleShipModel("A","A",rooms,flags,100.0,new BattleShipModel.ShieldState(0.0),new BattleShipModel.EvasionState(.2,.5));
+        BattleShipModel b=ship("B",Collections.singletonList(reactor(1,10,10)));
+        ShipBattleEngine engine=new ShipBattleEngine();
+        ShipBattleEngine.Result r=engine.simulate(a,b,1,0,EnergyManager.Mode.STRICT,false,false);
+        assertEquals(.35,r.attackerMetrics.currentEvasion,1e-9);
+        assertEquals(.5,r.attackerMetrics.maxEvasion,1e-9);
+        assertEquals(.1,r.attackerMetrics.rooms.get(1).restoredEvasion,1e-9);
+        assertEquals(.05,r.attackerMetrics.rooms.get(2).restoredEvasion,1e-9);
+        BattleShipModel full=new BattleShipModel("A","A",rooms,flags,100.0,new BattleShipModel.ShieldState(0.0),new BattleShipModel.EvasionState(.5,.5));
+        ShipBattleEngine.Result f=engine.simulate(full,b,2,0,EnergyManager.Mode.STRICT,false,false);
+        assertEquals(.5,f.attackerMetrics.currentEvasion,1e-9);
+        assertEquals(0.0,f.attackerMetrics.rooms.get(1).engineReloadRemaining,1e-9);
+    }
+    @Test public void unpoweredEngineLosesContributionAndMissileUsesExplicitEvasion(){
+        List<BattleShipModel.Room> rooms=Arrays.asList(reactor(2,10,10),
+            engineRoom("e1","Engine",0,1,new BattleShipModel.EngineConfig(.4,0.0,0,0)),
+            engineRoom("e2","Large Engine",1,1,new BattleShipModel.EngineConfig(.2,0.0,0,0)));
+        BattleShipModel.BattleFlags flags=new BattleShipModel.BattleFlags(false,false,false,false,false);
+        BattleShipModel a=new BattleShipModel("A","A",rooms,flags,100.0,new BattleShipModel.ShieldState(0.0),new BattleShipModel.EvasionState(.6,.6));
+        ShipBattleEngine.Result r=new ShipBattleEngine().simulate(a,ship("B",Collections.singletonList(reactor(1,10,10))),1,0,EnergyManager.Mode.STRICT,false,false);
+        assertEquals(.2,r.attackerMetrics.maxEvasion,1e-9);assertEquals(.2,r.attackerMetrics.currentEvasion,1e-9);
+        assertEquals(.45,ShipBattleEngine.MissileEvasion.POINTS_5.afterHit(.5),1e-9);
+        assertEquals(.475,ShipBattleEngine.MissileEvasion.RELATIVE_5.afterHit(.5),1e-9);
+        assertNull(ShipBattleEngine.MissileEvasion.UNKNOWN.afterHit(.5));
+        BattleShipModel.Weapon missile=new BattleShipModel.Weapon(10,0,1.0,0,null,"fictional",0,1.0,null,false);
+        BattleShipModel attack=ship("A",Arrays.asList(reactor(2,10,10),room("Missile Launcher",1,1,null,10,10,1,missile,Collections.emptyList())));
+        BattleShipModel target=new BattleShipModel("B","B",Arrays.asList(room("target",-1,1,1,10,10,-1,null,Collections.emptyList()),
+            engineRoom("engine","Engine",1,1,new BattleShipModel.EngineConfig(.5,.1,2,2))),flags,100.0,new BattleShipModel.ShieldState(0.0),new BattleShipModel.EvasionState(0.0,.5));
+        ShipBattleEngine.Result recovered=new ShipBattleEngine().simulate(attack,target,2,100,EnergyManager.Mode.STRICT,false,false,
+            EnergyManager.Strategy.MISSILES,EnergyManager.Strategy.PRIORITY,ShipBattleEngine.MissileEvasion.POINTS_5);
+        assertEquals(1,recovered.attackerMetrics.hitCount);
+        assertEquals(.1,recovered.defenderMetrics.currentEvasion,1e-9);
+    }
     @Test public void advisorSavesCoolingAndReadyBeforeSpreadingChargingCuts(){
         List<EnergyManager.Request> req=Arrays.asList(
             new EnergyManager.Request("shield",3,1,EnergyManager.State.UNKNOWN,true),
