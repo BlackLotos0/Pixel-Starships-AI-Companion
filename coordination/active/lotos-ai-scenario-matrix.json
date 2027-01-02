@@ -1,0 +1,16 @@
+{
+  "id": "lotos-ai-scenario-matrix",
+  "title": "Automatic 32-state AI stress matrix",
+  "goal": "Isolated fix/lotos-android-stability. Extend explicit goal scoring from two states to 32 combinations, user-select goal axis and target actions, compare robust and mean score, background cancelable search, preserve source scripts and previous timeline. Core and UI exact hunks only. No actual game physics inference.",
+  "paths": [
+    "coordination/active/lotos-ai-scenario-matrix.json",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/AiScenarioMatrix.java",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/AiVariantOptimizer.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/AiScenarioMatrixTest.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/CoreSelfTest.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/AiEditorController.java",
+    "coordination/reports/lotos-ai-scenario-matrix.md"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
