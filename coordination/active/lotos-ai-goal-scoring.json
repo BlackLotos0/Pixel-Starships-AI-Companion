@@ -1,0 +1,15 @@
+{
+  "id": "lotos-ai-goal-scoring",
+  "title": "Goal-guided automatic scoring from explicit battle states",
+  "goal": "Reduce manual per-pair ratings in AI optimizer: use exact supported catalogue names and explicit user shield/special/target states, desired action per state, unknown by default, no automatic game compatibility. Fill editable hypothetical evaluations, add tests. Isolated branch; preserve manual and bounded search.",
+  "paths": [
+    "coordination/active/lotos-ai-goal-scoring.json",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/AiObjectiveEstimator.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/AiObjectiveEstimatorTest.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/CoreSelfTest.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/AiEditorController.java",
+    "coordination/reports/lotos-ai-goal-scoring.md"
+  ],
+  "exclusive_actions": [],
+  "status": "completed"
+}

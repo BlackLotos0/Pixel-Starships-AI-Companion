@@ -1,0 +1,16 @@
+{
+  "id": "lotos-crew-catalog-polish",
+  "title": "Crew catalog UI privacy and responsiveness",
+  "goal": "Hide internal IDs in ordinary crew/hull/room catalogue displays, preserve selected official crew across catalog refresh, debounce search, bound portrait work and stale bitmap delivery. Exact isolated integration branch UI/loader hunks only; other agents' branches not modified.",
+  "paths": [
+    "coordination/active/lotos-crew-catalog-polish.json",
+    "app/src/main/java/com/blacklotos0/pixelstarships/ui/crew/CrewCatalogController.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/ui/crew/CrewPortraitLoader.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/ShipBuilderController.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/PixyShipCatalogRepository.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/RoomCatalogController.java",
+    "coordination/reports/lotos-crew-catalog-polish.md"
+  ],
+  "exclusive_actions": [],
+  "status": "completed"
+}

@@ -1,0 +1,13 @@
+{
+  "id": "lotos-individual-crew-ai",
+  "title": "Individual crew AI workbench",
+  "goal": "Create isolated local roster/AI workbench and exact catalogue validation without claiming game runtime compatibility.",
+  "paths": [
+    "coordination/active/lotos-individual-crew-ai.json",
+    "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/CrewAiStore.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/CrewAiWorkbench.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/data/ai/CrewAiStoreTest.java"
+  ],
+  "exclusive_actions": [],
+  "status": "completed"
+}

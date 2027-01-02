@@ -1,0 +1,12 @@
+{
+  "id": "lotos-confirmed-battle-evidence-core",
+  "title": "Prospective confirmed battle evidence core",
+  "goal": "Pure Java scoped prospective prediction and explicit confirmed outcome admission and metrics, no inferred labels, no runtime effects; separate test only.",
+  "paths": [
+    "coordination/active/lotos-confirmed-battle-evidence-core.json",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/ConfirmedBattleEvidence.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/ConfirmedBattleEvidenceTest.java"
+  ],
+  "exclusive_actions": [],
+  "status": "completed"
+}

@@ -1,0 +1,15 @@
+{
+  "id": "lotos-crew-route-planner",
+  "title": "Crew route simulator and repair response comparison",
+  "goal": "Integration only: route from selected room using explicit hull mask, simplified occupied floor cells and lift-only vertical edges, shortest path and per-level measured speeds/stamina; compare destinations, known capacity/occupancy and optional repair ETA. Add dedicated simulator UI; no claim full game navigation or autonomous crew AI. SimulatorController overlap limited to new button and invocation. Keep user-confirmed unknowns. Fix existing inventory smoke under separate active own claim.",
+  "paths": [
+    "coordination/active/lotos-crew-route-planner.json",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/CrewRoutePlanner.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/CrewRouteDialog.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/SimulatorController.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/CrewRoutePlannerTest.java",
+    "coordination/reports/lotos-crew-route-planner.md"
+  ],
+  "exclusive_actions": [],
+  "status": "completed"
+}

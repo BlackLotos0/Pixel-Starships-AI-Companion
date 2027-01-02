@@ -1,0 +1,15 @@
+{
+  "id": "lotos-ship-aware-planner",
+  "title": "Ship-aware AI candidate generation",
+  "goal": "Current maintainer request: select a real placed room group from current ship snapshot, compute exact-source known energy budget, generate role-specific candidate pairs with research/known power limits, no fabricated compatibility, use existing optimizer/save-review. Add tests and next-stage roadmap. Isolated branch: MainActivity supplier wiring and AiEditor goal/pool button hunks only.",
+  "paths": [
+    "coordination/active/lotos-ship-aware-planner.json",
+    "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/ShipAiPlanner.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/data/ai/ShipAiPlannerTest.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/AiEditorController.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/MainActivity.java",
+    "coordination/reports/lotos-ship-aware-planner.md"
+  ],
+  "exclusive_actions": [],
+  "status": "completed"
+}

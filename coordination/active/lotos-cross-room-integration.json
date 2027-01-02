@@ -1,0 +1,17 @@
+{
+  "id": "lotos-cross-room-integration",
+  "title": "Joint AI scenario audit and bounded power comparison",
+  "goal": "Integrate tested CrossRoomAiAudit, map exact installed room groups, select candidate saved scripts from current profile; compare bounded combinations using explicit hypothesis and known capacity, report unknowns, no automatic apply. AiEditor isolated button and dialog. No other branch edits.",
+  "paths": [
+    "coordination/active/lotos-cross-room-integration.json",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/CrossRoomAiAudit.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/CrossRoomAiAuditTest.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/ShipAiCoordination.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/data/ai/ShipAiCoordinationTest.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/AiEditorController.java",
+    "coordination/reports/lotos-cross-room-integration.md",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/CoreSelfTest.java"
+  ],
+  "exclusive_actions": [],
+  "status": "completed"
+}

@@ -1,0 +1,39 @@
+{
+  "task_id": "pr3-pr4-reconciliation",
+  "title": "Resolve analyzer UI PR overlap",
+  "goal": "Determine whether PR #3 is superseded by PR #4 and define a safe, conflict-free integration order.",
+  "context": [
+    "PR #3: https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/pull/3",
+    "PR #4: https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/pull/4",
+    "Both PRs modify app/src/main/java/com/blacklotos0/pixelstarships/MainActivity.java.",
+    "Both are drafts and GitHub currently reports mergeable=false."
+  ],
+  "allowed_paths": [
+    "coordination/reports/pr3-pr4-reconciliation.md"
+  ],
+  "forbidden_paths": [
+    "main",
+    "app/**",
+    "core/**",
+    ".github/workflows/**"
+  ],
+  "dependencies": [
+    "Analyzer PR #4 independent review."
+  ],
+  "acceptance_criteria": [
+    "Compare the exact MainActivity hunks in PR #3 and PR #4.",
+    "Classify each PR #3 change as already included, partially included, or missing in PR #4.",
+    "Identify other dependency or API conflicts between the two PRs.",
+    "Recommend an explicit integration order and any cherry-pick/rebase steps.",
+    "Do not merge, rebase, force-push, or modify source branches."
+  ],
+  "verification": [
+    "Use the changed-file lists and per-file patches from both PRs.",
+    "Compare current main SHA with each PR base/head SHA.",
+    "Check CI status for both PR head SHAs."
+  ],
+  "deliverables": [
+    "coordination/reports/pr3-pr4-reconciliation.md"
+  ],
+  "status": "ready"
+}

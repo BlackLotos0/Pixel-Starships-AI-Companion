@@ -1,0 +1,17 @@
+{
+  "id": "lotos-modeled-multiobjective-ui",
+  "title": "Compare offered AI scripts by modeled battle metrics",
+  "goal": "Use existing PSS1 deterministic partial ship model under same explicitly supplied snapshots/flags, compare up to 8 saved scenarios and bounded 500 ticks, show aggregate model HP, event counts, energy/unknowns, Pareto only when all objectives known and no partial state, no real-game claim. Isolated UI supplier and simulator comparison hunks.",
+  "paths": [
+    "coordination/active/lotos-modeled-multiobjective-ui.json",
+    "app/src/main/java/com/blacklotos0/pixelstarships/AiEditorController.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/MainActivity.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/SimulatorController.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/CoreSelfTest.java",
+    "coordination/reports/lotos-modeled-multiobjective-ui.md",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/ShipBattleEngine.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/ShipBattleMetricsTest.java"
+  ],
+  "exclusive_actions": [],
+  "status": "completed"
+}

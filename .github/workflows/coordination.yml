@@ -1,0 +1,40 @@
+name: Coordination Guard
+
+on:
+  push:
+    branches: [main, feature/chat-coordination-layer]
+    paths:
+      - "coordination/**"
+      - "scripts/coordination_guard.py"
+      - "scripts/test_coordination_guard.py"
+      - "AGENTS.md"
+      - ".github/workflows/coordination.yml"
+  pull_request:
+    paths:
+      - "coordination/**"
+      - "scripts/coordination_guard.py"
+      - "scripts/test_coordination_guard.py"
+      - "AGENTS.md"
+      - ".github/workflows/coordination.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  coordination-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile coordination guard
+        run: python -m py_compile scripts/coordination_guard.py
+      - name: Validate JSON schema
+        run: python -m json.tool coordination/schemas/task.schema.json > /dev/null
+      - name: Run coordination unit tests
+        run: python -m unittest discover -s scripts -p 'test_coordination_guard.py' -v
+      - name: Check active coordination claims
+        run: python scripts/coordination_guard.py check --json

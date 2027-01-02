@@ -1,0 +1,22 @@
+{
+  "id": "lotos-expanded-analyzer-ui",
+  "title": "Expanded explicit-state analyzer and condition conflict report",
+  "goal": "Add detailed explicit PSS1 state inputs and standalone per-row diagnostic coverage, conflicts only conditional hypothetical and exact scope. Preserve existing optimizer, no invented game mechanics. Integrate tested core handoffs later under exact claims.",
+  "paths": [
+    "coordination/active/lotos-expanded-analyzer-ui.json",
+    "app/src/main/java/com/blacklotos0/pixelstarships/AiEditorController.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/CoreSelfTest.java",
+    "coordination/reports/lotos-expanded-analyzer-ui.md",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/AiObjectiveEstimator.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/AiObjectiveEstimatorTest.java",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/AiConditionCoverage.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/AiConditionCoverageTest.java",
+    ".github/scripts/android-functional-smoke.py",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/AiScenarioMatrix.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/AiScenarioMatrixTest.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/ShipAiPlanner.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/data/ai/ShipAiPlannerTest.java"
+  ],
+  "exclusive_actions": [],
+  "status": "completed"
+}

@@ -1,0 +1,11 @@
+{
+  "id": "openai-gpt6-core-audit",
+  "title": "Account 2 Android Core contract audit",
+  "goal": "Audit Core contracts, snapshot v1-to-v2 compatibility, dependency boundaries, and existing contract-test coverage for Issue #13 without changing implementation.",
+  "paths": [
+    "coordination/active/openai-gpt6-core-audit.json",
+    "coordination/reports/test-account2-core-audit.md"
+  ],
+  "exclusive_actions": [],
+  "status": "completed"
+}

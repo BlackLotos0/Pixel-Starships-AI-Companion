@@ -1,0 +1,14 @@
+{
+  "id": "lotos-functional-ui-smoke",
+  "title": "Actual Android UI smoke for core flows",
+  "goal": "Only fix/lotos-android-stability: independent UI Automator smoke following existing install/launch step, verify tabs, builder/catalog modal, template and optimizer candidate dialog and explicit evaluated candidate; test parsing and input helpers. Workflow overlap limited to emulator runner script argument; no build/signing/release or other writers' changes.",
+  "paths": [
+    "coordination/active/lotos-functional-ui-smoke.json",
+    ".github/workflows/android.yml",
+    ".github/scripts/android-functional-smoke.py",
+    "scripts/test_android_functional_smoke.py",
+    "coordination/reports/lotos-functional-ui-smoke.md"
+  ],
+  "exclusive_actions": [],
+  "status": "completed"
+}

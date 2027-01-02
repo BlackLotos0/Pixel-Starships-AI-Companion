@@ -1,0 +1,21 @@
+{
+  "id": "lotos-room-instance-ai",
+  "title": "Stable ship and room instance identity for individualized AI",
+  "goal": "Persist UUIDs for local layout/placements (legacy migration without assigning existing scripts), exact instance-specific optimizer, runtime mapper, cross-room comparisons and evidence version; preserve legacy group mode only when explicit, reject partial/stale identity, no UI raw IDs. On isolated branch exact hunks only.",
+  "paths": [
+    "coordination/active/lotos-room-instance-ai.json",
+    "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/RoomIdentity.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/ShipAiPlanner.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/AiScenarioTools.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/ShipAiCoordination.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/BattleEvidenceStore.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/ShipBuilderController.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/AiEditorController.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/BattleSnapshotMapper.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/data/ai/RoomIdentityTest.java",
+    "coordination/reports/lotos-room-instance-ai.md",
+    "app/src/main/java/com/blacklotos0/pixelstarships/SimulatorController.java"
+  ],
+  "exclusive_actions": [],
+  "status": "completed"
+}

@@ -1,0 +1,14 @@
+{
+  "id": "lotos-ai-pool-performance",
+  "title": "Reduce AI import, recombination and comparison overhead",
+  "goal": "Only fix/lotos-android-stability; optimize exact catalogue lookup, pool generation and LCS comparison while preserving trust checks, order and caps, add focused equivalence/latency tests. AiEditorController overlap limited to chooseOptimizerPool/showOptimizerInputs helper replacement; no integration or crew changes. App test overlap isolated to AiScenarioToolsTest.",
+  "paths": [
+    "coordination/active/lotos-ai-pool-performance.json",
+    "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/AiScenarioTools.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/AiEditorController.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/data/ai/AiScenarioToolsTest.java",
+    "coordination/reports/lotos-ai-pool-performance.md"
+  ],
+  "exclusive_actions": [],
+  "status": "completed"
+}

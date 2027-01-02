@@ -1,0 +1,13 @@
+{
+  "task_id": "replace-with-lowercase-id",
+  "title": "Short task title",
+  "goal": "One measurable outcome",
+  "context": [],
+  "allowed_paths": [],
+  "forbidden_paths": [],
+  "dependencies": [],
+  "acceptance_criteria": [],
+  "verification": [],
+  "deliverables": [],
+  "status": "ready"
+}

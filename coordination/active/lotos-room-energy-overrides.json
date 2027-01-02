@@ -1,0 +1,16 @@
+{
+  "id": "lotos-room-energy-overrides",
+  "title": "Exact per-room energy evidence and validation",
+  "goal": "On fix/lotos-android-stability only, allow explicit measured consumer capacity or reactor generation when catalogue level missing; preserve existing catalogue defaults and provenance, validate imported values. Builder overlap confined to room settings dialog exact new fields and persistence, not other agent branch. No merge. Apply the same exact override to the analyzer ship context; mixed instances must not be presented as one uniform group.",
+  "paths": [
+    "coordination/active/lotos-room-energy-overrides.json",
+    "app/src/main/java/com/blacklotos0/pixelstarships/BattleSnapshotMapper.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/ShipBuilderController.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/RoomEnergyEvidence.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/RoomEnergyEvidenceTest.java",
+    "coordination/reports/lotos-room-energy-overrides.md",
+    "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/ShipAiPlanner.java"
+  ],
+  "exclusive_actions": [],
+  "status": "completed"
+}

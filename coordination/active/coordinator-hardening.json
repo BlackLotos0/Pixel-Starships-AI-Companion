@@ -1,0 +1,18 @@
+{
+  "id": "coordinator-hardening",
+  "title": "Harden multi-chat coordination system",
+  "goal": "Make the repository coordination protocol executable, testable, documented for all coding agents, and protected by CI without modifying Android application behavior.",
+  "paths": [
+    "scripts/coordination_guard.py",
+    "scripts/test_coordination_guard.py",
+    "coordination/schemas/task.schema.json",
+    "coordination/README.md",
+    "AGENTS.md",
+    ".github/workflows/coordination.yml",
+    "coordination/tasks"
+  ],
+  "exclusive_actions": [
+    "goal-coordination"
+  ],
+  "status": "completed"
+}

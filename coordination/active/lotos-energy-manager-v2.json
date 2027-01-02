@@ -1,0 +1,22 @@
+{
+  "id": "lotos-energy-manager-v2",
+  "title": "Energy Manager 2.0 in shared ship simulator",
+  "goal": "Isolated PR40 core energy allocation/timers/metrics and simulator form/report: current-game 50 cap confirmed by maintainer, strict damaged reactor/partial reload unknown unless explicit hypothesis, default application-side AI coordinator fits demand, Priority 1–50 equal groups and diagnostics, bounded graph, focused tests/CI; no other branches/claims. Explicit sandbox only above cap. Owner confirmed boarding response: distinguish actual boarders/target-only/reported AI truth, android/anti-teleport activation, exact target-teleport and crew focus candidates. Isolated crew draft and planner hunks only. Owner-confirmed reactor rounding (exact 0.5 unresolved) and Android deployment with manually supplied capacity/reload, no movement invented; isolated constructor/mapper/room parameter dialog hunks. Final owner voice rules: per-crew Repair sum/recovery, shield capacity vs regeneration with thresholds, independent engine evasion values and recovery. CI #419 passed and exact APK delivered.",
+  "paths": [
+    "coordination/active/lotos-energy-manager-v2.json",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/EnergyManager.java",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/ShipBattleEngine.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/SimulatorController.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/data/ai/EnergyManagerTest.java",
+    ".github/scripts/android-functional-smoke.py",
+    "coordination/reports/lotos-energy-manager-v2.md",
+    "app/src/main/java/com/blacklotos0/pixelstarships/CrewAiWorkbench.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/ShipAiPlanner.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/BoardingAiRules.java",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/BattleShipModel.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/BattleSnapshotMapper.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/ShipBuilderController.java"
+  ],
+  "exclusive_actions": [],
+  "status": "completed"
+}
