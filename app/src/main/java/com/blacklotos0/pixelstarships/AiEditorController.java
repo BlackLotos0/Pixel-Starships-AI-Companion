@@ -21,6 +21,7 @@ import com.blacklotos0.pixelstarships.core.AiEvolutionSearch;
 import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
 import com.blacklotos0.pixelstarships.data.ai.AiCatalogRepository;
 import com.blacklotos0.pixelstarships.data.ai.AiScenarioTools;
+import com.blacklotos0.pixelstarships.data.ai.AiBulkTextImport;
 import com.blacklotos0.pixelstarships.data.ai.ShipAiPlanner;
 import com.blacklotos0.pixelstarships.data.ai.RoomIdentity;
 import com.blacklotos0.pixelstarships.data.ai.BattleEvidenceStore;
@@ -114,6 +115,7 @@ final class AiEditorController {
         applyTemplate.setOnClickListener(view -> applySelectedTemplate());
         Button researchFilterButton = addButton(page, "Фильтр команд по доступным исследованиям");
         researchFilterButton.setOnClickListener(view -> openResearchFilterDialog());
+        addButton(page,"Вставить ИИ пачкой").setOnClickListener(view->showBulkPaste());
         conditionSelector = addAutocomplete(page, "Условие из каталога игры");
         actionSelector = addAutocomplete(page, "Действие из каталога игры");
         Button append = addButton(page, "Добавить выбранную команду");
@@ -1013,6 +1015,125 @@ final class AiEditorController {
                         .setNegativeButton("Закрыть",null).setPositiveButton("Копировать",(dialog,which)->copyText("Сравнение AI",result)).show();
             }catch(Exception error){status.accept("Не удалось сравнить: "+error.getMessage());}
         }).setNegativeButton("Отмена",null).show();
+    }
+
+    private void showBulkPaste(){
+        if(catalogLoadError!=null){status.accept(catalogLoadError);return;}
+        final String profile=activeProfile(),scenario=activeScenarioId;
+        LinearLayout root=new LinearLayout(activity);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(14),dp(6),dp(14),dp(8));
+        TextView hint=new TextView(activity);hint.setText("Вставьте весь ИИ: None → Set Maximum Power, C001 A035, таблицу или проверенный JSON. Строки сохраняются по порядку. Максимум 50 в одном сценарии.");root.addView(hint);
+        EditText input=new EditText(activity);input.setHint("Вставьте весь текст ИИ");input.setContentDescription("Текст ИИ для пакетного импорта");
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setMinLines(4);input.setMaxLines(8);root.addView(input);
+        Button paste=addButton(root,"Прочитать буфер обмена");
+        Spinner roomChoice=new Spinner(activity);
+        List<JSONObject> contexts=new ArrayList<>();List<String> labels=new ArrayList<>();
+        contexts.add(null);labels.add("Без привязки к отсеку");
+        JSONObject snapshot=shipSnapshotSupplier==null?null:shipSnapshotSupplier.get();
+        JSONArray placed=snapshot==null?null:snapshot.optJSONArray("rooms");
+        String layout=snapshot==null?"":snapshot.optString("layout_id","");
+        Map<String,Integer> counts=RoomIdentity.counts(placed);
+        Set<String> groupKeys=new HashSet<>();
+        if(placed!=null)for(int i=0;i<placed.length();i++){
+            JSONObject room=placed.optJSONObject(i);if(room==null||room.optInt("level",0)<1||room.optString("name").isEmpty())continue;
+            try{
+                String name=room.optString("name");int level=room.optInt("level");String instance=room.optString("instance_id","");
+                JSONObject context=new JSONObject().put("room_name",name).put("room_level",level);
+                String groupKey=name.toLowerCase(java.util.Locale.ROOT)+"|"+level;
+                if(groupKeys.add(groupKey)){
+                    contexts.add(new JSONObject(context.toString()));labels.add(name+" Lv"+level+" — все однотипные");
+                }
+                if(RoomIdentity.valid(layout)&&RoomIdentity.valid(instance)&&counts.getOrDefault(instance,0)==1){
+                    context.put("room_layout_id",layout).put("room_instance_id",instance);
+                    contexts.add(context);labels.add(name+" Lv"+level+" ("+room.optInt("x")+","+room.optInt("y")+")");
+                }
+            }catch(JSONException invalid){/* malformed context is not fabricated */}
+        }
+        roomChoice.setAdapter(new ArrayAdapter<>(activity,android.R.layout.simple_spinner_dropdown_item,labels));
+        if(!selectedRoomContext.isEmpty()&&selectedRoomLevel>0)for(int j=1;j<contexts.size();j++){
+            JSONObject c=contexts.get(j);if(c.optString("room_name").equalsIgnoreCase(selectedRoomContext)&&c.optInt("room_level")==selectedRoomLevel&&
+                (selectedRoomInstanceId.isEmpty()?!RoomIdentity.hasBinding(c):selectedRoomInstanceId.equals(c.optString("room_instance_id"))&&selectedLayoutId.equals(c.optString("room_layout_id")))){roomChoice.setSelection(j);break;}
+        }
+        root.addView(roomChoice);
+        TextView preview=new TextView(activity);preview.setTextIsSelectable(true);root.addView(preview);
+        android.widget.ScrollView scroll=new android.widget.ScrollView(activity);scroll.addView(root);
+        AlertDialog dialog=new AlertDialog.Builder(activity).setTitle("Пакетный импорт ИИ").setView(scroll).setNegativeButton("Закрыть",null)
+            .setNeutralButton("Новый сценарий",null).setPositiveButton("Добавить все",null).create();
+        final AiBulkTextImport.Result[] parsed={null};
+        Runnable refresh=()->{
+            parsed[0]=AiBulkTextImport.parse(input.getText().toString(),conditionEntries,actionEntries,researchFilterActive?availableResearchSnapshot():null);
+            StringBuilder text=new StringBuilder();
+            if(parsed[0].complete()){
+                text.append("Распознано: ").append(parsed[0].rows.length()).append(" строк.\n");
+                Set<String> prior=new HashSet<>();Map<String,Set<String>> byCondition=new LinkedHashMap<>();int repeated=0;for(int i=0;i<parsed[0].rows.length();i++){
+                    JSONObject row=parsed[0].rows.optJSONObject(i);if(!prior.add(row.optString("condition_code")+"|"+row.optString("action_code")))repeated++;
+                    byCondition.computeIfAbsent(row.optString("condition_code"),unused->new HashSet<>()).add(row.optString("action_code"));
+                    text.append(i+1).append(". ").append(AiScenarioTools.label(row)).append('\n');
+                }
+                long multiple=byCondition.values().stream().filter(a->a.size()>1).count();if(multiple>0)text.append("Условий с разными действиями: ").append(multiple).append(" (проверьте порядок).\n");
+                if(repeated>0)text.append("Повторяющихся пар: ").append(repeated).append(" (порядок сохранён).\n");
+                text.append("Проверены точные имена и исследования; совместимость в бою отдельно.");
+                if(currentScript.length()+parsed[0].rows.length()>AiScenarioTools.MAX_IMPORT_ROWS)text.append("\nВ текущем сценарии не хватает места — создайте отдельный.");
+            }else{
+                text.append("Исправьте ошибки; ничего не будет добавлено.\n");
+                for(String error:parsed[0].errors)text.append("• ").append(error).append('\n');
+            }
+            preview.setText(text.toString());
+            if(dialog.isShowing()){
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(parsed[0].complete()&&currentScript.length()+parsed[0].rows.length()<=AiScenarioTools.MAX_IMPORT_ROWS);
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(parsed[0].complete());
+            }
+        };
+        android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
+        input.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int st,int c,int a){}
+            public void onTextChanged(CharSequence s,int st,int before,int c){handler.removeCallbacks(refresh);handler.postDelayed(refresh,150);}
+            public void afterTextChanged(android.text.Editable e){}
+        });
+        Runnable readClipboard=()->{
+            try{android.content.ClipboardManager clipboard=(android.content.ClipboardManager)activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                android.content.ClipData clip=clipboard==null?null:clipboard.getPrimaryClip();
+                CharSequence text=clip==null||clip.getItemCount()==0?null:clip.getItemAt(0).getText();
+                if(text!=null){if(text.length()>AiBulkTextImport.MAX_CHARS){preview.setText("Текст слишком большой.");return;}input.setText(text);}
+                else preview.setText("Буфер не содержит текст — вставьте ИИ в поле.");
+            }catch(Exception invalid){preview.setText("Вставьте текст вручную.");}
+        };
+        paste.setOnClickListener(v->readClipboard.run());
+        java.util.function.Function<JSONArray,JSONArray> bind=rows->{
+            try{
+                JSONArray copy=new JSONArray(rows.toString());JSONObject context=contexts.get(roomChoice.getSelectedItemPosition());
+                if(context!=null)for(int j=0;j<copy.length();j++){JSONObject row=copy.getJSONObject(j);
+                    row.put("room_name",context.optString("room_name")).put("room_level",context.optInt("room_level"));
+                    if(RoomIdentity.validBinding(context))row.put("room_layout_id",context.optString("room_layout_id")).put("room_instance_id",context.optString("room_instance_id"));
+                }
+                return copy;
+            }catch(JSONException e){throw new IllegalArgumentException(e);}
+        };
+        dialog.setOnDismissListener(d->handler.removeCallbacks(refresh));
+        dialog.setOnShowListener(d->{
+            refresh.run();readClipboard.run();
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+                try{
+                    refresh.run();
+                    if(!profile.equals(activeProfile())||!scenario.equals(activeScenarioId)){preview.setText("Профиль или сценарий изменился; откройте импорт заново.");return;}
+                    if(!parsed[0].complete()||currentScript.length()+parsed[0].rows.length()>AiScenarioTools.MAX_IMPORT_ROWS)return;
+                    JSONArray all=new JSONArray(currentScript.toString());JSONArray imported=bind.apply(parsed[0].rows);
+                    for(int i=0;i<imported.length();i++)all.put(imported.getJSONObject(i));
+                    currentScript=all;persistAiScript();renderAiScript();dialog.dismiss();status.accept("Добавлено сразу "+imported.length()+" строк ИИ.");
+                }catch(Exception error){preview.setText("Не удалось сохранить: "+error.getMessage());}
+            });
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+                try{
+                    refresh.run();if(!profile.equals(activeProfile())||!parsed[0].complete())return;
+                    JSONArray imported=bind.apply(parsed[0].rows);
+                    String base="Импорт ИИ — "+imported.length()+" строк",name=base;
+                    Set<String> used=new HashSet<>();for(Scenario existing:scenarios)used.add(existing.name.toLowerCase(java.util.Locale.ROOT));
+                    for(int j=2;used.contains(name.toLowerCase(java.util.Locale.ROOT));j++)name=base+" ("+j+")";
+                    dialog.dismiss();promptSaveNewScenario(name,imported,null);
+                }catch(Exception error){preview.setText("Не удалось создать сценарий: "+error.getMessage());}
+            });
+        });
+        dialog.show();
     }
 
     void importReviewedJson(String raw,Runnable onCreated) {

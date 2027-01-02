@@ -356,8 +356,20 @@ def main():
     tap("1.",prefix=True)
     see("Покрытие строки 1")
     tap("Закрыть")
+    # Insert two commands at once via the same editor used for clipboard content.
+    tap("Вставить ИИ пачкой",swipes=9,toward_top=True)
+    see("Пакетный импорт ИИ")
+    tap("Текст ИИ для пакетного импорта",description=True)
+    adb("shell","input","text","C001%sA035")
+    adb("shell","input","keyevent","66")
+    adb("shell","input","text","C001%sA036")
+    adb("shell","input","keyevent","4")
+    see("Распознано: 2 строк",prefix=True,swipes=5)
+    tap("Добавить все")
+    node=locate("Профиль:",prefix=True,swipes=4)
+    assert "Команд: 8 / 50" in node.get("text",""),"Bulk append did not add both rows"
     check_process(pid)
-    print("Functional smoke passed: catalogue search, individual crew, automatic goal and separate save, evolution results, research plan, expanded condition coverage.", flush=True)
+    print("Functional smoke passed: catalogue search, individual crew, automatic goal and separate save, evolution, research, expanded coverage and bulk AI paste.", flush=True)
     multi_room_battle_smoke()
     room_drop_smoke()
 
