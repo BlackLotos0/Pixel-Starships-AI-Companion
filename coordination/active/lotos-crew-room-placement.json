@@ -1,0 +1,17 @@
+{
+  "id": "lotos-crew-room-placement",
+  "title": "Bind individual crew placement to repair snapshots",
+  "goal": "Integration branch only. Add optional measured Repair stat to individual crew roster, select crew for installed room, preserve frozen snapshot stats and instance uniqueness, map verified initial placements into existing repair config; no automatic movement/combat or new game formulas. Builder overlap is confined to crew selection controls in room-specific parameters; do not edit other agents' branches.",
+  "paths": [
+    "coordination/active/lotos-crew-room-placement.json",
+    "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/CrewAiStore.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/CrewAiWorkbench.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/ShipBuilderController.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/BattleSnapshotMapper.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/CrewRoomPlacement.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/CrewRoomPlacementTest.java",
+    "coordination/reports/lotos-crew-room-placement.md"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
