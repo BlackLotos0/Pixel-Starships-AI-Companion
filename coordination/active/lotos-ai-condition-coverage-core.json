@@ -1,0 +1,12 @@
+{
+  "id": "lotos-ai-condition-coverage-core",
+  "title": "Per-row conditional coverage and opposing intent audit",
+  "goal": "Two new pure Java files on detached PR40 de6b8d4; explicit states/validity, exact ordered coverage, bounded scenario/tick horizon, conservative alternating action intent observations only for same explicit scope. Unknown never treated as proof of runtime reachability/compatibility. No app branch push.",
+  "paths": [
+    "coordination/active/lotos-ai-condition-coverage-core.json",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/AiConditionCoverage.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/AiConditionCoverageTest.java"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
