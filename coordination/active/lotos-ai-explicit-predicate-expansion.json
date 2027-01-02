@@ -1,0 +1,12 @@
+{
+  "id": "lotos-ai-explicit-predicate-expansion",
+  "title": "Expand exact explicit-state AI predicates",
+  "goal": "Extend exact code/name hypothetical evaluator with optional tri-state room crew/presence/status/reload/cooldown, active Cloak, room/hull HP, explicit target context; preserve existing API, UNKNOWN defaults, no verified mechanics.",
+  "paths": [
+    "coordination/active/lotos-ai-explicit-predicate-expansion.json",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/AiObjectiveEstimator.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/AiObjectiveEstimatorTest.java"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
