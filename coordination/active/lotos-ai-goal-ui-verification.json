@@ -1,0 +1,14 @@
+{
+  "id": "lotos-ai-goal-ui-verification",
+  "title": "Verify automatic goal selection and separate save on Android",
+  "goal": "Only fix/lotos-android-stability: add accessible labels for goal inputs in isolated AiEditorController goalInputs hunk, expand proven CI functional smoke to automatic goal scoring, separate save, original scenario restored. No other source scope or branch modifications.",
+  "paths": [
+    "coordination/active/lotos-ai-goal-ui-verification.json",
+    ".github/scripts/android-functional-smoke.py",
+    "scripts/test_android_functional_smoke.py",
+    "app/src/main/java/com/blacklotos0/pixelstarships/AiEditorController.java",
+    "coordination/reports/lotos-ai-goal-ui-verification.md"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
