@@ -1,0 +1,16 @@
+{
+  "id": "lotos-crew-movement-evidence",
+  "title": "User-observed crew movement and physical room capacity",
+  "goal": "Record new game-reported crew movement observations as data. Implement confirmed room physical capacity width, separate per-side occupancy, rejection of overcapacity initial assigned roster, and exact Android facility capacity as geometry. Keep unverified movement rates/target selection unknown; no changes to main. Builder edits limited to crew selection capacity and Android input hunks.",
+  "paths": [
+    "coordination/active/lotos-crew-movement-evidence.json",
+    "app/src/main/assets/crew-movement-evidence.json",
+    "app/src/main/java/com/blacklotos0/pixelstarships/CrewRoomPlacement.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/BattleSnapshotMapper.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/ShipBuilderController.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/CrewRoomPlacementTest.java",
+    "coordination/reports/lotos-crew-movement-evidence.md"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
