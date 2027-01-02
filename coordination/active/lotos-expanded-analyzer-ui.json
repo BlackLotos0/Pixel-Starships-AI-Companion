@@ -6,7 +6,12 @@
     "coordination/active/lotos-expanded-analyzer-ui.json",
     "app/src/main/java/com/blacklotos0/pixelstarships/AiEditorController.java",
     "core/src/test/java/com/blacklotos0/pixelstarships/core/CoreSelfTest.java",
-    "coordination/reports/lotos-expanded-analyzer-ui.md"
+    "coordination/reports/lotos-expanded-analyzer-ui.md",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/AiObjectiveEstimator.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/AiObjectiveEstimatorTest.java",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/AiConditionCoverage.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/AiConditionCoverageTest.java",
+    ".github/scripts/android-functional-smoke.py"
   ],
   "exclusive_actions": [],
   "status": "active"
