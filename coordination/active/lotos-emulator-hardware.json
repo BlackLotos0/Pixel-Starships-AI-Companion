@@ -1,0 +1,13 @@
+{
+  "id": "lotos-emulator-hardware",
+  "title": "Fix demonstrated CI emulator KVM permission and background contention",
+  "goal": "Run Android emulator on an ephemeral runner with device permission when available and minimal AOSP image, plus explicit non-streamed APK install; keep all acceptance checks, no public release. Isolated PR40 workflow only: exact overlap with other live claims is emulator-setup step/target; do not modify their branches or merge until review.",
+  "paths": [
+    "coordination/active/lotos-emulator-hardware.json",
+    ".github/workflows/android.yml",
+    ".github/scripts/android-emulator-smoke.sh",
+    "coordination/reports/lotos-emulator-hardware.md"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
