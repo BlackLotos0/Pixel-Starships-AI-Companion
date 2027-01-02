@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "game": "Pixel Starships 1",
+  "source": {
+    "kind": "user_reported_game_observations",
+    "date": "2027-01-02",
+    "verification": "user-confirmed; not independently measured"
+  },
+  "rules": {
+    "movement": {
+      "walking": "walking_speed",
+      "running": "running_speed when stamina is available",
+      "stamina_spent": "running only",
+      "stamina_recovery": "stationary only, including repair or fighting",
+      "depleted_stamina": "immediately walk",
+      "walking_recovers_stamina": false,
+      "lift_speed": "fixed by lift level, independent of crew",
+      "lift_destructible": false,
+      "lift_congestion": "multiple crew converge near lift; crowding increases exposure",
+      "lift_capacity": null,
+      "room_destruction_blocks_route": false,
+      "unreachable_geometry_blocks_route": true,
+      "passing_hostile_interrupts_movement": false,
+      "retarget_while_moving": true,
+      "no_matching_ai_row": "remain in last occupied room",
+      "repair_interruptible_on_retarget": true,
+      "repair_until_complete_condition_exception": true
+    },
+    "occupancy": {
+      "physical_slots_per_side": "room width in cells; e.g. 1x1=1,2x2=2,3x2=3,4x2=4,5x2=5",
+      "friendly_and_enemy_limits_separate": true,
+      "android_uses_physical_slot": true,
+      "android_consumes_bed_capacity": false,
+      "arrival_order": "first entrant gets free slot; later arrivals wait or return",
+      "full_room": "cannot enter until own-side slot available"
+    },
+    "combat": {
+      "target_selection_multiple_hostiles": "random (user hypothesis, uncertain)"
+    },
+    "room_crew_bonus": {
+      "stat_mapping": [
+        "Engineering",
+        "Weapon",
+        "Science",
+        "Pilot"
+      ],
+      "summed_per_room": true,
+      "rate_multiplier": "1 + sum(applicable stat)/100",
+      "example": {
+        "base_reload_seconds": 10,
+        "crew_stat_sum": 50,
+        "adjusted_reload_seconds": 6.6666666667
+      },
+      "partial_power": "apply full crew multiplier to power-adjusted reload time; exact power scaling unknown",
+      "while_fighting": true,
+      "requires_present_living_crew": true,
+      "affects_cooling": false
+    }
+  },
+  "unknowns": [
+    "Exact stamina drain/recovery per tick",
+    "Walking/running speed units and lift speed per level",
+    "Lift simultaneous capacity and queue behavior",
+    "Exact random enemy selection weighting",
+    "Exact power-to-reload relationship",
+    "Timing/order of simultaneous AI retargets and movement"
+  ]
+}
