@@ -19,7 +19,8 @@
     "app/src/main/java/com/blacklotos0/pixelstarships/CrewAiWorkbench.java",
     "app/src/test/java/com/blacklotos0/pixelstarships/data/ai/CrewAiStoreTest.java",
     "app/src/main/java/com/blacklotos0/pixelstarships/MainActivity.java",
-    "app/src/main/java/com/blacklotos0/pixelstarships/ui/crew/CrewCatalogController.java"
+    "app/src/main/java/com/blacklotos0/pixelstarships/ui/crew/CrewCatalogController.java",
+    ".github/scripts/android-functional-smoke.py"
   ],
   "exclusive_actions": [],
   "status": "active"
