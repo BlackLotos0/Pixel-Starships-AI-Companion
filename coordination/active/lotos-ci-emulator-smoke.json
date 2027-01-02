@@ -1,0 +1,13 @@
+{
+  "id": "lotos-ci-emulator-smoke",
+  "title": "Stabilize the Android emulator smoke test",
+  "goal": "Fix observed APK installation timeout and isolate app-specific crash/ANR diagnostics; verify bounded checks without editing the live Android workflow or other agents' source.",
+  "paths": [
+    "coordination/active/lotos-ci-emulator-smoke.json",
+    ".github/scripts/android-emulator-smoke.sh",
+    "scripts/test_android_emulator_smoke.py",
+    "coordination/reports/lotos-emulator-smoke.md"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
