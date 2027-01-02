@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise an isolated CI emulator through accessibility, not hard-coded pixels."""
 import os
+import json
 import re
 import subprocess
 import time
@@ -98,6 +99,52 @@ def check_process(pid):
     pattern = re.escape(PACKAGE) + r"(?=[:,\s]|$)"
     assert not re.search(r"Process: " + pattern, crash), "Companion fatal exception"
     assert not re.search(r"am_(?:anr|crash).*[, ]" + pattern, events), "Companion crash/ANR event"
+
+
+def multi_room_battle_smoke():
+    # Only this disposable, debug CI emulator: synthetic fixtures after the
+    # preceding fresh-install UI journey, never data on a physical device.
+    assert adb("shell", "getprop", "ro.kernel.qemu") == "1", "Fixture requires an emulator"
+    def room(name, level, x, power, priority, kind):
+        return dict(id=name, name=name, level=level, x=x, y=0, width=1, height=1,
+                    power=power, priority=priority, hp=10, max_hp=10, type=kind)
+    a = dict(name="CI Alpha", rooms=[room("Small Reactor", 1, 0, 0, 1, "Reactor"),
+             room("K Blaster", 1, 1, 0, 1, "Other"), room("Photon Phaser", 2, 2, 0, 2, "Other")])
+    b = dict(name="CI Beta", rooms=[room("Small Reactor", 1, 0, 0, 1, "Reactor"),
+             room("K Blaster", 1, 1, 0, 1, "Other")])
+    def row(name, level, code):
+        return dict(room_name=name, room_level=level, condition_code="C001", condition_name="None",
+                    action_code=code, action_name="Set Maximum Power" if code=="A035" else "Set Zero Power")
+    script = [row("K Blaster", 1, "A035"), row("K Blaster", 1, "A036"), row("Photon Phaser", 2, "A035")]
+    prefs=ET.Element("map")
+    for key,value in {"active_profile":"CI Fixture", "profile:ci fixture:active_ship_name":"CI Alpha",
+                      "profile:ci fixture:ships":json.dumps([a,b]),
+                      "profile:ci fixture:ai_script":json.dumps(script)}.items():
+        ET.SubElement(prefs,"string",name=key).text=value
+    adb("shell", "am", "force-stop", PACKAGE)
+    subprocess.run(["adb","-s",SERIAL,"shell","-T","run-as",PACKAGE,"sh","-c",
+        "'mkdir -p shared_prefs && cat > shared_prefs/user_ship_profiles.xml'"],
+        input=ET.tostring(prefs,encoding="unicode"), text=True, check=True, timeout=25)
+    adb("shell","am","start","-n",PACKAGE+"/.MainActivity")
+    time.sleep(2)
+    new_pid=adb("shell","pidof",PACKAGE)
+    assert new_pid,"Companion fixture startup failed"
+    tap("Экипаж")
+    tap("Назначить AI каждому отсеку и запустить",swipes=16)
+    see("AI отдельных отсеков")
+    see("Ваш корабль: CI Alpha: K Blaster Lv1 (1,0)",description=True,swipes=5)
+    tap("Корабль противника: CI Beta: K Blaster Lv1 (1,0)",description=True,swipes=8)
+    tap("Сценарий: Основной (2 строк)")
+    tap("Запустить общий бой")
+    see("Общая симуляция отсеков")
+    report=locate("БОЙ ДВУХ КОРАБЛЕЙ",prefix=True).get("text","")
+    assert "AI строк A: 3; AI строк B: 2" in report, "Wrong combined AI counts"
+    for label in ("A / K Blaster Lv1 (1,0) | AI: 2", "A / Photon Phaser Lv2 (2,0) | AI: 1",
+                  "B / K Blaster Lv1 (1,0) | AI: 2"):
+        assert label in report, "Missing per-room report: "+label
+    tap("Закрыть")
+    check_process(new_pid)
+    print("Multi-room battle functional smoke passed: two independently scripted rooms on A and one on B.",flush=True)
 
 
 def main():
@@ -198,6 +245,7 @@ def main():
     tap("Закрыть")
     check_process(pid)
     print("Functional smoke passed: catalogue search, individual crew, automatic goal and separate save, evolution results, research plan, expanded condition coverage.", flush=True)
+    multi_room_battle_smoke()
 
 
 if __name__ == "__main__":

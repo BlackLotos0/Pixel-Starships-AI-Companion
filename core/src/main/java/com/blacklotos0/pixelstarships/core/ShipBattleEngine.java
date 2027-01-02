@@ -50,15 +50,18 @@ public final class ShipBattleEngine {
         public final long knownAllocatedPowerTicks;
         public final int energyKnownTicks,energyTotalTicks;
         public final boolean partial;
+        public final List<RoomMetrics> rooms;
         private ShipMetrics(RuntimeShip ship,MetricCounter counter,boolean incompleteBattle){
             shipId=ship.source.id;
             remainingHullHp=knownHp(ship.hullHp);remainingShieldHp=knownHp(ship.shieldHp);
-            int rooms=0,unknownRooms=0;double roomSum=0;
+            int rooms=0,unknownRooms=0;double roomSum=0;List<RoomMetrics> perRoom=new ArrayList<>();
             for(RuntimeRoom room:ship.rooms.values()){
                 if(isArmorRoom(room.source))continue;
+                perRoom.add(new RoomMetrics(room,counter.roomCounts.get(room.source.id)));
                 rooms++;Double hp=knownHp(room.hp);
                 if(hp==null)unknownRooms++;else roomSum+=hp;
             }
+            this.rooms=Collections.unmodifiableList(perRoom);
             modeledRoomCount=rooms;unknownRoomHpCount=unknownRooms;
             remainingRoomHp=rooms>0&&unknownRooms==0?knownHp(roomSum):null;
             firedCount=counter.count(EventType.WEAPON_FIRED);hitCount=counter.count(EventType.PROJECTILE_HIT);
@@ -72,8 +75,24 @@ public final class ShipBattleEngine {
         }
         private static Double knownHp(double value){return Double.isFinite(value)&&value>=0?value:null;}
     }
+    /** Event counts for one room across the entire modeled battle, not just retained log entries. */
+    public static final class RoomMetrics {
+        public final String label;
+        public final int aiRows;
+        public final long executed,skipped,unknown,powerStarved;
+        public final Double remainingHp;
+        private RoomMetrics(RuntimeRoom room,long[] counts){
+            label=room.source.name+" Lv"+room.source.level+" ("+room.source.x+","+room.source.y+")";
+            aiRows=room.source.aiRows.size();remainingHp=ShipMetrics.knownHp(room.hp);
+            executed=count(counts,EventType.AI_ROW_EXECUTED);skipped=count(counts,EventType.AI_ROW_SKIPPED);
+            unknown=count(counts,EventType.AI_ROW_UNKNOWN)+count(counts,EventType.AI_ROW_UNSUPPORTED);
+            powerStarved=count(counts,EventType.POWER_STARVED);
+        }
+        private static long count(long[] counts,EventType type){return counts==null?0:counts[type.ordinal()];}
+    }
     private static final class MetricCounter {
         final long[] eventCounts=new long[EventType.values().length];
+        final Map<String,long[]> roomCounts=new HashMap<>();
         long knownAllocatedPowerTicks,lastEnergyUncertain;
         int energyKnownTicks,energyTotalTicks;
         long count(EventType type){return eventCounts[type.ordinal()];}
@@ -103,7 +122,15 @@ public final class ShipBattleEngine {
             total++;
             MetricCounter counter=attackerId.equals(event.shipId)?attackerMetrics:
                     defenderId.equals(event.shipId)?defenderMetrics:null;
-            if(counter!=null)counter.eventCounts[event.type.ordinal()]++;
+            if(counter!=null){
+                counter.eventCounts[event.type.ordinal()]++;
+                switch(event.type){
+                    case AI_ROW_EXECUTED: case AI_ROW_SKIPPED: case AI_ROW_UNKNOWN: case AI_ROW_UNSUPPORTED: case POWER_STARVED:
+                        counter.roomCounts.computeIfAbsent(event.roomId,k->new long[counter.eventCounts.length])[event.type.ordinal()]++;
+                        break;
+                    default: break;
+                }
+            }
             if (size()<limit) super.add(event);
             return true;
         }

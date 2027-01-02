@@ -1,6 +1,7 @@
 package com.blacklotos0.pixelstarships;
 
 import com.blacklotos0.pixelstarships.data.ai.RoomIdentity;
+import com.blacklotos0.pixelstarships.data.ai.BattleAiAssignments;
 
 import android.widget.EditText;
 import android.widget.Button;
@@ -111,6 +112,8 @@ final class SimulatorController {
         shipBattleButton = host.addButton(page, "Запустить симуляцию двух кораблей");
         refreshOpponentShips();
         shipBattleButton.setOnClickListener(view -> runShipBattle());
+        Button multiRoom=host.addButton(page,"Назначить AI каждому отсеку и запустить");
+        multiRoom.setOnClickListener(view->chooseBattleAssignments());
         modelComparisonButton=host.addButton(page,"Сравнить сценарии по модели боя");
         modelComparisonButton.setOnClickListener(view->selectModelVariants());
     }
@@ -289,7 +292,9 @@ final class SimulatorController {
         }catch(Exception failure){shipBattleTask=null;shipBattleButton.setEnabled(true);modelComparisonButton.setEnabled(true);resultSink.accept(failure.getMessage());}
     }
 
-    private void runShipBattle() {
+    private void runShipBattle() { openBattle(false); }
+    private void chooseBattleAssignments() { openBattle(true); }
+    private void openBattle(boolean individual) {
         if (closed || shipBattleTask != null) return;
         String requestedOpponent = selectedOpponentName();
         JSONObject own = shipSnapshotSupplier == null ? null : shipSnapshotSupplier.get();
@@ -306,6 +311,64 @@ final class SimulatorController {
             final JSONArray activeAi = rawAi == null ? null : new JSONArray(rawAi.toString());
             final JSONObject ownSnapshot = new JSONObject(own.toString());
             final JSONObject opponentSnapshot = new JSONObject(opponentShips.get(selected).toString());
+            if(individual){
+                showBattleAssignments(ownSnapshot,opponentSnapshot,activeAi,seconds);
+            }else launchShipBattle(ownSnapshot,opponentSnapshot,activeAi,null,seconds,"");
+        } catch(Exception error){resultSink.accept("Ошибка подготовки боя: "+error.getMessage());}
+    }
+
+    private void showBattleAssignments(JSONObject own,JSONObject enemy,JSONArray active,int seconds)throws JSONException {
+        java.util.Map<String,JSONArray> saved=scenarioSnapshotsSupplier==null?Collections.emptyMap():scenarioSnapshotsSupplier.get();
+        BattleAiAssignments.Plan left=BattleAiAssignments.prepare(own,active,saved,true);
+        BattleAiAssignments.Plan right=BattleAiAssignments.prepare(enemy,active,saved,false);
+        String profile=activeProfile();
+        LinearLayout body=new LinearLayout(host);body.setOrientation(LinearLayout.VERTICAL);
+        int padding=(int)(16*host.getResources().getDisplayMetrics().density);body.setPadding(padding,0,padding,padding);
+        TextView hint=new TextView(host);
+        hint.setText("У каждого установленного отсека своя последовательность. Выберите сохранённый AI с совпадающими именем и уровнем. Индивидуальная привязка имеет приоритет над общей. Без AI — только базовая модель. Выбор действует на этот прогон.");
+        body.addView(hint);
+        List<Spinner> a=addAssignmentChoices(body,"Ваш корабль: "+own.optString("name"),left);
+        List<Spinner> b=addAssignmentChoices(body,"Корабль противника: "+enemy.optString("name"),right);
+        android.widget.ScrollView scroll=new android.widget.ScrollView(host);scroll.addView(body);
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(host).setTitle("AI отдельных отсеков")
+                .setView(scroll).setNegativeButton("Отмена",null).setPositiveButton("Запустить общий бой",null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{
+                if(!profile.equals(activeProfile())||closed||shipBattleTask!=null){dialog.dismiss();return;}
+                int[] ai=chosen(a),bi=chosen(b);
+                JSONArray ar=left.assemble(ai),br=right.assemble(bi);
+                if(ar.length()+br.length()==0){hint.setText("Выберите хотя бы один AI. Если вариантов нет, сначала сохраните AI с точным именем и уровнем отсека.");return;}
+                StringBuilder assignments=new StringBuilder();
+                appendAssignments(assignments,"A",left,ai);appendAssignments(assignments,"B",right,bi);
+                dialog.dismiss();
+                launchShipBattle(left.snapshot,right.snapshot,ar,br,seconds,assignments.toString());
+            }catch(Exception failure){hint.setText("Ошибка выбора: "+failure.getMessage());}
+        }));
+        dialog.show();
+    }
+    private List<Spinner> addAssignmentChoices(LinearLayout body,String title,BattleAiAssignments.Plan plan){
+        host.addHeading(body,title);List<Spinner> picks=new ArrayList<>();
+        for(BattleAiAssignments.Room room:plan.rooms){
+            String[] labels=new String[room.options.size()];
+            for(int i=0;i<labels.length;i++){BattleAiAssignments.Option o=room.options.get(i);labels[i]=o.label+" ("+o.size()+" строк)";}
+            Spinner spinner=addBattleStateSpinner(body,room.label,labels);spinner.setContentDescription(title+": "+room.label);spinner.setSelection(room.defaultIndex);picks.add(spinner);
+            if(labels.length==1)spinner.setEnabled(false);
+        }
+        return picks;
+    }
+    private static int[] chosen(List<Spinner> picks){
+        int[] result=new int[picks.size()];for(int i=0;i<result.length;i++)result[i]=picks.get(i).getSelectedItemPosition();return result;
+    }
+    private static void appendAssignments(StringBuilder out,String side,BattleAiAssignments.Plan plan,int[] picks){
+        for(int i=0;i<picks.length;i++)if(picks[i]>0){
+            BattleAiAssignments.Room room=plan.rooms.get(i);BattleAiAssignments.Option option=room.options.get(picks[i]);
+            out.append(side).append(" / ").append(room.label).append(" ← ").append(option.label).append(" (").append(option.size()).append(" строк)\n");
+        }
+    }
+
+    private void launchShipBattle(JSONObject ownSnapshot,JSONObject opponentSnapshot,JSONArray activeAi,JSONArray enemyAi,int seconds,String assignments){
+        if(closed||shipBattleTask!=null)return;
+        try {
             final boolean useArmor = armorFormulaInput != null && armorFormulaInput.getSelectedItemPosition() == 1;
             Double ownShieldPercent = battlePercent(ownShieldPercentInput);
             Double enemyShieldPercent = battlePercent(enemyShieldPercentInput);
@@ -341,12 +404,14 @@ final class SimulatorController {
                     BattleSnapshotMapper mapper = new BattleSnapshotMapper(context);
                     BattleSnapshotMapper.Result first = mapper.map(ownSnapshot, "ship-A", activeAi, ownFlags, ownHullHp,
                             new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(ownShieldHp));
-                    BattleSnapshotMapper.Result second = mapper.map(opponentSnapshot, "ship-B", null, enemyFlags, enemyHullHp,
+                    BattleSnapshotMapper.Result second = mapper.map(opponentSnapshot, "ship-B", enemyAi, enemyFlags, enemyHullHp,
                             new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(enemyShieldHp));
             com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result battle =
                     new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship, second.ship, seconds * 40, 50, 80);
             StringBuilder report = new StringBuilder("БОЙ ДВУХ КОРАБЛЕЙ\n")
-                    .append("AI строк первого корабля: ").append(activeAi == null ? 0 : activeAi.length()).append("; AI второго корабля не подключён.\n")
+                    .append("AI строк A: ").append(activeAi == null ? 0 : activeAi.length()).append("; AI строк B: ").append(enemyAi==null?0:enemyAi.length()).append("\n")
+                    .append(assignments)
+                    .append("Каждый отсек выполняет собственный цикл; энергия общая в пределах корабля. Это частичная модель, не игровой движок.\n")
                     .append("Armor formula: ").append(useArmor
                             ? "community approximation enabled (not official)" : "disabled; armored System Damage may remain unresolved").append("\n")
                     .append("Shield regeneration: не моделируется; используется введённый current Shield HP.\n")
@@ -354,6 +419,8 @@ final class SimulatorController {
                     .append("Тиков: ").append(battle.ticksRun).append(" (40 тиков/с).\n")
                     .append("Победитель: ").append(battle.winnerShipId == null ? (battle.draw ? "ничья" : "не определён (Hull HP не задан или лимит времени)" ) : battle.winnerShipId).append("\n")
                     .append("Событий: ").append(battle.totalEvents).append("\n");
+            appendRoomMetrics(report,"A",battle.attackerMetrics);
+            appendRoomMetrics(report,"B",battle.defenderMetrics);
             for (String limitation : first.limitations) report.append("[Корабль A] ").append(limitation).append("\n");
             for (String limitation : second.limitations) report.append("[Корабль B] ").append(limitation).append("\n");
             for (String limitation : battle.limitations) report.append("[Бой] ").append(limitation).append("\n");
@@ -374,13 +441,32 @@ final class SimulatorController {
                     if (closed || generation != shipBattleGeneration || host.isFinishing() || host.isDestroyed()) return;
                     shipBattleTask = null;
                     shipBattleButton.setEnabled(true);if(modelComparisonButton!=null)modelComparisonButton.setEnabled(true);
-                    if (profile.equals(activeProfile())) resultSink.accept(result);
+                    if (profile.equals(activeProfile())){
+                        resultSink.accept(result);
+                        if(!assignments.isEmpty()){
+                            TextView reportView=new TextView(host);reportView.setText(result);reportView.setTextIsSelectable(true);
+                            int pad=(int)(16*host.getResources().getDisplayMetrics().density);reportView.setPadding(pad,pad,pad,pad);
+                            android.widget.ScrollView scroll=new android.widget.ScrollView(host);scroll.addView(reportView);
+                            new android.app.AlertDialog.Builder(host).setTitle("Общая симуляция отсеков").setView(scroll)
+                                .setPositiveButton("Закрыть",null).show();
+                        }
+                    }
                 });
             });
         } catch (Exception error) {
             shipBattleTask = null;
             shipBattleButton.setEnabled(!closed);
             resultSink.accept("Ошибка симуляции двух кораблей: " + error.getMessage());
+        }
+    }
+
+    private static void appendRoomMetrics(StringBuilder report,String side,com.blacklotos0.pixelstarships.core.ShipBattleEngine.ShipMetrics metrics){
+        report.append("\nКорабль ").append(side).append(": энергия-тиков ").append(metric(metrics.allocatedPowerTicks)).append("\n");
+        for(com.blacklotos0.pixelstarships.core.ShipBattleEngine.RoomMetrics r:metrics.rooms){
+            if(r.aiRows==0&&r.powerStarved==0)continue;
+            report.append(side).append(" / ").append(r.label).append(" | AI: ").append(r.aiRows).append(" строк, выполнялись ").append(r.executed)
+                .append(", пропущены ").append(r.skipped).append(", неизвестные/неподдержанные ").append(r.unknown)
+                .append("; нехватка энергии ").append(r.powerStarved).append("; HP ").append(metric(r.remainingHp)).append("\n");
         }
     }
 
