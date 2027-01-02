@@ -18,6 +18,7 @@ import com.blacklotos0.pixelstarships.core.AiObjectiveEstimator;
 import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
 import com.blacklotos0.pixelstarships.data.ai.AiCatalogRepository;
 import com.blacklotos0.pixelstarships.data.ai.AiScenarioTools;
+import com.blacklotos0.pixelstarships.data.ai.ShipAiPlanner;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -61,6 +62,8 @@ final class AiEditorController {
     private JSONArray currentScript = new JSONArray();
     private AiRuleCatalog catalog = new AiRuleCatalog(Collections.emptyList());
     private String catalogLoadError;
+    private java.util.function.Supplier<JSONObject> shipSnapshotSupplier;
+    void setShipSnapshotSupplier(java.util.function.Supplier<JSONObject> supplier){shipSnapshotSupplier=supplier;}
 
     AiEditorController(Activity activity, AppPreferencesStore preferences, Consumer<String> status) {
         this.activity = activity; this.preferences = preferences; this.status = status;
@@ -114,6 +117,7 @@ final class AiEditorController {
         page.addView(rulesSummary);
         addButton(page,"Проверить выполнение по тикам (сценарий)").setOnClickListener(view -> showSchedulePreview());
         addButton(page,"Автооптимизатор вариантов ИИ").setOnClickListener(view -> chooseOptimizerPool());
+        addButton(page,"Подобрать ИИ для моего корабля").setOnClickListener(view -> chooseShipAiRoom());
         addButton(page,"Копировать сценарий").setOnClickListener(view -> copyScript());
         addButton(page,"Сохранить отдельную копию сценария").setOnClickListener(view ->
                 promptSaveNewScenario(activeScenarioName()+" — копия",currentScriptSnapshot(),null));
@@ -425,6 +429,39 @@ final class AiEditorController {
                 .setNegativeButton("Отмена",null)
                 .setNeutralButton("Только готовые пары",(d,w)->showOptimizerInputs(source,false))
                 .setPositiveButton("Перекомбинировать",(d,w)->showOptimizerInputs(source,true)).show();
+    }
+
+    private void chooseShipAiRoom(){
+        if(catalogLoadError!=null){status.accept(catalogLoadError);return;}
+        JSONObject ship=shipSnapshotSupplier==null?null:shipSnapshotSupplier.get();
+        if(ship==null){status.accept("Сначала создайте корабль и добавьте отсеки в конструкторе.");return;}
+        JSONObject energy=null;
+        try(InputStream input=activity.getAssets().open("room-energy-snapshot.json")){
+            java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+            byte[] bytes=new byte[4096];int n,total=0;
+            while((n=input.read(bytes))!=-1){total+=n;if(total>512*1024)throw new java.io.IOException("Energy snapshot too large");out.write(bytes,0,n);}
+            energy=new JSONObject(new String(out.toByteArray(),java.nio.charset.StandardCharsets.UTF_8));
+        }catch(Exception ignored){/* Missing energy data remains unknown. */}
+        ShipAiPlanner.Context context=ShipAiPlanner.inspect(ship,energy);
+        if(context.rooms.isEmpty()){status.accept("В макете нет отсеков с известным названием и уровнем.");return;}
+        android.widget.ScrollView scroll=new android.widget.ScrollView(activity);
+        LinearLayout page=new LinearLayout(activity);page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(14),dp(8),dp(14),dp(8));scroll.addView(page);
+        TextView hint=new TextView(activity);hint.setText(context.budget()+"\nВыберите реальный отсек. Одинаковые названия и уровни пока объединены: результаты не различают экземпляры. Совместимость команд не доказана.");
+        page.addView(hint);
+        String[] labels=new String[context.rooms.size()];for(int n=0;n<labels.length;n++)labels[n]=context.rooms.get(n).label();
+        Spinner room=goalSpinner(page,"Отсек из текущего макета",labels);
+        Spinner purpose=goalSpinner(page,"Цель перебора",new String[]{"Управление мощностью","Проверка мощности при изменении щитов","Выбор цели (гипотеза)","Спецспособность (гипотеза)"});
+        new AlertDialog.Builder(activity).setTitle("Подбор ИИ по кораблю").setView(scroll).setNegativeButton("Отмена",null)
+            .setPositiveButton("Подготовить варианты",(d,w)->{
+                try{
+                    ShipAiPlanner.RoomGroup group=context.rooms.get(room.getSelectedItemPosition());
+                    JSONArray proposed=ShipAiPlanner.propose(group,ShipAiPlanner.Purpose.values()[purpose.getSelectedItemPosition()],conditionEntries,actionEntries,
+                            researchFilterActive?availableResearchSnapshot():null);
+                    if(proposed.length()==0){status.accept("Нет подходящих каталожных кандидатов для выбранного отсека/цели. Выберите другую цель или проверьте исследования.");return;}
+                    showOptimizerInputs(proposed,false);
+                }catch(Exception failure){status.accept("Не удалось подготовить варианты по кораблю: "+failure.getMessage());}
+            }).show();
     }
 
     private void showOptimizerInputs(JSONArray source,boolean recombine){

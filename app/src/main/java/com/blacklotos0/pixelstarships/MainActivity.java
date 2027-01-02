@@ -237,6 +237,7 @@ public final class MainActivity extends Activity {
                     if (simulatorController != null) simulatorController.onProfileChanged();
                     if (historyController != null) historyController.onProfileChanged();
                 });
+        aiEditor.setShipSnapshotSupplier(() -> shipBuilderController.currentSnapshot());
         historyController = new BattleHistoryController(this, this, preferences,
                 () -> aiEditor.currentScriptKey(),
                 () -> simulatorController.getSavedRoster(), message -> {
