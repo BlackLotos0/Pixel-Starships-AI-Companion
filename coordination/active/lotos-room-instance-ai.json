@@ -13,7 +13,8 @@
     "app/src/main/java/com/blacklotos0/pixelstarships/AiEditorController.java",
     "app/src/main/java/com/blacklotos0/pixelstarships/BattleSnapshotMapper.java",
     "app/src/test/java/com/blacklotos0/pixelstarships/data/ai/RoomIdentityTest.java",
-    "coordination/reports/lotos-room-instance-ai.md"
+    "coordination/reports/lotos-room-instance-ai.md",
+    "app/src/main/java/com/blacklotos0/pixelstarships/SimulatorController.java"
   ],
   "exclusive_actions": [],
   "status": "active"
