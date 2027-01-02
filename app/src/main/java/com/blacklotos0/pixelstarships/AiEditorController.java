@@ -15,6 +15,7 @@ import com.blacklotos0.pixelstarships.core.AiRuleCatalog;
 import com.blacklotos0.pixelstarships.core.AiSchedulePreview;
 import com.blacklotos0.pixelstarships.core.AiVariantOptimizer;
 import com.blacklotos0.pixelstarships.core.AiObjectiveEstimator;
+import com.blacklotos0.pixelstarships.core.AiScenarioMatrix;
 import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
 import com.blacklotos0.pixelstarships.data.ai.AiCatalogRepository;
 import com.blacklotos0.pixelstarships.data.ai.AiScenarioTools;
@@ -500,6 +501,8 @@ final class AiEditorController {
         List<Spinner> aInputs=new ArrayList<>(),bInputs=new ArrayList<>();
         Button autoScore=addButton(page,"Автоматически оценить по целям и состояниям");
         autoScore.setOnClickListener(view->showObjectiveScoring(pool,aInputs,bInputs));
+        Button matrixButton=addButton(page,"Автоматическая проверка 32 ситуаций");
+        // Bind after the parent dialog is created so successful search closes it.
         String[] labels={"Неизвестно","Не срабатывает","Полезно +1","Очень полезно +2","Мешает −1","Недопустимо −2"};
         for(int i=0;i<pool.size();i++){
             TextView name=new TextView(activity);name.setText((i+1)+". "+AiScenarioTools.label(pool.get(i)));name.setPadding(0,dp(10),0,dp(3));page.addView(name);
@@ -514,6 +517,7 @@ final class AiEditorController {
         }
         AlertDialog dialog=new AlertDialog.Builder(activity).setTitle("A — обычная • B — критическая").setView(scroll)
                 .setNegativeButton("Отмена",null).setPositiveButton("Перебрать",null).create();
+        matrixButton.setOnClickListener(view->showMatrixSetup(pool,dialog));
         dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view->{
             int horizon,maxRows;
             try{horizon=Integer.parseInt(ticks.getText().toString());if(horizon<1||horizon>500)throw new NumberFormatException();}
@@ -615,7 +619,66 @@ final class AiEditorController {
         dialog.show();
     }
 
-    private void showOptimizerResults(List<JSONObject> pool,AiVariantOptimizer.Result result){
+    private void showMatrixSetup(List<JSONObject> pool,AlertDialog parent){
+        Map<String,String> actions=new LinkedHashMap<>();
+        for(JSONObject row:pool)actions.putIfAbsent(row.optString("action_code"),row.optString("action_name_ru",row.optString("action_name")));
+        List<String> codes=new ArrayList<>(actions.keySet());
+        String[] names=actions.values().toArray(new String[0]);
+        android.widget.ScrollView scroll=new android.widget.ScrollView(activity);
+        LinearLayout page=new LinearLayout(activity);page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(14),dp(8),dp(14),dp(8));scroll.addView(page);
+        TextView hint=new TextView(activity);hint.setText("32 гипотезы: собственные и вражеские активные щиты, готовность способности, HP цели 0/25/75/100%. Успех проверяется по указанным вами целям, не по результату реального боя.");page.addView(hint);
+        Spinner axis=goalSpinner(page,"Условие выбора цели",new String[]{"Свои щиты активны","Щиты противника активны","Спецспособность доступна","HP цели выше 50%","Цель разрушена"});
+        Spinner yes=goalSpinner(page,"Действие, когда верно",names),no=goalSpinner(page,"Действие, когда неверно",names);
+        if(codes.size()>1)no.setSelection(1);
+        android.widget.CheckBox valid=new android.widget.CheckBox(activity);
+        valid.setText("Считать пары допустимыми только в этой гипотезе (не подтверждение совместимости)");page.addView(valid);
+        android.widget.CheckBox robust=new android.widget.CheckBox(activity);
+        robust.setText("Устойчивость: сначала худший результат");robust.setChecked(true);page.addView(robust);
+        EditText ticks=new EditText(activity),rows=new EditText(activity);
+        ticks.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);ticks.setText("20");ticks.setHint("Тиков на ситуацию");page.addView(ticks);
+        rows.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);rows.setText(String.valueOf(Math.min(5,pool.size())));rows.setHint("Макс. строк");page.addView(rows);
+        AlertDialog setup=new AlertDialog.Builder(activity).setTitle("Матрица целей — 32 ситуации").setView(scroll)
+                .setNegativeButton("Отмена",null).setPositiveButton("Перебрать",null).create();
+        setup.setOnShowListener(ignored->setup.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            int horizon,maxRows;
+            try{horizon=Integer.parseInt(ticks.getText().toString());if(horizon<1||horizon>500)throw new NumberFormatException();}
+            catch(NumberFormatException e){ticks.setError("1–500");return;}
+            try{maxRows=Integer.parseInt(rows.getText().toString());if(maxRows<1||maxRows>pool.size()||maxRows>horizon)throw new NumberFormatException();}
+            catch(NumberFormatException e){rows.setError("1–"+Math.min(pool.size(),horizon));return;}
+            if(!valid.isChecked()){valid.setError("Подтвердите допущение для этой гипотезы");return;}
+            List<AiScenarioMatrix.Scenario> matrix=AiScenarioMatrix.build(AiScenarioMatrix.Axis.values()[axis.getSelectedItemPosition()],
+                    codes.get(yes.getSelectedItemPosition()),codes.get(no.getSelectedItemPosition()));
+            List<AiVariantOptimizer.Candidate> candidates=new ArrayList<>();List<String> labels=new ArrayList<>();
+            for(AiScenarioMatrix.Scenario scenario:matrix)labels.add(scenario.label);
+            for(JSONObject row:pool)candidates.add(new AiVariantOptimizer.Candidate(candidateKey(row),
+                    AiScenarioMatrix.evaluate(matrix,row.optString("condition_code"),row.optString("condition_name"),row.optString("action_code"),true)));
+            boolean worst=robust.isChecked();
+            setup.dismiss();parent.dismiss();
+            AlertDialog running=new AlertDialog.Builder(activity).setTitle("Проверка 32 ситуаций")
+                    .setMessage("Выполняется ограниченный перебор до 500 вариантов…").setNegativeButton("Отмена",null).create();
+            final java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean();
+            Thread worker=new Thread(()->{
+                try{
+                    AiVariantOptimizer.Result result=AiVariantOptimizer.search(candidates,horizon,maxRows,500,0,worst);
+                    activity.runOnUiThread(()->{
+                        if(cancelled.get()||activity.isFinishing()||activity.isDestroyed())return;
+                        running.dismiss();
+                        if(!result.hasKnownInput){status.accept("Все оценки неизвестны. Уточните список условий и цель.");return;}
+                        showOptimizerResults(pool,result,labels);
+                    });
+                }catch(java.util.concurrent.CancellationException cancelledSearch){}
+                catch(Exception error){activity.runOnUiThread(()->{if(!cancelled.get()&&!activity.isFinishing()&&!activity.isDestroyed()){running.dismiss();status.accept("Не удалось проверить матрицу.");}});}
+            },"ai-matrix-search");
+            running.setOnCancelListener(d->{cancelled.set(true);worker.interrupt();});
+            running.setOnShowListener(d->running.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(b->{cancelled.set(true);worker.interrupt();running.dismiss();}));
+            running.show();worker.start();
+        }));
+        setup.show();
+    }
+
+    private void showOptimizerResults(List<JSONObject> pool,AiVariantOptimizer.Result result){showOptimizerResults(pool,result,null);}
+    private void showOptimizerResults(List<JSONObject> pool,AiVariantOptimizer.Result result,List<String> matrixLabels){
         List<AiVariantOptimizer.Variant> choices=new ArrayList<>(result.top);
         Set<List<Integer>> seen=new HashSet<>();
         for(AiVariantOptimizer.Variant v:choices)seen.add(v.rows);
@@ -631,14 +694,15 @@ final class AiEditorController {
                     AiVariantOptimizer.Variant v=choices.get(index);
                     JSONArray selected=new JSONArray();StringBuilder text=new StringBuilder("Средняя условная полезность: "+String.format(java.util.Locale.ROOT,"%.2f",v.score)
                             +"\nХудшая ситуация: "+String.format(java.util.Locale.ROOT,"%.2f",v.worstScenarioScore)
-                            +"\nРежим: "+(result.firstPhaseTicks>0?"A "+result.firstPhaseTicks+" → B "+(result.ticks-result.firstPhaseTicks)+" тиков (непрерывно)":"A и B независимо, по "+result.ticks+" тиков")
+                            +"\nРежим: "+(matrixLabels!=null?matrixLabels.size()+" независимых ситуаций, по "+result.ticks+" тиков":result.firstPhaseTicks>0?"A "+result.firstPhaseTicks+" → B "+(result.ticks-result.firstPhaseTicks)+" тиков (непрерывно)":"A и B независимо, по "+result.ticks+" тиков")
                             +" • "+(result.prioritizeWorst?"максимин":"средняя оценка")
-                            +"\nA: "+String.format(java.util.Locale.ROOT,"%.2f",v.scenarioScores.get(0))+" • B: "+String.format(java.util.Locale.ROOT,"%.2f",v.scenarioScores.get(1))
+                            +(matrixLabels==null?"\nA: "+String.format(java.util.Locale.ROOT,"%.2f",v.scenarioScores.get(0))+" • B: "+String.format(java.util.Locale.ROOT,"%.2f",v.scenarioScores.get(1)):"")
                             +"\nПолезно "+v.useful+" • не срабатывает "+v.inactive+" • неизвестно "+v.unknown+" • мешает "+v.harmful+" • недопустимо "+v.invalid
                             +"\nЭто лучший найденный вариант по вашим предположениям. "+(result.truncated?"Глобальный оптимум не доказан.":"Пул перебран в заданных границах.")+"\n\n");
+                    if(matrixLabels!=null){for(int j=0;j<matrixLabels.size();j++)text.append(j+1).append(". ").append(matrixLabels.get(j)).append(" → ").append(String.format(java.util.Locale.ROOT,"%.2f",v.scenarioScores.get(j))).append('\n');text.append('\n');}
                     int line=1;for(int row:v.rows){JSONObject command=pool.get(row);selected.put(command);text.append(line++).append(". ").append(AiScenarioTools.label(command)).append('\n');}
                     new AlertDialog.Builder(activity).setTitle("Вариант AI").setMessage(text.toString())
-                            .setNegativeButton("Назад",(back,w)->showOptimizerResults(pool,result))
+                            .setNegativeButton("Назад",(back,w)->showOptimizerResults(pool,result,matrixLabels))
                             .setPositiveButton("Сохранить отдельным",(save,w)->promptSaveNewScenario(activeScenarioName()+" — оптимизация",selected,null)).show();
                 }).setNegativeButton("Закрыть",null).show();
     }

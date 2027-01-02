@@ -12,7 +12,7 @@ import java.util.List;
  * Scores are hypothetical utility, not win rates or verified tactical performance.
  */
 public final class AiVariantOptimizer {
-    public static final int MAX_CANDIDATES=50, MAX_EVALUATIONS=500, MAX_TICKS=500, MAX_SCENARIOS=8;
+    public static final int MAX_CANDIDATES=50, MAX_EVALUATIONS=500, MAX_TICKS=500, MAX_SCENARIOS=32;
     public enum Evaluation {
         UNKNOWN(-1), INACTIVE(0), HELPFUL(4), VERY_HELPFUL(8), HARMFUL(-4), INVALID(-8);
         final int quarterPoints;
@@ -23,7 +23,7 @@ public final class AiVariantOptimizer {
         public final List<Evaluation> states;
         public Candidate(String key,List<Evaluation> states){
             if(key==null||key.trim().isEmpty()||states==null||states.isEmpty()||states.size()>MAX_SCENARIOS||states.contains(null))
-                throw new IllegalArgumentException("Candidate requires a key and 1–8 explicit scenario evaluations");
+                throw new IllegalArgumentException("Candidate requires a key and 1–32 explicit scenario evaluations");
             this.key=key;this.states=Collections.unmodifiableList(new ArrayList<>(states));
         }
     }
