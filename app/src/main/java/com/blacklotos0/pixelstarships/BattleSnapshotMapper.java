@@ -92,9 +92,14 @@ final class BattleSnapshotMapper {
             Integer initialReload=item.has("initial_reload_ticks")?item.optInt("initial_reload_ticks",-1):null;
             if(initialReload!=null && initialReload<0)initialReload=null;
             if(EnergyManager.androidFacility(name)){
-                if(item.has("android_capacity")&&item.has("android_occupied")&&item.has("reload_ticks")&&initialReload!=null){
-                    try{android=new BattleShipModel.AndroidConfig(item.optInt("android_capacity",-1),item.optInt("android_occupied",-1),reloadTicks,initialReload,androidRole(item.optString("android_role","")));}
-                    catch(IllegalArgumentException bad){limitations.add(name+": Android deployment parameters invalid.");}
+                if(item.has("android_occupied")&&item.has("reload_ticks")&&initialReload!=null){
+                    try{
+                        int occupied=item.optInt("android_occupied",-1),capacity=CrewRoomPlacement.capacity(item);
+                        CrewRoomPlacement.validateCapacity(item,occupied,0);
+                        JSONArray initialCrew=item.optJSONArray(CrewRoomPlacement.KEY);
+                        if(initialCrew!=null&&initialCrew.length()>occupied)throw new IllegalArgumentException("Occupancy excludes assigned crew.");
+                        android=new BattleShipModel.AndroidConfig(capacity,occupied,reloadTicks,initialReload,androidRole(item.optString("android_role","")));
+                    }catch(IllegalArgumentException bad){limitations.add(name+": Android deployment parameters invalid — "+bad.getMessage());}
                 }else limitations.add(name+": Android capacity / occupancy / exact reload state unknown; spawn not simulated.");
             }else if(EnergyManager.shieldFacility(name)){
                 Double restored=item.has("shield_restore_per_cycle")?item.optDouble("shield_restore_per_cycle",Double.NaN):null;
@@ -155,15 +160,26 @@ final class BattleSnapshotMapper {
             if(item.has(CrewRoomPlacement.KEY)||repairStats!=null){
                 try{
                     double[] stats=CrewRoomPlacement.stats(item,crewCounts);
-                    if(stats==null){stats=new double[repairStats.length()];for(int rs=0;rs<stats.length;rs++)stats[rs]=repairStats.optDouble(rs,Double.NaN);}
+                    if(stats==null){CrewRoomPlacement.validateCapacity(item,repairStats.length(),0);stats=new double[repairStats.length()];for(int rs=0;rs<stats.length;rs++)stats[rs]=repairStats.optDouble(rs,Double.NaN);}
                     Double coef=item.has("repair_hp_per_tick_per_stat")?item.optDouble("repair_hp_per_tick_per_stat",Double.NaN):null;
                     repair=new BattleShipModel.RepairConfig(stats,coef);
                 }catch(IllegalArgumentException bad){limitations.add(name+": repair not modeled — "+bad.getMessage());}
             }
+            Double reloadBonus=null;
+            if(item.has("crew_reload_stat_sum")){
+                try{
+                    Object raw=item.opt("crew_reload_stat_sum");
+                    if(!(raw instanceof Number))throw new IllegalArgumentException("Invalid sum");
+                    reloadBonus=((Number)raw).doubleValue();
+                    EnergyManager.crewReloadMultiplier(reloadBonus);
+                    JSONArray assigned=CrewRoomPlacement.validateAssignment(item,crewCounts);
+                    if(assigned!=null){if(assigned.length()==0&&reloadBonus>0)throw new IllegalArgumentException("No stationary crew.");}
+                }catch(IllegalArgumentException bad){reloadBonus=null;limitations.add(name+": crew reload stat sum invalid; no bonus applied.");}
+            }
             try {
                 rooms.add(new BattleShipModel.Room(id,name,item.optString("type",""),level,x,y,
                         item.optInt("width",0),item.optInt("height",0),requested,priority,generator,hp,maxHp,maxPower,
-                        armorData.blocks,armorData.protectionPerBlock,item.optString("target_room_id",""),weapon,roomAi,android,repair,shieldRecovery,engineRecovery));
+                        armorData.blocks,armorData.protectionPerBlock,item.optString("target_room_id",""),weapon,roomAi,android,repair,shieldRecovery,engineRecovery,reloadBonus));
             } catch (IllegalArgumentException error) { limitations.add(name+": "+error.getMessage()); }
         }
         for(int i=0;i<boundAi.length;i++)if(!boundAi[i])limitations.add("AI row #"+(i+1)+": нет точного совпадения установленного отсека и уровня/экземпляра.");

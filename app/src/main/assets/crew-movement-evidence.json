@@ -54,7 +54,13 @@
       "partial_power": "apply full crew multiplier to power-adjusted reload time; exact power scaling unknown",
       "while_fighting": true,
       "requires_present_living_crew": true,
-      "affects_cooling": false
+      "affects_cooling": false,
+      "activation": "after crew arrives at assigned position; not merely crossing the room"
+    },
+    "rush": {
+      "adds_charge_percent_of_full_cycle": true,
+      "overflow_lost": true,
+      "during_cooling": null
     }
   },
   "unknowns": [
@@ -63,6 +69,7 @@
     "Lift simultaneous capacity and queue behavior",
     "Exact random enemy selection weighting",
     "Exact power-to-reload relationship",
-    "Timing/order of simultaneous AI retargets and movement"
+    "Timing/order of simultaneous AI retargets and movement",
+    "Rush activation during Cooling"
   ]
 }

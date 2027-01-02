@@ -13,7 +13,7 @@ public class CrewRoomPlacementTest {
         public void write(String p,String doc){memory.put(p,doc);}
     });
     private JSONObject room(String name,int x,JSONArray crew)throws Exception{
-        JSONObject room=new JSONObject().put("name",name).put("x",x).put("height",1).put("width",1)
+        JSONObject room=new JSONObject().put("name",name).put("x",x).put("height",1).put("width",3)
             .put("hp",5).put("max_hp",10).put("repair_hp_per_tick_per_stat",0.1);
         if(crew!=null)room.put(CrewRoomPlacement.KEY,crew);
         return room;
@@ -50,5 +50,15 @@ public class CrewRoomPlacementTest {
         BattleSnapshotMapper.Result r=new BattleSnapshotMapper(null).map(new JSONObject().put("rooms",new JSONArray().put(legacy).put(empty)),"A");
         assertEquals(4.0,r.ship.rooms.get(0).repair.repairStatSum,0.0);
         assertEquals(0.0,r.ship.rooms.get(1).repair.repairStatSum,0.0);
+    }
+    @Test public void geometryLimitsEachSideAndAndroidCapacity()throws Exception{
+        JSONObject r=room("Android Studio",0,null).put("width",2).put("android_occupied",2).put("android_capacity",99)
+            .put("reload_ticks",10).put("initial_reload_ticks",0);
+        CrewRoomPlacement.validateCapacity(r,2,2);
+        assertThrows(IllegalArgumentException.class,()->CrewRoomPlacement.validateCapacity(r,3,0));
+        BattleSnapshotMapper.Result mapped=new BattleSnapshotMapper(null).map(new JSONObject().put("rooms",new JSONArray().put(r)),"A");
+        assertEquals(2,mapped.ship.rooms.get(0).android.capacity);
+        r.put("android_occupied",3);mapped=new BattleSnapshotMapper(null).map(new JSONObject().put("rooms",new JSONArray().put(r)),"A");
+        assertNull(mapped.ship.rooms.get(0).android);
     }
 }

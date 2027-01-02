@@ -97,6 +97,7 @@ public final class BattleShipModel {
         public final RepairConfig repair;
         public final ShieldConfig shieldRecovery;
         public final EngineConfig engineRecovery;
+        public final Double crewReloadStatSum;
         public final List<AiRow> aiRows;
         public Room(String id,String name,String type,int level,int x,int y,int width,int height,
                     int requestedPower,int priority,Integer generatorOutput,Integer hitPoints,
@@ -148,6 +149,13 @@ public final class BattleShipModel {
         public Room(String id,String name,String type,int level,int x,int y,int width,int height,
                     int requestedPower,int priority,Integer generatorOutput,Integer hitPoints,Integer maxHitPoints,int maxPower,
                     Integer adjacentArmorBlocks,Double armorPerBlock,String targetRoomId,Weapon weapon,List<AiRow> aiRows,AndroidConfig android,RepairConfig repair,ShieldConfig shieldRecovery,EngineConfig engineRecovery) {
+            this(id,name,type,level,x,y,width,height,requestedPower,priority,generatorOutput,hitPoints,maxHitPoints,maxPower,adjacentArmorBlocks,armorPerBlock,targetRoomId,weapon,aiRows,android,repair,shieldRecovery,engineRecovery,null);
+        }
+        public Room(String id,String name,String type,int level,int x,int y,int width,int height,
+                    int requestedPower,int priority,Integer generatorOutput,Integer hitPoints,Integer maxHitPoints,int maxPower,
+                    Integer adjacentArmorBlocks,Double armorPerBlock,String targetRoomId,Weapon weapon,List<AiRow> aiRows,AndroidConfig android,RepairConfig repair,ShieldConfig shieldRecovery,EngineConfig engineRecovery,Double crewReloadStatSum) {
+            if(crewReloadStatSum!=null)EnergyManager.crewReloadMultiplier(crewReloadStatSum);
+            this.crewReloadStatSum=crewReloadStatSum;
             if (id==null || id.trim().isEmpty()) throw new IllegalArgumentException("Room id is required");
             if (name==null || name.trim().isEmpty()) throw new IllegalArgumentException("Room name is required");
             if (level<0 || x<0 || y<0 || width<0 || height<0 || requestedPower < -1) throw new IllegalArgumentException("Invalid room geometry or power");

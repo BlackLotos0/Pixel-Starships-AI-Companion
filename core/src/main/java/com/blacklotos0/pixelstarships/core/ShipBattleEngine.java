@@ -930,7 +930,7 @@ public final class ShipBattleEngine {
             if(cfg.restoredPerCycle==null){unresolved=true;continue;}
             boolean readyBefore=room.shieldReload!=null&&room.shieldReload==0;
             if(room.shieldReload!=null&&room.shieldReload>0)
-                room.shieldReload=EnergyManager.advanceReload(room.shieldReload,room.allocated,room.source.maxPower,ship.mode);
+                room.shieldReload=EnergyManager.advanceReload(room.shieldReload,room.allocated,room.source.maxPower,ship.mode,room.source.crewReloadStatSum);
             if(room.shieldReload==null){unresolved=true;continue;}
             if(room.shieldReload==0)(readyBefore?alreadyReady:newlyReady).add(room);
         }
@@ -1003,7 +1003,7 @@ public final class ShipBattleEngine {
             if(room.allocated==0){room.engineReload=cfg.reloadTicks>0?(double)cfg.reloadTicks:null;continue;}
             if(cfg.restoredPerCycle==null){unresolved=true;continue;}
             if(room.engineReload!=null&&room.engineReload>0)
-                room.engineReload=EnergyManager.advanceReload(room.engineReload,room.allocated,room.source.maxPower,ship.mode);
+                room.engineReload=EnergyManager.advanceReload(room.engineReload,room.allocated,room.source.maxPower,ship.mode,room.source.crewReloadStatSum);
             if(room.engineReload==null){unresolved=true;continue;}
             if(room.engineReload==0)ready.add(room);
         }
@@ -1063,7 +1063,7 @@ public final class ShipBattleEngine {
                 room.androidReload=null;unknown[0]=true;continue;
             }
             EnergyManager.AndroidStep step=EnergyManager.androidTick(cfg.capacity,room.androidOccupied,cfg.reloadTicks,
-                room.androidReload,room.allocated,room.source.maxPower,ship.mode);
+                room.androidReload,room.allocated,room.source.maxPower,ship.mode,room.source.crewReloadStatSum);
             room.androidReload=step.remaining;room.androidOccupied=step.occupied;
             if(step.remaining==null)unknown[0]=true;
             if(step.spawned){
@@ -1115,7 +1115,7 @@ public final class ShipBattleEngine {
             }
             if (room.cooldown>0) { room.cooldown--; continue; }
             if (room.reload>0) {
-                Double progress=EnergyManager.advanceReload(room.reload,room.allocated,room.source.maxPower,attacker.mode);
+                Double progress=EnergyManager.advanceReload(room.reload,room.allocated,room.source.maxPower,attacker.mode,room.source.crewReloadStatSum);
                 if(progress==null){
                     room.reload=-1;unknown[0]=true;
                     events.add(new Event(tick,attacker.source.id,room.source.id,"",EventType.UNSUPPORTED_MECHANIC,

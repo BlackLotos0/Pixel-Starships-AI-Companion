@@ -39,14 +39,23 @@ public final class EnergyManager {
         return null;
     }
     /** Full-power remaining ticks. Null = unmeasured partial-power reload rate. */
+    public static double crewReloadMultiplier(double sum){
+        if(!Double.isFinite(sum)||sum<0||sum>100000)throw new IllegalArgumentException("Invalid explicit stationary crew stat sum");
+        return 1+sum/100;
+    }
     public static Double advanceReload(double remaining,int allocated,int maximum,Mode mode){
+        return advanceReload(remaining,allocated,maximum,mode,null);
+    }
+    public static Double advanceReload(double remaining,int allocated,int maximum,Mode mode,Double crewStatSum){
         if(!Double.isFinite(remaining)||remaining<0||allocated<0)return null;
         if(remaining==0||allocated==0)return remaining;
-        if(mode==Mode.LEGACY_NOMINAL)return Math.max(0,remaining-1);
+        // Null: no crew bonus modeled, not proof of an actual empty room.
+        double multiplier=crewStatSum==null?1:crewReloadMultiplier(crewStatSum);
+        if(mode==Mode.LEGACY_NOMINAL)return Math.max(0,remaining-multiplier);
         if(maximum<1||allocated>maximum)return null;
-        if(allocated==maximum)return Math.max(0,remaining-1);
+        if(allocated==maximum)return Math.max(0,remaining-multiplier);
         if(mode==Mode.STRICT)return null;
-        double next=remaining-(double)allocated/maximum;
+        double next=remaining-(double)allocated/maximum*multiplier;
         return next<1e-9?0.0:next;
     }
 
@@ -91,10 +100,14 @@ public final class EnergyManager {
     }
     public static AndroidStep androidTick(int capacity,int occupied,int reloadTicks,Double remaining,
                                          int allocated,int maximum,Mode mode){
+        return androidTick(capacity,occupied,reloadTicks,remaining,allocated,maximum,mode,null);
+    }
+    public static AndroidStep androidTick(int capacity,int occupied,int reloadTicks,Double remaining,
+                                         int allocated,int maximum,Mode mode,Double crewStatSum){
         if(capacity<1||occupied<0||occupied>capacity||reloadTicks<1)throw new IllegalArgumentException("Invalid Android room state");
         if(allocated==0)return new AndroidStep((double)reloadTicks,occupied,false,false);
         if(remaining==null||allocated<0)return new AndroidStep(null,occupied,false,false);
-        if(remaining>0)remaining=advanceReload(remaining,allocated,maximum,mode);
+        if(remaining>0)remaining=advanceReload(remaining,allocated,maximum,mode,crewStatSum);
         if(remaining==null)return new AndroidStep(null,occupied,false,false);
         if(remaining>0)return new AndroidStep(remaining,occupied,false,false);
         if(occupied>=capacity)return new AndroidStep(0.0,occupied,false,true);

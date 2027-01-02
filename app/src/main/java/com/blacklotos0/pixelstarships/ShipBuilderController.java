@@ -494,8 +494,8 @@ JSONObject currentSnapshot() {
                         Spinner androidRole=new Spinner(activity);
                         if(androidFacility){
                             androidCapacity.setSingleLine(true);androidCapacity.setInputType(InputType.TYPE_CLASS_NUMBER);
-                            androidCapacity.setHint("Вместимость Android Room (если известна)");
-                            androidCapacity.setText(existingRoom.has("android_capacity")?String.valueOf(existingRoom.optInt("android_capacity")):"");settings.addView(androidCapacity);
+                            androidCapacity.setHint("Мест на сторону = ширина отсека");androidCapacity.setEnabled(false);
+                            androidCapacity.setText(CrewRoomPlacement.capacity(existingRoom)>0?String.valueOf(CrewRoomPlacement.capacity(existingRoom)):"");settings.addView(androidCapacity);
                             androidOccupied.setSingleLine(true);androidOccupied.setInputType(InputType.TYPE_CLASS_NUMBER);
                             androidOccupied.setHint("Занято мест в Android Room");androidOccupied.setText(existingRoom.has("android_occupied")?String.valueOf(existingRoom.optInt("android_occupied")):"");settings.addView(androidOccupied);
                             androidRole.setAdapter(new ArrayAdapter<>(activity,android.R.layout.simple_spinner_dropdown_item,
@@ -541,7 +541,7 @@ JSONObject currentSnapshot() {
                         Button chooseCrew=new Button(activity);
                         Runnable updateCrewLabel=()->{
                             boolean assigned=selectedCrew[0]!=null;
-                            chooseCrew.setText(assigned?"Назначенный экипаж: "+selectedCrew[0].length()+" — изменить":"Выбрать индивидуальный экипаж");
+                            chooseCrew.setText(assigned?"Назначенный экипаж: "+selectedCrew[0].length()+"/"+CrewRoomPlacement.capacity(existingRoom)+" — изменить":"Выбрать индивидуальный экипаж");
                             repairStats.setEnabled(!assigned);
                         };
                         updateCrewLabel.run();settings.addView(chooseCrew);
@@ -565,11 +565,14 @@ JSONObject currentSnapshot() {
                                     .setNegativeButton("Отмена",null).setNeutralButton("Ручной Repair",(d,w)->{selectedCrew[0]=null;updateCrewLabel.run();})
                                     .setPositiveButton("Применить",(d,w)->{
                                         try{JSONArray output=new JSONArray();for(int q=0;q<chosen.length;q++)if(chosen[q])output.put(CrewRoomPlacement.snapshot(candidates.get(q)));
-                                            selectedCrew[0]=output;updateCrewLabel.run();}
+                                            CrewRoomPlacement.validateCapacity(existingRoom,output.length(),0);selectedCrew[0]=output;updateCrewLabel.run();}
                                         catch(Exception error){builderStatus.setText("Экипаж не изменён: "+error.getMessage());}
                                     }).show();
                             }catch(Exception error){builderStatus.setText("Не удалось открыть экипаж: "+error.getMessage());}
                         });
+                        EditText crewReloadStat=new EditText(activity);crewReloadStat.setSingleLine(true);crewReloadStat.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                        crewReloadStat.setHint("Суммарный Weapon/Science/Pilot/Engineering стоящего экипажа (если известен)");
+                        crewReloadStat.setText(existingRoom.has("crew_reload_stat_sum")?existingRoom.optString("crew_reload_stat_sum"):"");settings.addView(crewReloadStat);
                         EditText repairCoef=new EditText(activity);repairCoef.setSingleLine(true);repairCoef.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
                         repairCoef.setHint("HP/тик на 1 Repair (если измерено)");
                         repairCoef.setText(existingRoom.has("repair_hp_per_tick_per_stat")?String.valueOf(existingRoom.optDouble("repair_hp_per_tick_per_stat")):"");settings.addView(repairCoef);
@@ -637,7 +640,7 @@ JSONObject currentSnapshot() {
                                         if (!coolingValue.isEmpty() && Integer.parseInt(coolingValue) < 0) throw new IllegalArgumentException("Cooling ticks не может быть отрицательным.");
                                         if (!initialReloadValue.isEmpty() && (reloadValue.isEmpty() || Integer.parseInt(initialReloadValue) < 0 || Integer.parseInt(initialReloadValue) > Integer.parseInt(reloadValue))) throw new IllegalArgumentException("Initial reload должен быть от 0 до Reload ticks.");
                                         String capacityValue=androidCapacity.getText().toString().trim(),occupiedValue=androidOccupied.getText().toString().trim();
-                                        if(androidFacility&&(!capacityValue.isEmpty()||!occupiedValue.isEmpty())){
+                                        if(androidFacility&&!occupiedValue.isEmpty()){
                                             if(capacityValue.isEmpty()||occupiedValue.isEmpty()||reloadValue.isEmpty()||initialReloadValue.isEmpty())
                                                 throw new IllegalArgumentException("Для симуляции андроидов задайте вместимость, занятые места, Reload и остаток Reload.");
                                             new com.blacklotos0.pixelstarships.core.BattleShipModel.AndroidConfig(Integer.parseInt(capacityValue),Integer.parseInt(occupiedValue),
@@ -670,12 +673,18 @@ JSONObject currentSnapshot() {
                                         }
                                         String repairText=repairStats.getText().toString().trim(),coefText=repairCoef.getText().toString().trim();
                                         JSONArray statsJson=null;Double coef=null;
+                                        String bonusText=crewReloadStat.getText().toString().trim().replace(',','.');
+                                        Double bonusStat=bonusText.isEmpty()?null:Double.parseDouble(bonusText);
+                                        if(bonusStat!=null)com.blacklotos0.pixelstarships.core.EnergyManager.crewReloadMultiplier(bonusStat);
                                         if(selectedCrew[0]!=null){
+                                            CrewRoomPlacement.validateCapacity(existingRoom,selectedCrew[0].length(),0);
+                                            if(selectedCrew[0].length()==0&&bonusStat!=null&&bonusStat>0)throw new IllegalArgumentException("Положительный бонус требует присутствующего экипажа.");
+                                            if(androidFacility&&!occupiedValue.isEmpty()&&selectedCrew[0].length()>Integer.parseInt(occupiedValue))throw new IllegalArgumentException("Занятые места должны включать назначенный экипаж.");
                                             if(!coefText.isEmpty())coef=Double.parseDouble(coefText.replace(',','.'));
                                             if(coef!=null&&(!Double.isFinite(coef)||coef<0))throw new IllegalArgumentException("Коэффициент ремонта должен быть неотрицательным числом.");
                                         }else if(!coefText.isEmpty()&&repairText.isEmpty())throw new IllegalArgumentException("Сначала задайте показатели Repair присутствующего экипажа.");
                                         if(selectedCrew[0]==null&&!repairText.isEmpty()){
-                                            String[] items=repairText.split(";",-1);double[] stats=new double[items.length];statsJson=new JSONArray();
+                                            String[] items=repairText.split(";",-1);CrewRoomPlacement.validateCapacity(existingRoom,items.length,0);double[] stats=new double[items.length];statsJson=new JSONArray();
                                             for(int j=0;j<items.length;j++){stats[j]=Double.parseDouble(items[j].trim().replace(',','.'));statsJson.put(stats[j]);}
                                             coef=coefText.isEmpty()?null:Double.parseDouble(coefText.replace(',','.'));
                                             new com.blacklotos0.pixelstarships.core.BattleShipModel.RepairConfig(stats,coef);
@@ -713,6 +722,7 @@ JSONObject currentSnapshot() {
                                         }
                                         if(selectedCrew[0]==null)existingRoom.remove(CrewRoomPlacement.KEY);else existingRoom.put(CrewRoomPlacement.KEY,selectedCrew[0]);
                                         if(statsJson==null)existingRoom.remove("repair_stats");else existingRoom.put("repair_stats",statsJson);
+                                        if(bonusStat==null)existingRoom.remove("crew_reload_stat_sum");else existingRoom.put("crew_reload_stat_sum",bonusStat);
                                         if(coef==null)existingRoom.remove("repair_hp_per_tick_per_stat");else existingRoom.put("repair_hp_per_tick_per_stat",coef);
                                         if (travelValue.isEmpty()) existingRoom.remove("projectile_travel_ticks"); else existingRoom.put("projectile_travel_ticks", Integer.parseInt(travelValue));
                                         if (hitValue.isEmpty()) existingRoom.remove("hit_chance"); else existingRoom.put("hit_chance", Double.parseDouble(hitValue.replace(',', '.')));

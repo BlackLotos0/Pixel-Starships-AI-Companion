@@ -36,14 +36,29 @@ final class CrewRoomPlacement {
         }
         return result;
     }
-    static double[] stats(JSONObject room,Map<String,Integer> counts){
+    static int capacity(JSONObject room){
+        int w=room.optInt("width",0),h=room.optInt("height",0);
+        return w>0&&h>0?w:-1;
+    }
+    static void validateCapacity(JSONObject room,int own,int hostile){
+        int max=capacity(room);
+        if(max<1||own<0||hostile<0||own>max||hostile>max)
+            throw new IllegalArgumentException("Вместимость каждой стороны равна ширине отсека; число присутствующих превышает лимит или геометрия неизвестна.");
+    }
+    static JSONArray validateAssignment(JSONObject room,Map<String,Integer> counts){
         if(!room.has(KEY))return null;
         JSONArray crew=room.optJSONArray(KEY);
         if(crew==null||crew.length()>CrewAiStore.MAX_INSTANCES)throw new IllegalArgumentException("Некорректное назначение экипажа.");
+        validateCapacity(room,crew.length(),0);
+        for(int i=0;i<crew.length();i++)if(counts.getOrDefault(id(crew.optJSONObject(i)),0)!=1)
+            throw new IllegalArgumentException("Один член экипажа назначен в несколько мест.");
+        return crew;
+    }
+    static double[] stats(JSONObject room,Map<String,Integer> counts){
+        JSONArray crew=validateAssignment(room,counts);if(crew==null)return null;
         double[] stats=new double[crew.length()];
         for(int i=0;i<crew.length();i++){
-            JSONObject m=crew.optJSONObject(i);String id=id(m);
-            if(counts.getOrDefault(id,0)!=1)throw new IllegalArgumentException("Один член экипажа назначен в несколько мест.");
+            JSONObject m=crew.optJSONObject(i);
             Object raw=m.opt("repair_stat");
             if(!(raw instanceof Number))throw new IllegalArgumentException("Repair назначенного члена экипажа неизвестен.");
             double value=((Number)raw).doubleValue();
