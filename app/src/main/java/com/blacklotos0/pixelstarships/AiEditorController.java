@@ -13,6 +13,7 @@ import android.widget.TextView;
 
 import com.blacklotos0.pixelstarships.core.AiRuleCatalog;
 import com.blacklotos0.pixelstarships.core.AiSchedulePreview;
+import com.blacklotos0.pixelstarships.core.AiVariantOptimizer;
 import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
 import com.blacklotos0.pixelstarships.data.ai.AiCatalogRepository;
 import com.blacklotos0.pixelstarships.data.ai.AiScenarioTools;
@@ -111,6 +112,7 @@ final class AiEditorController {
         rulesSummary.setBackground(UiStyle.rounded(rulesSummary, UiStyle.SURFACE, UiStyle.BORDER));
         page.addView(rulesSummary);
         addButton(page,"Проверить выполнение по тикам (сценарий)").setOnClickListener(view -> showSchedulePreview());
+        addButton(page,"Автооптимизатор вариантов ИИ").setOnClickListener(view -> chooseOptimizerPool());
         addButton(page,"Копировать сценарий").setOnClickListener(view -> copyScript());
         addButton(page,"Сохранить отдельную копию сценария").setOnClickListener(view ->
                 promptSaveNewScenario(activeScenarioName()+" — копия",currentScriptSnapshot(),null));
@@ -405,6 +407,132 @@ final class AiEditorController {
             conditionSelector.setText(""); actionSelector.setText("");
             status.accept("Команда добавлена в сценарий профиля «" + activeProfile() + "».");
         } catch (JSONException error) { status.accept("Не удалось добавить команду: " + error.getMessage()); }
+    }
+
+    private String candidateKey(JSONObject row){
+        return row.optString("condition_code")+"|"+row.optString("action_code")+"|"+
+                row.optString("room_name","")+"|"+row.optInt("room_level",0);
+    }
+
+    /** Build candidates from actual catalogue rows; do not guess missing IDs, research or compatibility. */
+    private JSONObject rehydratePair(JSONObject input,JSONObject context) throws JSONException {
+        JSONArray normalized=AiScenarioTools.prepareImport(new JSONArray().put(input).toString(),
+                conditionEntries,actionEntries,researchFilterActive?availableResearchSnapshot():null);
+        JSONObject row=normalized.getJSONObject(0);
+        row.put("room_name",context.optString("room_name",""));
+        if(context.optInt("room_level",0)>0)row.put("room_level",context.optInt("room_level"));
+        return row;
+    }
+
+    private void chooseOptimizerPool(){
+        if(catalogLoadError!=null){status.accept(catalogLoadError);return;}
+        final JSONArray source=currentScriptSnapshot();
+        if(source.length()==0){status.accept("Сначала добавьте в сценарий предложенные условия и действия. Оптимизатор использует их как набор кандидатов.");return;}
+        if(source.length()>50){status.accept("Пул ограничен 50 исходными строками; сократите сценарий.");return;}
+        new AlertDialog.Builder(activity).setTitle("Автоматический поиск вариантов")
+                .setMessage("Перебирает до 500 последовательностей из предложенных команд. Можно также создать новые сочетания условий и действий в одинаковом контексте отсека. Оценка основана на заданных вами сценариях, а не на выдуманной игровой физике.")
+                .setNegativeButton("Отмена",null)
+                .setNeutralButton("Только готовые пары",(d,w)->showOptimizerInputs(source,false))
+                .setPositiveButton("Перекомбинировать",(d,w)->showOptimizerInputs(source,true)).show();
+    }
+
+    private void showOptimizerInputs(JSONArray source,boolean recombine){
+        Map<String,JSONObject> distinct=new LinkedHashMap<>();
+        int skipped=0;boolean clipped=false;
+        for(int i=0;i<source.length();i++){
+            JSONObject original=source.optJSONObject(i);
+            if(original==null){skipped++;continue;}
+            try{
+                JSONObject row=rehydratePair(original,original);
+                distinct.putIfAbsent(candidateKey(row),row);
+            }catch(Exception unsupported){skipped++;}
+        }
+        List<JSONObject> originals=new ArrayList<>(distinct.values());
+        if(recombine){
+            combine:for(JSONObject condition:originals)for(JSONObject action:originals){
+                if(!condition.optString("room_name","").equals(action.optString("room_name","")) ||
+                        condition.optInt("room_level",0)!=action.optInt("room_level",0))continue;
+                try{
+                    JSONObject raw=new JSONObject().put("condition_code",condition.getString("condition_code")).put("action_code",action.getString("action_code"));
+                    JSONObject row=rehydratePair(raw,condition);
+                    String key=candidateKey(row);
+                    if(distinct.containsKey(key))continue;
+                    if(distinct.size()>=AiVariantOptimizer.MAX_CANDIDATES){clipped=true;break combine;}
+                    distinct.put(key,row);
+                }catch(Exception unsupported){/* unresolved candidates are not introduced */}
+            }
+        }
+        final List<JSONObject> pool=new ArrayList<>(distinct.values());
+        if(pool.isEmpty()){status.accept("Нет допустимых структурных пар в каталоге для оптимизатора.");return;}
+        android.widget.ScrollView scroll=new android.widget.ScrollView(activity);
+        LinearLayout page=new LinearLayout(activity);page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(14),dp(8),dp(14),dp(14));scroll.addView(page);
+        TextView hint=new TextView(activity);
+        hint.setText("Кандидатов: "+pool.size()+(skipped>0?" • нераспознано/отфильтровано "+skipped:"")+(clipped?" • пул ограничен 50":"")
+                +"\nЗадайте предположения для двух ситуаций (например обычная и критическая). Неизвестно = −0,25; не срабатывает = 0; полезно = +1; очень полезно = +2; мешает = −1; недопустимо = −2. Это ваша шкала, не прогноз победы. Новые сочетания остаются неизвестными до вашей оценки.");
+        page.addView(hint);
+        EditText ticks=new EditText(activity),limit=new EditText(activity);
+        ticks.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);ticks.setText("20");ticks.setHint("Количество тиков (1–500)");
+        limit.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);limit.setText(String.valueOf(Math.min(5,pool.size())));limit.setHint("Максимум строк варианта");
+        TextView ticksLabel=new TextView(activity);ticksLabel.setText("Горизонт каждого сценария, тики");page.addView(ticksLabel);page.addView(ticks);
+        TextView limitLabel=new TextView(activity);limitLabel.setText("Максимальная длина нового сценария");page.addView(limitLabel);page.addView(limit);
+        List<Spinner> aInputs=new ArrayList<>(),bInputs=new ArrayList<>();
+        String[] labels={"Неизвестно","Не срабатывает","Полезно +1","Очень полезно +2","Мешает −1","Недопустимо −2"};
+        for(int i=0;i<pool.size();i++){
+            TextView name=new TextView(activity);name.setText((i+1)+". "+AiScenarioTools.label(pool.get(i)));name.setPadding(0,dp(10),0,dp(3));page.addView(name);
+            LinearLayout fields=new LinearLayout(activity);
+            Spinner a=new Spinner(activity),b=new Spinner(activity);
+            a.setAdapter(new ArrayAdapter<>(activity,android.R.layout.simple_spinner_dropdown_item,labels));
+            b.setAdapter(new ArrayAdapter<>(activity,android.R.layout.simple_spinner_dropdown_item,labels));
+            a.setContentDescription("Сценарий A: "+(i+1));b.setContentDescription("Сценарий B: "+(i+1));
+            a.setPrompt("Ситуация A");b.setPrompt("Ситуация B");
+            fields.addView(a,new LinearLayout.LayoutParams(0,-2,1));fields.addView(b,new LinearLayout.LayoutParams(0,-2,1));page.addView(fields);
+            aInputs.add(a);bInputs.add(b);
+        }
+        AlertDialog dialog=new AlertDialog.Builder(activity).setTitle("A — обычная • B — критическая").setView(scroll)
+                .setNegativeButton("Отмена",null).setPositiveButton("Перебрать",null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view->{
+            int horizon,maxRows;
+            try{horizon=Integer.parseInt(ticks.getText().toString());if(horizon<1||horizon>500)throw new NumberFormatException();}
+            catch(NumberFormatException e){ticks.setError("1–500");return;}
+            try{maxRows=Integer.parseInt(limit.getText().toString());if(maxRows<1||maxRows>pool.size())throw new NumberFormatException();}
+            catch(NumberFormatException e){limit.setError("1–"+pool.size());return;}
+            if(horizon<maxRows){ticks.setError("Горизонт должен охватывать весь вариант: минимум "+maxRows+" тиков.");return;}
+            List<AiVariantOptimizer.Candidate> candidates=new ArrayList<>();
+            for(int i=0;i<pool.size();i++)candidates.add(new AiVariantOptimizer.Candidate(candidateKey(pool.get(i)),java.util.Arrays.asList(
+                    AiVariantOptimizer.Evaluation.values()[aInputs.get(i).getSelectedItemPosition()],
+                    AiVariantOptimizer.Evaluation.values()[bInputs.get(i).getSelectedItemPosition()])));
+            AiVariantOptimizer.Result result=AiVariantOptimizer.search(candidates,horizon,maxRows,500);
+            if(!result.hasKnownInput){new AlertDialog.Builder(activity).setMessage("Все оценки неизвестны. Добавьте хотя бы одну фактическую или гипотетическую оценку; иначе выбрать качественный вариант невозможно.").setPositiveButton("OK",null).show();return;}
+            dialog.dismiss();
+            showOptimizerResults(pool,result);
+        }));
+        dialog.show();
+    }
+
+    private void showOptimizerResults(List<JSONObject> pool,AiVariantOptimizer.Result result){
+        List<AiVariantOptimizer.Variant> choices=new ArrayList<>(result.top);
+        Set<List<Integer>> seen=new HashSet<>();
+        for(AiVariantOptimizer.Variant v:choices)seen.add(v.rows);
+        for(AiVariantOptimizer.Variant v:result.bestByLength)if(seen.add(v.rows))choices.add(v);
+        String[] labels=new String[choices.size()];
+        for(int i=0;i<labels.length;i++){
+            AiVariantOptimizer.Variant v=choices.get(i);
+            String prefix=i<result.top.size()?"TOP "+(i+1):"Лучший найденный для "+v.rows.size()+" строк";
+            labels[i]=prefix+" · "+String.format(java.util.Locale.ROOT,"%.2f",v.score)+" • строк "+v.rows.size()+" • неизвестно "+v.unknown;
+        }
+        new AlertDialog.Builder(activity).setTitle("Лучшие варианты ("+result.evaluated+" проверок"+(result.truncated?", поиск ограничен":"")+")")
+                .setItems(labels,(d,index)->{
+                    AiVariantOptimizer.Variant v=choices.get(index);
+                    JSONArray selected=new JSONArray();StringBuilder text=new StringBuilder("Средняя условная полезность: "+String.format(java.util.Locale.ROOT,"%.2f",v.score)
+                            +"\nA: "+String.format(java.util.Locale.ROOT,"%.2f",v.scenarioScores.get(0))+" • B: "+String.format(java.util.Locale.ROOT,"%.2f",v.scenarioScores.get(1))
+                            +"\nПолезно "+v.useful+" • не срабатывает "+v.inactive+" • неизвестно "+v.unknown+" • мешает "+v.harmful+" • недопустимо "+v.invalid
+                            +"\nЭто лучший найденный вариант по вашим предположениям. "+(result.truncated?"Глобальный оптимум не доказан.":"Пул перебран в заданных границах.")+"\n\n");
+                    int line=1;for(int row:v.rows){JSONObject command=pool.get(row);selected.put(command);text.append(line++).append(". ").append(AiScenarioTools.label(command)).append('\n');}
+                    new AlertDialog.Builder(activity).setTitle("Вариант AI").setMessage(text.toString())
+                            .setNegativeButton("Назад",(back,w)->showOptimizerResults(pool,result))
+                            .setPositiveButton("Сохранить отдельным",(save,w)->promptSaveNewScenario(activeScenarioName()+" — оптимизация",selected,null)).show();
+                }).setNegativeButton("Закрыть",null).show();
     }
 
     private void showScenarioDiff() {
