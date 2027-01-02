@@ -1,0 +1,21 @@
+{
+  "id": "lotos-evolution-research-ui",
+  "title": "Evolutionary AI search and local research lab UI",
+  "goal": "Integrate tested pure core handoffs, explicit multiobjective matrix utility/worst/unknown/complexity objectives, bounded evolutionary search with explanation and save separate; local profile/exact version research experiment and observation journal, source/confidence, conflict summaries, no automatic verification/repository learning. Only exact AI editor/persistence/tests.",
+  "paths": [
+    "coordination/active/lotos-evolution-research-ui.json",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/AiEvolutionSearch.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/AiEvolutionSearchTest.java",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/AiVariantOptimizer.java",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/ResearchLab.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/ResearchLabTest.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/CoreSelfTest.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/ResearchLabStore.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/data/ai/ResearchLabStoreTest.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/AiResearchController.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/AiEditorController.java",
+    "coordination/reports/lotos-evolution-research-ui.md"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
