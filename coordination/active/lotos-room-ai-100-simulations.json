@@ -1,7 +1,7 @@
 {
   "id": "lotos-room-ai-100-simulations",
   "title": "100-run room AI model search and multi-selection",
-  "goal": "Isolated PR40 exact hunks: select installed room context from active script, generate bounded unique catalogue-validated candidates from offered commands, simulate up to 100 actual identical ship models, rank known metrics and separate partial evidence, choose/save multiple as separate scenarios. Fix group vs instance AI precedence in mapper. Add regressions and real Android smoke. No autonomous crew AI, other branches or main merge.",
+  "goal": "Isolated PR40 exact hunks: select installed room context from active script, generate bounded unique catalogue-validated candidates from offered commands, simulate up to 100 actual identical ship models, rank known metrics and separate partial evidence, choose/save multiple as separate scenarios. Fix group vs instance AI precedence in mapper. Add regressions and real Android smoke. No autonomous crew AI, other branches or main merge. Android CI #447 passed and APK delivered.",
   "paths": [
     "coordination/active/lotos-room-ai-100-simulations.json",
     "app/src/main/java/com/blacklotos0/pixelstarships/SimulatorController.java",
@@ -15,5 +15,5 @@
     "app/src/test/java/com/blacklotos0/pixelstarships/RoomAiBattleSearchTest.java"
   ],
   "exclusive_actions": [],
-  "status": "active"
+  "status": "completed"
 }
