@@ -15,6 +15,7 @@ import com.blacklotos0.pixelstarships.core.AiRuleCatalog;
 import com.blacklotos0.pixelstarships.core.AiSchedulePreview;
 import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
 import com.blacklotos0.pixelstarships.data.ai.AiCatalogRepository;
+import com.blacklotos0.pixelstarships.data.ai.AiScenarioTools;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -111,6 +112,9 @@ final class AiEditorController {
         page.addView(rulesSummary);
         addButton(page,"Проверить выполнение по тикам (сценарий)").setOnClickListener(view -> showSchedulePreview());
         addButton(page,"Копировать сценарий").setOnClickListener(view -> copyScript());
+        addButton(page,"Сохранить отдельную копию сценария").setOnClickListener(view ->
+                promptSaveNewScenario(activeScenarioName()+" — копия",currentScriptSnapshot(),null));
+        addButton(page,"Сравнить сценарии по строкам").setOnClickListener(view -> showScenarioDiff());
         commandList = new LinearLayout(activity); commandList.setOrientation(LinearLayout.VERTICAL); page.addView(commandList);
         Button clear = addButton(page, "Очистить сценарий ИИ");
         clear.setOnClickListener(view -> new AlertDialog.Builder(activity).setTitle("Очистить текущий сценарий?").setMessage("Все строки этого сценария будут удалены. Другие сценарии сохранятся.").setNegativeButton("Отмена", null).setPositiveButton("Очистить", (dialog,which) -> clearAiScript()).show());
@@ -401,6 +405,85 @@ final class AiEditorController {
             conditionSelector.setText(""); actionSelector.setText("");
             status.accept("Команда добавлена в сценарий профиля «" + activeProfile() + "».");
         } catch (JSONException error) { status.accept("Не удалось добавить команду: " + error.getMessage()); }
+    }
+
+    private void showScenarioDiff() {
+        List<Scenario> alternatives=new ArrayList<>();
+        for(Scenario scenario:scenarios)if(!scenario.id.equals(activeScenarioId))alternatives.add(scenario);
+        if(alternatives.isEmpty()){status.accept("Создайте ещё один сценарий для сравнения.");return;}
+        final String profile=activeProfile();
+        final JSONArray before=currentScriptSnapshot();
+        final String beforeName=activeScenarioName();
+        String[] labels=new String[alternatives.size()];
+        for(int i=0;i<labels.length;i++)labels[i]=alternatives.get(i).name;
+        new AlertDialog.Builder(activity).setTitle("Сравнить с сохранённым сценарием").setItems(labels,(d,index)->{
+            try{
+                if(!profile.equals(activeProfile()))throw new IllegalStateException("Профиль изменился; начните сравнение снова.");
+                Scenario other=alternatives.get(index);
+                String storageKey="default".equals(other.id)?"ai_script":"ai_scenario_"+other.id;
+                JSONArray after=new JSONArray(preferences.getString(PROFILE_PREFERENCES,preferences.profileKey(profile,storageKey),"[]"));
+                List<AiScenarioTools.Change> changes=AiScenarioTools.compare(before,after);
+                int same=0,added=0,removed=0;
+                StringBuilder diff=new StringBuilder();
+                for(AiScenarioTools.Change change:changes){
+                    switch(change.kind){
+                        case MATCH:same++;diff.append("= ").append(change.before).append(" → ").append(change.after);break;
+                        case ADDED:added++;diff.append("+ ").append(change.after);break;
+                        default:removed++;diff.append("− ").append(change.before);
+                    }
+                    diff.append(": ").append(change.label).append('\n');
+                }
+                String result=beforeName+" → "+other.name+"\nСовпало по порядку: "+same+" • Добавлено: "+added+" • Убрано: "+removed
+                        +"\nПерестановка может отображаться как удаление и добавление. Это структурное сравнение, не оценка эффективности.\n\n"+diff;
+                new AlertDialog.Builder(activity).setTitle("Различия сценариев").setMessage(result)
+                        .setNegativeButton("Закрыть",null).setPositiveButton("Копировать",(dialog,which)->copyText("Сравнение AI",result)).show();
+            }catch(Exception error){status.accept("Не удалось сравнить: "+error.getMessage());}
+        }).setNegativeButton("Отмена",null).show();
+    }
+
+    void importReviewedJson(String raw,Runnable onCreated) {
+        if(catalogLoadError!=null){status.accept(catalogLoadError);return;}
+        final String profile=activeProfile();
+        try{
+            JSONArray prepared=AiScenarioTools.prepareImport(raw,conditionEntries,actionEntries,
+                    researchFilterActive?availableResearchSnapshot():null);
+            StringBuilder preview=new StringBuilder("Будет создан отдельный сценарий из "+prepared.length()+" строк. Проверьте соответствие скриншоту. Старые сценарии не будут изменены. Контекст комнаты и игровое поведение не подтверждаются.\n\n");
+            for(int i=0;i<prepared.length();i++)preview.append(i+1).append(". ").append(AiScenarioTools.label(prepared.optJSONObject(i))).append('\n');
+            new AlertDialog.Builder(activity).setTitle("Проверить импорт AI").setMessage(preview.toString())
+                    .setNegativeButton("Отмена",null).setPositiveButton("Создать сценарий",(d,w)->{
+                        if(!profile.equals(activeProfile())){status.accept("Профиль изменился. Проверьте данные заново.");return;}
+                        promptSaveNewScenario("Скриншот AI",prepared,onCreated);
+                    }).show();
+        }catch(Exception error){status.accept("Импорт не выполнен: "+error.getMessage());}
+    }
+
+    private void promptSaveNewScenario(String proposedName,JSONArray rows,Runnable onCreated){
+        final String profile=activeProfile();
+        if(rows.length()>AiScenarioTools.MAX_IMPORT_ROWS){status.accept("Сценарий превышает 50 строк. Сократите его перед копированием.");return;}
+        EditText name=new EditText(activity);name.setSingleLine(true);name.setText(proposedName);name.selectAll();
+        AlertDialog dialog=new AlertDialog.Builder(activity).setTitle("Новый сценарий, "+rows.length()+" строк")
+                .setView(name).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String title=name.getText().toString().trim();
+            if(!profile.equals(activeProfile())){dialog.dismiss();status.accept("Профиль изменился.");return;}
+            if(title.isEmpty()){name.setError("Укажите название");return;}
+            for(Scenario scenario:scenarios)if(scenario.name.equalsIgnoreCase(title)){name.setError("Сценарий с таким названием существует");return;}
+            try{
+                JSONArray savedRows=new JSONArray(rows.toString());
+                String id=UUID.randomUUID().toString();
+                // Persist under a fresh UUID. The previous script remains untouched.
+                preferences.putString(PROFILE_PREFERENCES,preferences.profileKey(profile,"ai_scenario_"+id),savedRows.toString());
+                scenarios.add(new Scenario(id,title));
+                persistScenarioList();
+                activeScenarioId=id;
+                currentScript=savedRows;selectedRoomContext="";selectedRoomLevel=0;
+                preferences.putString(PROFILE_PREFERENCES,preferences.profileKey(profile,"active_ai_scenario"),id);
+                refreshScenarioSelector();renderAiScript();dialog.dismiss();
+                status.accept("Создан отдельный сценарий «"+title+"».");
+                if(onCreated!=null)onCreated.run();
+            }catch(Exception error){name.setError("Не удалось сохранить: "+error.getMessage());}
+        }));
+        dialog.show();
     }
 
     private void copyScript() {

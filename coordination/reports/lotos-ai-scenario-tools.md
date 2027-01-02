@@ -1,0 +1,5 @@
+# AI scenario comparison and OCR workflow
+- New read-only ordered LCS comparison between current and saved scenario; shows additions/removals/matches and original positions. Unknown/malformed rows do not falsely match; moves may appear as remove+add. No automatic rank or optimization claim.
+- Duplicate scenario into a new UUID and name without overwriting the original or merging battle history.
+- Reviewed JSON from the OCR tab creates a separate AI scenario only after a human-readable preview and explicit confirmation/name. Accept 1–50 rows, check authoritative condition/action codes or unique names, reject mismatches/invalid research with filter enabled, preserve order, ignore all incoming trust/context fields. Nothing is applied or uploaded automatically. Catalog-derived runtime-verification flags are retained exactly.
+- All Java sources compile against API35; 41 app JUnit tests pass (including new import rejection/trust/order/compare tests). Actual UI and APK launch remain Android CI/device gates.

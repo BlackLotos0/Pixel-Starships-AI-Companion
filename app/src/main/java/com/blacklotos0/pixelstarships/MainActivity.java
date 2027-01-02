@@ -368,6 +368,8 @@ public final class MainActivity extends Activity {
         screenshotJsonInput.setMaxLines(12);
         catalogPage.addView(screenshotJsonInput, new LinearLayout.LayoutParams(-1, -2));
         addButton(catalogPage, "Сопоставить OCR с каталогом и подготовить JSON").setOnClickListener(view -> ensureScreenshotOcrController().convertToJson());
+        addButton(catalogPage, "Создать сценарий ИИ из проверенного JSON").setOnClickListener(view ->
+                aiEditor.importReviewedJson(screenshotJsonInput.getText().toString(),() -> showTab(aiScroll,crewScroll,shipScroll,catalogScroll,0)));
         addButton(catalogPage, "Передать данные в симулятор").setOnClickListener(view -> {
             String message = simulatorController.importScreenshotText(screenshotTextInput.getText().toString());
             if (resultView != null) resultView.setText(message);
