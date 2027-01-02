@@ -1,0 +1,12 @@
+{
+  "id": "lotos-cross-room-structural-audit",
+  "title": "Pure Java cross-room structural power audit",
+  "goal": "Only two new core source/test files on detached PR40 reference: explicit hypothetical per-room-group request timelines, duplicate multiplicity, known maximum generation, unknown propagation and shared-state candidate warnings; bounded 500 ticks, no actual allocation or runtime compatibility inference. Parent integrates; no app branch publishing.",
+  "paths": [
+    "coordination/active/lotos-cross-room-structural-audit.json",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/CrossRoomAiAudit.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/CrossRoomAiAuditTest.java"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
