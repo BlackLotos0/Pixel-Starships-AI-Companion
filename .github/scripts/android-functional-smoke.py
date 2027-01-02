@@ -153,6 +153,70 @@ def multi_room_battle_smoke():
     print("Multi-room battle functional smoke passed: two independently scripted rooms on A and one on B, energy budget and graph.",flush=True)
 
 
+def room_drop_smoke():
+    # Synthetic test model on disposable CI emulator. The 1x1 fixture room is not game geometry evidence.
+    assert adb("shell","getprop","ro.kernel.qemu")=="1"
+    profile="CI Builder"
+    key="profile:ci builder:ship_draft"
+    draft=dict(name="CI room return",hull_key="custom",columns=5,rows=5,
+               mask="00000"+"01110"*3+"00000",
+               rooms=[dict(id="fixture",name="Tactical Nuke Launcher",level=1,x=2,y=2,width=1,height=1)])
+    prefs=ET.Element("map")
+    for k,v in {"active_profile":profile,key:json.dumps(draft)}.items():
+        ET.SubElement(prefs,"string",name=k).text=v
+    adb("shell","am","force-stop",PACKAGE)
+    subprocess.run(["adb","-s",SERIAL,"shell","-T","run-as",PACKAGE,"sh","-c",
+                    "'mkdir -p shared_prefs && cat > shared_prefs/user_ship_profiles.xml'"],
+                   input=ET.tostring(prefs,encoding="unicode"),text=True,check=True,timeout=25)
+    adb("shell","am","start","-n",PACKAGE+"/.MainActivity")
+    time.sleep(2)
+    pid=adb("shell","pidof",PACKAGE)
+    tap("Корабль")
+    tap("Открыть конструктор корабля")
+    see("Мои корабли")
+    density=int(re.findall(r"(?:Physical|Override) density: (\d+)",adb("shell","wm","density"))[-1])
+    expected=340*density/160
+    box=None
+    for _ in range(10):
+        root=hierarchy()
+        grids=find(root,"Сетка корабля",description=True)
+        if grids:
+            candidate=rect(grids[0])
+            if candidate[3]-candidate[1]>=expected-5:
+                box=candidate;break
+        boxes=[rect(n) for n in root.iter("node") if n.get("package")==PACKAGE and n.get("scrollable")=="true" and rect(n)]
+        assert boxes,"No builder scroll container"
+        x1,y1,x2,y2=max(boxes,key=lambda b:(b[2]-b[0])*(b[3]-b[1]))
+        x=x1+max(2,int(density/160)*3)
+        adb("shell","input","swipe",str(x),str(y1+(y2-y1)*4//5),str(x),str(y1+(y2-y1)//3),"350")
+        time.sleep(.3)
+    assert box,"Full ship grid was not visible"
+    x1,y1,x2,y2=box
+    cx=(x1+x2)//2;cy=(y1+y2)//2;cell=min(x2-x1,y2-y1)/5
+    # Center room -> nonplayable left-hand cell; release is in view but beyond hull mask.
+    adb("shell","input","swipe",str(cx),str(cy),str(round(cx-2*cell)),str(cy),"650")
+    time.sleep(.7)
+    def read_draft():
+        xml=ET.fromstring(adb("shell","run-as",PACKAGE,"cat","shared_prefs/user_ship_profiles.xml"))
+        return json.loads(next(x.text for x in xml if x.get("name")==key))
+    assert not read_draft()["rooms"],"Outside drop did not return the room"
+    for _ in range(7):
+        root=hierarchy()
+        if find(root,"Отменить"):break
+        boxes=[rect(n) for n in root.iter("node") if n.get("package")==PACKAGE and n.get("scrollable")=="true" and rect(n)]
+        assert boxes,"No builder scroll container for Undo"
+        a,b,c,d=max(boxes,key=lambda r:(r[2]-r[0])*(r[3]-r[1]))
+        edge=a+max(2,int(density/160)*3)
+        adb("shell","input","swipe",str(edge),str(b+(d-b)*4//5),str(edge),str(b+(d-b)//3),"350")
+        time.sleep(.3)
+    tap("Отменить")
+    time.sleep(.7)
+    restored=read_draft()["rooms"]
+    assert len(restored)==1 and restored[0]["name"]=="Tactical Nuke Launcher","Undo did not restore returned room"
+    check_process(pid)
+    print("Builder gesture smoke passed: outside hull returns room; Undo restores it.",flush=True)
+
+
 def main():
     pid = adb("shell", "pidof", PACKAGE)
     assert pid, "Companion must already be running"
@@ -252,6 +316,7 @@ def main():
     check_process(pid)
     print("Functional smoke passed: catalogue search, individual crew, automatic goal and separate save, evolution results, research plan, expanded condition coverage.", flush=True)
     multi_room_battle_smoke()
+    room_drop_smoke()
 
 
 if __name__ == "__main__":

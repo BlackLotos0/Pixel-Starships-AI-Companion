@@ -792,10 +792,20 @@ JSONObject currentSnapshot() {
                         builderStatus.setText("Не удалось добавить отсек: " + error.getMessage());
                     }
                 });
-        grid.setRoomMoveListener((roomIndex, column, row) -> {
+        grid.setRoomMoveListener((roomIndex, column, row, returnToInventory) -> {
             JSONObject room = placements[0].optJSONObject(roomIndex);
             if (room == null) {
                 builderStatus.setText("Не удалось переместить отсек: он отсутствует в макете.");
+                return;
+            }
+            if(returnToInventory){
+                pushUndo.run();
+                JSONArray updated=new JSONArray();
+                for(int i=0;i<placements[0].length();i++)if(i!=roomIndex)updated.put(placements[0].optJSONObject(i));
+                placements[0]=updated;
+                grid.setLayout(gridSize[0],gridSize[1],selectedMask[0],placements[0]);
+                updateRoomLimitStatus.run();saveDraft.run();
+                builderStatus.setText("Отсек «"+room.optString("name")+"» возвращён в инвентарь. Можно установить снова или нажать «Отменить».");
                 return;
             }
             int width = room.optInt("width", 0);
