@@ -1,0 +1,15 @@
+{
+  "id": "lotos-ai-variant-search",
+  "title": "Bounded automatic AI variant optimizer",
+  "goal": "Enumerate offered catalogue pairs and distinct candidate sequences on explicit user-defined scenarios, rank deterministic top variants within 500 evaluations, preserve unknowns and only save a new candidate scenario after review. No invented game physics, automatic compatibility proof or runtime semantics. Isolated editor and new core/test hunks only.",
+  "paths": [
+    "coordination/active/lotos-ai-variant-search.json",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/AiVariantOptimizer.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/AiVariantOptimizerTest.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/CoreSelfTest.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/AiEditorController.java",
+    "coordination/reports/lotos-ai-variant-search.md"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
