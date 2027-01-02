@@ -15,6 +15,7 @@ import com.blacklotos0.pixelstarships.core.AiRuleCatalog;
 import com.blacklotos0.pixelstarships.core.AiSchedulePreview;
 import com.blacklotos0.pixelstarships.core.AiVariantOptimizer;
 import com.blacklotos0.pixelstarships.core.AiObjectiveEstimator;
+import com.blacklotos0.pixelstarships.core.AiConditionCoverage;
 import com.blacklotos0.pixelstarships.core.AiScenarioMatrix;
 import com.blacklotos0.pixelstarships.core.AiEvolutionSearch;
 import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
@@ -122,6 +123,7 @@ final class AiEditorController {
         rulesSummary.setBackground(UiStyle.rounded(rulesSummary, UiStyle.SURFACE, UiStyle.BORDER));
         page.addView(rulesSummary);
         addButton(page,"Проверить выполнение по тикам (сценарий)").setOnClickListener(view -> showSchedulePreview());
+        addButton(page,"Расширенный анализ условий и конфликтов").setOnClickListener(view -> showExpandedAudit());
         addButton(page,"Автооптимизатор вариантов ИИ").setOnClickListener(view -> chooseOptimizerPool());
         addButton(page,"Подобрать ИИ для моего корабля").setOnClickListener(view -> chooseShipAiRoom());
         addButton(page,"Совместная проверка ИИ отсеков").setOnClickListener(view -> chooseCrossRoomScripts());
@@ -627,13 +629,24 @@ final class AiEditorController {
 
     private static final class GoalInputs {
         Spinner action,ownShield,enemyShield,special,targetDestroyed;
-        EditText hp;
-        AiObjectiveEstimator.State state(){
-            String value=hp.getText().toString().trim().replace(',','.');
-            Double percent=value.isEmpty()?null:Double.parseDouble(value);
-            return new AiObjectiveEstimator.State(tri(ownShield),tri(enemyShield),tri(special),tri(targetDestroyed),percent);
+        Spinner targetExists,currentEnemy,currentFriendly,targetEnemy,targetFriendly,ownCloak,enemyCloak,currentDestroyed,currentStatus,targetStatus,reloadFull,cooldown;
+        EditText hp,currentHp,ownHullHp,enemyHullHp;
+        android.widget.CheckBox detailed;
+        static Double percent(EditText field){
+            String value=field.getText().toString().trim().replace(',','.');
+            return value.isEmpty()?null:Double.parseDouble(value);
         }
-        static Boolean tri(Spinner input){return input.getSelectedItemPosition()==0?null:input.getSelectedItemPosition()==2;}
+        AiObjectiveEstimator.State state(){
+            Double targetHp=percent(hp);
+            if(detailed==null||!detailed.isChecked())return new AiObjectiveEstimator.State(tri(ownShield),tri(enemyShield),tri(special),tri(targetDestroyed),targetHp);
+            Boolean target=tri(targetExists);
+            if(Boolean.FALSE.equals(target)&&(targetHp!=null||tri(targetDestroyed)!=null||tri(targetEnemy)!=null||tri(targetFriendly)!=null||tri(targetStatus)!=null))
+                throw new IllegalArgumentException("Нельзя задавать HP/состояние несуществующей текущей цели");
+            return new AiObjectiveEstimator.State(tri(ownShield),tri(enemyShield),tri(special),tri(targetDestroyed),targetHp,
+                new AiObjectiveEstimator.Details(target,tri(currentEnemy),tri(currentFriendly),tri(targetEnemy),tri(targetFriendly),tri(ownCloak),tri(enemyCloak),
+                    percent(currentHp),tri(currentDestroyed),tri(currentStatus),tri(targetStatus),tri(reloadFull),tri(cooldown),percent(ownHullHp),percent(enemyHullHp)));
+        }
+        static Boolean tri(Spinner input){return input==null||input.getSelectedItemPosition()==0?null:input.getSelectedItemPosition()==2;}
     }
 
     private Spinner goalSpinner(LinearLayout page,String caption,String[] choices){
@@ -645,22 +658,152 @@ final class AiEditorController {
     private GoalInputs goalInputs(LinearLayout page,String title,String[] actionLabels){
         addHeading(page,title);
         GoalInputs input=new GoalInputs();
-        input.action=goalSpinner(page,"Желаемое действие",actionLabels);
+        if(actionLabels!=null)input.action=goalSpinner(page,"Желаемое действие",actionLabels);
         String[] tri={"Неизвестно","Нет","Да"};
         input.ownShield=goalSpinner(page,"Свои активные щиты",tri);
         input.enemyShield=goalSpinner(page,"Активные щиты противника",tri);
         input.special=goalSpinner(page,"Спецспособность доступна",tri);
         input.targetDestroyed=goalSpinner(page,"Текущая цель разрушена",tri);
         // Distinct accessibility labels for the two matching goal forms.
-        input.action.setContentDescription(title+": желаемое действие");
+        if(input.action!=null)input.action.setContentDescription(title+": желаемое действие");
         input.ownShield.setContentDescription(title+": свои активные щиты");
         input.enemyShield.setContentDescription(title+": активные щиты противника");
         input.special.setContentDescription(title+": спецспособность доступна");
         input.targetDestroyed.setContentDescription(title+": текущая цель разрушена");
         input.hp=new EditText(activity);input.hp.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
         input.hp.setHint("HP текущей цели 0–100%, пусто = неизвестно");page.addView(input.hp);
+        input.detailed=new android.widget.CheckBox(activity);input.detailed.setText("Дополнительные состояния: "+title);page.addView(input.detailed);
+        LinearLayout extra=new LinearLayout(activity);extra.setOrientation(LinearLayout.VERTICAL);extra.setVisibility(android.view.View.GONE);page.addView(extra);
+        input.detailed.setOnCheckedChangeListener((button,value)->extra.setVisibility(value?android.view.View.VISIBLE:android.view.View.GONE));
+        TextView info=new TextView(activity);info.setText("Укажите существование текущей цели отдельно. Если оно неизвестно, новые условия цели остаются неизвестными.");extra.addView(info);
+        input.targetExists=goalSpinner(extra,"Текущая цель существует",tri);
+        input.currentEnemy=goalSpinner(extra,"В текущем отсеке есть противник-экипаж",tri);
+        input.currentFriendly=goalSpinner(extra,"В текущем отсеке есть свой экипаж",tri);
+        input.targetEnemy=goalSpinner(extra,"В целевом отсеке есть противник-экипаж",tri);
+        input.targetFriendly=goalSpinner(extra,"В целевом отсеке есть свой экипаж",tri);
+        input.ownCloak=goalSpinner(extra,"Своя активная маскировка",tri);
+        input.enemyCloak=goalSpinner(extra,"Активная маскировка противника",tri);
+        input.currentDestroyed=goalSpinner(extra,"Текущий отсек разрушен",tri);
+        input.currentStatus=goalSpinner(extra,"Текущий отсек имеет статус-эффект",tri);
+        input.targetStatus=goalSpinner(extra,"Целевой отсек имеет статус-эффект",tri);
+        input.reloadFull=goalSpinner(extra,"Перезарядка текущего отсека полная",tri);
+        input.cooldown=goalSpinner(extra,"Текущий отсек на cooldown",tri);
+        input.currentHp=auditPercentField(extra,"HP текущего отсека, 0–100%");
+        input.ownHullHp=auditPercentField(extra,"HP своего корпуса, 0–100%");
+        input.enemyHullHp=auditPercentField(extra,"HP корпуса противника, 0–100%");
         return input;
     }
+    private EditText auditPercentField(LinearLayout page,String hint){
+        EditText field=new EditText(activity);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);field.setHint(hint);page.addView(field);return field;
+    }
+
+    private void showExpandedAudit(){
+        JSONArray raw=currentScriptSnapshot();
+        if(raw.length()==0||raw.length()>50){status.accept("Для диагностики необходимо от 1 до 50 строк текущего сценария.");return;}
+        List<JSONObject> source=new ArrayList<>();
+        for(int i=0;i<raw.length();i++){JSONObject row=raw.optJSONObject(i);if(row==null){status.accept("Строка "+(i+1)+" повреждена.");return;}source.add(row);}
+        android.widget.ScrollView scroll=new android.widget.ScrollView(activity);
+        LinearLayout page=new LinearLayout(activity);page.setOrientation(LinearLayout.VERTICAL);page.setPadding(dp(14),dp(8),dp(14),dp(8));scroll.addView(page);
+        TextView note=new TextView(activity);note.setText("61 точное условие по заданным состояниям. Проверка условий отдельно от тиков. Конфликт означает возможные противоположные запросы в заданной ситуации, не доказанный сбой в игре.");page.addView(note);
+        Spinner mode=goalSpinner(page,"Набор состояний",new String[]{"Два состояния вручную","32 состояния щитов/способности/HP цели","32 состояния маскировки/экипажа/HP отсека","32 состояния HP корпусов"});
+        LinearLayout manual=new LinearLayout(activity);manual.setOrientation(LinearLayout.VERTICAL);page.addView(manual);
+        GoalInputs a=goalInputs(manual,"Ситуация A",null),b=goalInputs(manual,"Ситуация B",null);
+        mode.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(android.widget.AdapterView<?> parent,android.view.View v,int position,long id){manual.setVisibility(position==0?android.view.View.VISIBLE:android.view.View.GONE);}
+            public void onNothingSelected(android.widget.AdapterView<?> parent){}
+        });
+        EditText ticks=auditPercentField(page,"Тики на каждое состояние (1–500)");ticks.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);ticks.setText("50");
+        EditText power=auditPercentField(page,"Макс. мощность одного отсека (необязательно)");power.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        android.widget.CheckBox assume=new android.widget.CheckBox(activity);assume.setText("Считать пары допустимыми для этой гипотезы");page.addView(assume);
+        android.widget.CheckBox scope=new android.widget.CheckBox(activity);scope.setText("Считать непривязанные строки одним отсеком (гипотеза)");page.addView(scope);
+        AlertDialog setup=new AlertDialog.Builder(activity).setTitle("Расширенный анализ ИИ").setView(scroll).setNegativeButton("Отмена",null).setPositiveButton("Анализировать",null).create();
+        setup.setOnShowListener(d->setup.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{
+                int horizon=Integer.parseInt(ticks.getText().toString());if(horizon<1||horizon>500)throw new IllegalArgumentException("Тики: 1–500");
+                String maxRaw=power.getText().toString().trim();Integer max=maxRaw.isEmpty()?null:Integer.parseInt(maxRaw);
+                if(max!=null&&(max<0||max>1000))throw new IllegalArgumentException("Мощность: 0–1000");
+                List<AiConditionCoverage.Scenario> states=new ArrayList<>();
+                if(mode.getSelectedItemPosition()==0){states.add(new AiConditionCoverage.Scenario("A",a.state()));states.add(new AiConditionCoverage.Scenario("B",b.state()));}
+                else if(mode.getSelectedItemPosition()==1){
+                    for(AiScenarioMatrix.Scenario scenario:AiScenarioMatrix.build(AiScenarioMatrix.Axis.OWN_SHIELD,"diagnostic","diagnostic"))
+                        states.add(new AiConditionCoverage.Scenario(scenario.label,scenario.state));
+                }else{
+                    AiScenarioMatrix.Axis axis=mode.getSelectedItemPosition()==2?AiScenarioMatrix.Axis.OWN_CLOAK_ACTIVE:AiScenarioMatrix.Axis.OWN_HULL_ABOVE_HALF;
+                    for(AiScenarioMatrix.Scenario scenario:AiScenarioMatrix.build(axis,"diagnostic","diagnostic"))
+                        states.add(new AiConditionCoverage.Scenario(scenario.label,scenario.state));
+                }
+                List<String> scopes=new ArrayList<>();Set<String> distinct=new HashSet<>();
+                for(JSONObject row:source){
+                    String name=row.optString("room_name","").trim();int level=row.optInt("room_level",0);String key=null;
+                    if(!name.isEmpty()&&level>0&&(!RoomIdentity.hasBinding(row)||RoomIdentity.validBinding(row)))
+                        key=name.toLowerCase(java.util.Locale.ROOT)+"|"+level+"|"+RoomIdentity.bindingKey(row);
+                    else if(!RoomIdentity.hasBinding(row)&&scope.isChecked())key="explicit-unbound-room-hypothesis";
+                    scopes.add(key);if(key!=null)distinct.add(key);
+                }
+                if(max!=null&&distinct.size()>1)throw new IllegalArgumentException("Общая максимальная мощность допустима только для одного контекста отсека.");
+                List<AiConditionCoverage.Row> rows=new ArrayList<>();
+                for(int i=0;i<source.size();i++){
+                    JSONObject row=source.get(i);
+                    rows.add(new AiConditionCoverage.Row(row.optString("condition_code"),row.optString("condition_name"),row.optString("action_code"),row.optString("action_name"),
+                        assume.isChecked()?AiSchedulePreview.Validity.VALID:AiSchedulePreview.Validity.UNKNOWN,scopes.get(i),scopes.get(i)==null?null:max));
+                }
+                AiConditionCoverage.Result result=AiConditionCoverage.audit(rows,states,horizon);
+                setup.dismiss();showExpandedAuditResults(source,states,result);
+            }catch(Exception error){ticks.setError(error.getMessage()==null?"Проверьте заданные состояния":error.getMessage());}
+        }));setup.show();
+    }
+    private void showExpandedAuditResults(List<JSONObject> rows,List<AiConditionCoverage.Scenario> states,AiConditionCoverage.Result result){
+        StringBuilder text=new StringBuilder("Состояний: "+result.scenarioCount+"; тиков на каждое: "+result.ticks+
+            ". Строки проверяются по кругу, каждая ситуация начинается отдельно. FALSE/UNKNOWN не означает недостижимость в игре.\n");
+        if(result.mixedScope)text.append("Разные контексты: подсчёт чтений относится к совокупному списку, а не к отдельным параллельным планировщикам.\n");
+        for(AiConditionCoverage.RowCoverage c:result.rows){
+            text.append("\n").append(c.index+1).append(". ").append(AiScenarioTools.label(rows.get(c.index)));
+            text.append("\nУсловие TRUE/FALSE/UNKNOWN: ").append(c.trueStates).append("/").append(c.falseStates).append("/").append(c.unknownStates);
+            text.append(" • чтений ").append(c.visits).append(" • условие TRUE на чтении ").append(c.trueVisits)
+                .append(" • FALSE/UNKNOWN на чтении ").append(c.falseVisits).append("/").append(c.unknownVisits)
+                .append(" • модельных выполнений ").append(c.wouldExecuteVisits).append(" • действие недопустимо/неизвестно ").append(c.invalidVisits).append("/").append(c.actionUnknownVisits);
+            if(c.trueStates==0)text.append(" • в заданных состояниях TRUE не наблюдалось");
+            if(c.visits==0)text.append(" • строка вне выбранного горизонта");
+            text.append('\n');
+        }
+        text.append("\nПотенциальные противоречия: ").append(result.conflicts.size()+result.omittedConflictCount).append("\n");
+        int shown=0;for(AiConditionCoverage.Conflict c:result.conflicts){
+            if(shown++>=40)break;
+            String label=c.kind==AiConditionCoverage.ConflictKind.ALTERNATING_POWER_INTENT?"противоположные запросы мощности":
+                c.kind==AiConditionCoverage.ConflictKind.ALTERNATING_TARGET_INTENT?"противоположные запросы цели":
+                c.kind==AiConditionCoverage.ConflictKind.OVERLAPPING_PREDICATES_ONLY?"пересечение условий":"неопределённый запрос";
+            text.append(c.firstIndex+1).append(" / ").append(c.secondIndex+1).append(": ").append(label)
+                .append(" (").append(c.scenarioIndexes.size()).append(" состояний)\n");
+        }
+        if(result.conflicts.size()+result.omittedConflictCount>40)text.append("Показаны первые 40 замечаний.\n");
+        android.widget.ScrollView scroll=new android.widget.ScrollView(activity);TextView report=new TextView(activity);report.setText(text);report.setTextIsSelectable(true);
+        report.setPadding(dp(14),dp(8),dp(14),dp(8));scroll.addView(report);
+        new AlertDialog.Builder(activity).setTitle("Покрытие условий и конфликты").setView(scroll).setNegativeButton("Закрыть",null)
+            .setNeutralButton("Строки",(d,w)->showAuditRowPicker(rows,states,result))
+            .setPositiveButton("Копировать",(d,w)->copyText("AI coverage",text.toString())).show();
+    }
+    private void showAuditRowPicker(List<JSONObject> rows,List<AiConditionCoverage.Scenario> states,AiConditionCoverage.Result result){
+        String[] labels=new String[rows.size()];for(int i=0;i<labels.length;i++)labels[i]=(i+1)+". "+AiScenarioTools.label(rows.get(i));
+        new AlertDialog.Builder(activity).setTitle("Разбор по строкам").setItems(labels,(d,index)->{
+            AiConditionCoverage.RowCoverage c=result.rows.get(index);StringBuilder explanation=new StringBuilder(labels[index]+"\n");
+            for(AiConditionCoverage.ScenarioCoverage state:c.scenarios){
+                String outcome;
+                switch(state.outcome){
+                    case CONDITION_FALSE: outcome="условие ложно";break;
+                    case CONDITION_UNKNOWN: outcome="условие неизвестно";break;
+                    case ACTION_INVALID: outcome="действие недопустимо по допущению";break;
+                    case ACTION_UNKNOWN: outcome="действие не подтверждено";break;
+                    case WOULD_EXECUTE: outcome="условное выполнение";break;
+                    default: outcome=state.outcome.name();
+                }
+                explanation.append("\n").append(states.get(state.scenarioIndex).label).append(" • ").append(outcome)
+                    .append(" • чтений: ").append(state.visits);
+            }
+            new AlertDialog.Builder(activity).setTitle("Покрытие строки "+(index+1)).setMessage(explanation.toString())
+                .setNegativeButton("Назад",(x,w)->showAuditRowPicker(rows,states,result)).setPositiveButton("Закрыть",null).show();
+        }).setNegativeButton("Назад",(d,w)->showExpandedAuditResults(rows,states,result)).show();
+    }
+
     /** Calculate score suggestions from explicit inputs and a small, exact predicate subset. */
     private void showObjectiveScoring(List<JSONObject> pool,List<Spinner> aInputs,List<Spinner> bInputs){
         Map<String,String> actions=new LinkedHashMap<>();
@@ -674,7 +817,7 @@ final class AiEditorController {
         LinearLayout page=new LinearLayout(activity);page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(16),0,dp(16),dp(12));scroll.addView(page);
         TextView hint=new TextView(activity);
-        hint.setText("Укажите требуемое действие и наблюдаемые состояния в двух ситуациях. Поддерживаются только точные условия None, активных щитов, готовности способности и состояния текущей цели. Остальные остаются неизвестными. Это автоматическая оценка по вашей цели, не реальная симуляция.");
+        hint.setText("Укажите требуемое действие и наблюдаемые состояния в двух ситуациях. Поддерживаются точные условия None, щитов, способности, HP, маскировки, наличия экипажа, статуса и перезарядки при явных данных. Остальные остаются неизвестными. Это автоматическая оценка по вашей цели, не реальная симуляция.");
         page.addView(hint);
         GoalInputs A=goalInputs(page,"Ситуация A",actionLabels),B=goalInputs(page,"Ситуация B",actionLabels);
         android.widget.CheckBox assumption=new android.widget.CheckBox(activity);
@@ -710,8 +853,8 @@ final class AiEditorController {
         android.widget.ScrollView scroll=new android.widget.ScrollView(activity);
         LinearLayout page=new LinearLayout(activity);page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(14),dp(8),dp(14),dp(8));scroll.addView(page);
-        TextView hint=new TextView(activity);hint.setText("32 гипотезы: собственные и вражеские активные щиты, готовность способности, HP цели 0/25/75/100%. Успех проверяется по указанным вами целям, не по результату реального боя.");page.addView(hint);
-        Spinner axis=goalSpinner(page,"Условие выбора цели",new String[]{"Свои щиты активны","Щиты противника активны","Спецспособность доступна","HP цели выше 50%","Цель разрушена"});
+        TextView hint=new TextView(activity);hint.setText("32 гипотезы для выбранной оси: щиты/способность/HP цели, маскировка/экипаж/HP отсека или HP корпусов. Остальные факты неизвестны. Успех проверяется по указанным целям, не по результату реального боя.");page.addView(hint);
+        Spinner axis=goalSpinner(page,"Условие выбора цели",new String[]{"Свои щиты активны","Щиты противника активны","Спецспособность доступна","HP цели выше 50%","Цель разрушена","Своя маскировка активна","Маскировка противника активна","В текущем отсеке есть враг","В целевом отсеке есть враг","HP текущего отсека > 50%","HP своего корпуса > 50%","HP корпуса противника > 50%"});
         Spinner yes=goalSpinner(page,"Действие, когда верно",names),no=goalSpinner(page,"Действие, когда неверно",names);
         if(codes.size()>1)no.setSelection(1);
         android.widget.CheckBox valid=new android.widget.CheckBox(activity);

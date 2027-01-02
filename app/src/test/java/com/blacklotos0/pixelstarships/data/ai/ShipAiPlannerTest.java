@@ -50,4 +50,20 @@ public final class ShipAiPlannerTest {
         JSONObject generator=new JSONObject().put("records",new JSONArray().put(energy("Room",2,"generator",2)));
         assertEquals(0,ShipAiPlanner.propose(ShipAiPlanner.inspect(ship,generator).rooms.get(0),ShipAiPlanner.Purpose.POWER,c,a,null).length());
     }
+    @Test public void expandedPoolKeepsLateConditionsWhenCapped()throws Exception{
+        Map<String,JSONObject> c=new LinkedHashMap<>(),a=new LinkedHashMap<>();
+        String[][] conditions={{"C001","None"},{"C326","Your Ship has no Active Shields"},{"C327","Your Ship has Active Shields"},
+            {"C601","Enemy Ship no Active Shields"},{"C602","Enemy Ship has Shields"},{"C261","Your Ship Has Cloak"},{"C262","Your Ship Has No Cloak"},
+            {"C545","Enemy Ship Has Cloak"},{"C546","Enemy Ship Has No Cloak"},{"C161","Current Room HP <= 50%"},{"C162","Current Room HP > 50%"},
+            {"C180","Current Room Reload Not Full"},{"C181","Current Room Reload Full"},{"C151","Current Room Has Enemy Crew"},{"C152","Current Room Has No Enemy Crew"}};
+        for(String[] spec:conditions)add(c,spec[0],spec[1],"");
+        add(a,"A004","Keep Current Power","");add(a,"A035","Set Maximum Power","");add(a,"A036","Set Zero Power","");
+        for(int power=1;power<=6;power++)add(a,String.format(java.util.Locale.ROOT,"A%03d",36+power),"Set Power To "+power,"");
+        JSONObject ship=new JSONObject().put("rooms",new JSONArray().put(placement("Room",2)));
+        JSONObject records=new JSONObject().put("records",new JSONArray().put(energy("Room",6,"consumer",2)));
+        JSONArray proposed=ShipAiPlanner.propose(ShipAiPlanner.inspect(ship,records).rooms.get(0),ShipAiPlanner.Purpose.POWER,c,a,null);
+        assertEquals(50,proposed.length());Set<String> seen=new HashSet<>(),actions=new HashSet<>();
+        for(int i=0;i<proposed.length();i++){seen.add(proposed.getJSONObject(i).getString("condition_code"));actions.add(proposed.getJSONObject(i).getString("action_code"));}
+        assertEquals(conditions.length,seen.size());assertEquals(9,actions.size());
+    }
 }

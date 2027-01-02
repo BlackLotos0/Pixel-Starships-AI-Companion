@@ -17,6 +17,7 @@ public final class CoreSelfTest {
         BattleSimulatorPerfTest.main(args);
         AiVariantOptimizerTest.main(args);
         AiObjectiveEstimatorTest.main(args);
+        AiConditionCoverageTest.main(args);
         AiScenarioMatrixTest.main(args);
         CrossRoomAiAuditTest.main(args);
         ConfirmedBattleEvidenceTest.main(args);

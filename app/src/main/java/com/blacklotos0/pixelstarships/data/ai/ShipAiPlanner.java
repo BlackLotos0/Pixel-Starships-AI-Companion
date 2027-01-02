@@ -78,15 +78,28 @@ public final class ShipAiPlanner {
     }
     private static final String[][] POWER_CONDITIONS={
         {"C001","None"},{"C326","Your Ship has no Active Shields"},{"C327","Your Ship has Active Shields"},
-        {"C601","Enemy Ship no Active Shields"},{"C602","Enemy Ship has Shields"}};
+        {"C601","Enemy Ship no Active Shields"},{"C602","Enemy Ship has Shields"},
+        {"C261","Your Ship Has Cloak"},{"C262","Your Ship Has No Cloak"},
+        {"C545","Enemy Ship Has Cloak"},{"C546","Enemy Ship Has No Cloak"},
+        {"C161","Current Room HP <= 50%"},{"C162","Current Room HP > 50%"},
+        {"C180","Current Room Reload Not Full"},{"C181","Current Room Reload Full"},
+        {"C151","Current Room Has Enemy Crew"},{"C152","Current Room Has No Enemy Crew"}};
     private static final String[][] SHIELD_CONDITIONS={
-        {"C001","None"},{"C326","Your Ship has no Active Shields"},{"C327","Your Ship has Active Shields"}};
+        {"C001","None"},{"C326","Your Ship has no Active Shields"},{"C327","Your Ship has Active Shields"},
+        {"C311","Your Ship HP <= 50%"},{"C312","Your Ship HP > 50%"},
+        {"C261","Your Ship Has Cloak"},{"C262","Your Ship Has No Cloak"},
+        {"C161","Current Room HP <= 50%"},{"C162","Current Room HP > 50%"}};
     private static final String[][] TARGET_CONDITIONS={
         {"C001","None"},{"C104","Target Room Destroyed"},{"C105","Target Room HP > 0%"},
         {"C108","Target Room HP <= 50%"},{"C109","Target Room HP > 50%"},
-        {"C601","Enemy Ship no Active Shields"},{"C602","Enemy Ship has Shields"}};
+        {"C601","Enemy Ship no Active Shields"},{"C602","Enemy Ship has Shields"},
+        {"C099","Target Room Has Enemy Crew"},{"C100","Target Room Has No Enemy Crew"},
+        {"C118","Target Room Has Status Effect"},{"C545","Enemy Ship Has Cloak"},{"C546","Enemy Ship Has No Cloak"}};
     private static final String[][] SPECIAL_CONDITIONS={
-        {"C001","None"},{"C065","Special Power Not Available"},{"C066","Special Power Available"}};
+        {"C001","None"},{"C065","Special Power Not Available"},{"C066","Special Power Available"},
+        {"C151","Current Room Has Enemy Crew"},{"C152","Current Room Has No Enemy Crew"},
+        {"C161","Current Room HP <= 50%"},{"C162","Current Room HP > 50%"},
+        {"C311","Your Ship HP <= 50%"},{"C312","Your Ship HP > 50%"}};
     /** Proposed commands are only catalogue candidates for explicit what-if evaluation. */
     public static JSONArray propose(RoomGroup room,Purpose purpose, Map<String,JSONObject> conditions,
                                      Map<String,JSONObject> actions,Set<String> researched)throws JSONException{
@@ -110,19 +123,28 @@ public final class ShipAiPlanner {
             case SPECIAL:
                 actionSet.add(new String[]{"A005","Use Special Power"});actionSet.add(new String[]{"A006","Do Not Use Special Power"});break;
         }
+        List<String[]> availableConditions=new ArrayList<>(),availableActions=new ArrayList<>();
+        for(String[] c:conditionSet)if(allowed(c,conditions,researched))availableConditions.add(c);
+        for(String[] a:actionSet)if(allowed(a,actions,researched))availableActions.add(a);
         JSONArray raw=new JSONArray();
-        combinations:for(String[] c:conditionSet)for(String[] a:actionSet){
+        // Round-robin includes each supported condition and action before exhausting the cap.
+        combinations:for(int offset=0;offset<availableActions.size();offset++)for(int i=0;i<availableConditions.size();i++){
+            String[] c=availableConditions.get(i),a=availableActions.get((i+offset)%availableActions.size());
             JSONObject row=new JSONObject().put("condition_code",c[0]).put("condition_name",c[1])
                 .put("action_code",a[0]).put("action_name",a[1]).put("room_name",room.name).put("room_level",room.level);
             if(!room.instanceId.isEmpty())row.put("room_layout_id",room.layoutId).put("room_instance_id",room.instanceId);
             raw.put(row);
             if(raw.length()>=AiScenarioTools.MAX_IMPORT_ROWS)break combinations;
         }
-        // Current lists are <50, but enforce limit even if future role tables expand.
-        if(raw.length()>AiScenarioTools.MAX_IMPORT_ROWS)throw new IllegalStateException("Candidate table too large");
         AiScenarioTools.OptimizerPool checked=AiScenarioTools.buildOptimizerPool(raw,conditions,actions,researched,false);
         JSONArray result=new JSONArray();for(JSONObject row:checked.rows)result.put(row);
         return result;
+    }
+    private static boolean allowed(String[] spec,Map<String,JSONObject> entries,Set<String> researched){
+        JSONObject entry=AiCatalogRepository.resolveEntry(entries,spec[0],spec[1]);
+        if(entry==null||!spec[1].equals(entry.optString("name_en","")))return false;
+        String required=entry.optString("required_research_ru","").trim();
+        return researched==null||required.isEmpty()||"-".equals(required)||researched.contains(required);
     }
     private ShipAiPlanner(){}
 }

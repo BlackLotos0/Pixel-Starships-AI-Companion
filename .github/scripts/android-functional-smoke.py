@@ -185,8 +185,19 @@ def main():
     tap("Новый эксперимент")
     see("План эксперимента")
     tap("Отмена")
+    tap("Расширенный анализ условий и конфликтов",swipes=5,toward_top=True)
+    see("Расширенный анализ ИИ")
+    tap("Два состояния вручную")
+    tap("32 состояния маскировки/экипажа/HP отсека")
+    tap("Анализировать")
+    see("Покрытие условий и конфликты")
+    see("Состояний: 32",prefix=True)
+    tap("Строки")
+    tap("1.",prefix=True)
+    see("Покрытие строки 1")
+    tap("Закрыть")
     check_process(pid)
-    print("Functional smoke passed: catalogue search, individual crew, automatic goal and separate save, evolution results, research plan.", flush=True)
+    print("Functional smoke passed: catalogue search, individual crew, automatic goal and separate save, evolution results, research plan, expanded condition coverage.", flush=True)
 
 
 if __name__ == "__main__":

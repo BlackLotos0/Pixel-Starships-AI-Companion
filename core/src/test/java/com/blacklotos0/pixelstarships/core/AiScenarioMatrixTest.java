@@ -22,6 +22,14 @@ public final class AiScenarioMatrixTest {
         AiVariantOptimizer.Result result=AiVariantOptimizer.search(candidates,20,2,500,0,true);
         check(result.top.get(0).rows.equals(Arrays.asList(0,1))&&result.top.get(0).worstScenarioScore==1.0,"robust matrix should use both alternatives");
         check(result.top.get(0).scenarioScores.size()==32&&result.top.get(0).useful+result.top.get(0).inactive==640,"matrix accounting");
+        for(AiScenarioMatrix.Axis axis:AiScenarioMatrix.Axis.values()){
+            List<AiScenarioMatrix.Scenario> extended=AiScenarioMatrix.build(axis,"Y","N");
+            Set<String> names=new HashSet<>();int trueCount=0;
+            for(AiScenarioMatrix.Scenario x:extended){names.add(x.label);if("Y".equals(x.desiredAction))trueCount++;}
+            check(extended.size()==32&&names.size()==32,"Distinct states for "+axis);
+            // HP destroyed in the original matrix has eight true states; all binary axes are balanced.
+            check(trueCount==(axis==AiScenarioMatrix.Axis.TARGET_DESTROYED?8:16),"Goal split for "+axis);
+        }
         List<AiVariantOptimizer.Candidate> bounded=new ArrayList<>();
         for(int i=0;i<50;i++)bounded.add(new AiVariantOptimizer.Candidate("c"+i,high));
         long start=System.nanoTime();
