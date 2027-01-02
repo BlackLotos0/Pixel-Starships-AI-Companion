@@ -11,7 +11,11 @@
     "core/src/test/java/com/blacklotos0/pixelstarships/core/AiObjectiveEstimatorTest.java",
     "core/src/main/java/com/blacklotos0/pixelstarships/core/AiConditionCoverage.java",
     "core/src/test/java/com/blacklotos0/pixelstarships/core/AiConditionCoverageTest.java",
-    ".github/scripts/android-functional-smoke.py"
+    ".github/scripts/android-functional-smoke.py",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/AiScenarioMatrix.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/AiScenarioMatrixTest.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/ShipAiPlanner.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/data/ai/ShipAiPlannerTest.java"
   ],
   "exclusive_actions": [],
   "status": "active"
