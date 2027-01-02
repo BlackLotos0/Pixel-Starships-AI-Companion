@@ -465,6 +465,14 @@ final class AiEditorController {
         }
         final List<JSONObject> pool=new ArrayList<>(distinct.values());
         if(pool.isEmpty()){status.accept("Нет допустимых структурных пар в каталоге для оптимизатора.");return;}
+        // One pointer belongs to one ROOM AI script, not a mixture of different room contexts.
+        JSONObject first=pool.get(0);
+        for(JSONObject row:pool){
+            if(!first.optString("room_name","").equals(row.optString("room_name","")) ||
+                    first.optInt("room_level",0)!=row.optInt("room_level",0)){
+                status.accept("В пуле разные отсеки или уровни. Создайте отдельный сценарий для каждого отсека, чтобы не смешивать их планировщики.");return;
+            }
+        }
         android.widget.ScrollView scroll=new android.widget.ScrollView(activity);
         LinearLayout page=new LinearLayout(activity);page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(14),dp(8),dp(14),dp(14));scroll.addView(page);
@@ -475,7 +483,17 @@ final class AiEditorController {
         EditText ticks=new EditText(activity),limit=new EditText(activity);
         ticks.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);ticks.setText("20");ticks.setHint("Количество тиков (1–500)");
         limit.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);limit.setText(String.valueOf(Math.min(5,pool.size())));limit.setHint("Максимум строк варианта");
-        TextView ticksLabel=new TextView(activity);ticksLabel.setText("Горизонт каждого сценария, тики");page.addView(ticksLabel);page.addView(ticks);
+        TextView ticksLabel=new TextView(activity);ticksLabel.setText("Горизонт каждого независимого сценария (тики)");page.addView(ticksLabel);page.addView(ticks);
+        android.widget.CheckBox timeline=new android.widget.CheckBox(activity);
+        timeline.setText("Переход A → B без сброса указателя строк");page.addView(timeline);
+        EditText phase=new EditText(activity);phase.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        phase.setHint("Длительность первой фазы A");phase.setText("10");phase.setVisibility(android.view.View.GONE);page.addView(phase);
+        timeline.setOnCheckedChangeListener((button,checked)->{
+            phase.setVisibility(checked?android.view.View.VISIBLE:android.view.View.GONE);
+            ticksLabel.setText(checked?"Общий горизонт A + B (тики)":"Горизонт каждого независимого сценария (тики)");
+        });
+        android.widget.CheckBox robust=new android.widget.CheckBox(activity);
+        robust.setText("Сначала лучший результат в худшей ситуации");page.addView(robust);
         TextView limitLabel=new TextView(activity);limitLabel.setText("Максимальная длина нового сценария");page.addView(limitLabel);page.addView(limit);
         List<Spinner> aInputs=new ArrayList<>(),bInputs=new ArrayList<>();
         Button autoScore=addButton(page,"Автоматически оценить по целям и состояниям");
@@ -501,11 +519,16 @@ final class AiEditorController {
             try{maxRows=Integer.parseInt(limit.getText().toString());if(maxRows<1||maxRows>pool.size())throw new NumberFormatException();}
             catch(NumberFormatException e){limit.setError("1–"+pool.size());return;}
             if(horizon<maxRows){ticks.setError("Горизонт должен охватывать весь вариант: минимум "+maxRows+" тиков.");return;}
+            int firstPhase=0;
+            if(timeline.isChecked()){
+                try{firstPhase=Integer.parseInt(phase.getText().toString());if(firstPhase<1||firstPhase>=horizon)throw new NumberFormatException();}
+                catch(NumberFormatException e){phase.setError("1–"+(horizon-1));return;}
+            }
             List<AiVariantOptimizer.Candidate> candidates=new ArrayList<>();
             for(int i=0;i<pool.size();i++)candidates.add(new AiVariantOptimizer.Candidate(candidateKey(pool.get(i)),java.util.Arrays.asList(
                     AiVariantOptimizer.Evaluation.values()[aInputs.get(i).getSelectedItemPosition()],
                     AiVariantOptimizer.Evaluation.values()[bInputs.get(i).getSelectedItemPosition()])));
-            AiVariantOptimizer.Result result=AiVariantOptimizer.search(candidates,horizon,maxRows,500);
+            AiVariantOptimizer.Result result=AiVariantOptimizer.search(candidates,horizon,maxRows,500,firstPhase,robust.isChecked());
             if(!result.hasKnownInput){new AlertDialog.Builder(activity).setMessage("Все оценки неизвестны. Добавьте хотя бы одну фактическую или гипотетическую оценку; иначе выбрать качественный вариант невозможно.").setPositiveButton("OK",null).show();return;}
             dialog.dismiss();
             showOptimizerResults(pool,result);
@@ -593,12 +616,15 @@ final class AiEditorController {
         for(int i=0;i<labels.length;i++){
             AiVariantOptimizer.Variant v=choices.get(i);
             String prefix=i<result.top.size()?"TOP "+(i+1):"Лучший найденный для "+v.rows.size()+" строк";
-            labels[i]=prefix+" · "+String.format(java.util.Locale.ROOT,"%.2f",v.score)+" • строк "+v.rows.size()+" • неизвестно "+v.unknown;
+            labels[i]=prefix+" · "+String.format(java.util.Locale.ROOT,"%.2f",result.prioritizeWorst?v.worstScenarioScore:v.score)+" • строк "+v.rows.size()+" • неизвестно "+v.unknown;
         }
         new AlertDialog.Builder(activity).setTitle("Лучшие варианты ("+result.evaluated+" проверок"+(result.truncated?", поиск ограничен":"")+")")
                 .setItems(labels,(d,index)->{
                     AiVariantOptimizer.Variant v=choices.get(index);
                     JSONArray selected=new JSONArray();StringBuilder text=new StringBuilder("Средняя условная полезность: "+String.format(java.util.Locale.ROOT,"%.2f",v.score)
+                            +"\nХудшая ситуация: "+String.format(java.util.Locale.ROOT,"%.2f",v.worstScenarioScore)
+                            +"\nРежим: "+(result.firstPhaseTicks>0?"A "+result.firstPhaseTicks+" → B "+(result.ticks-result.firstPhaseTicks)+" тиков (непрерывно)":"A и B независимо, по "+result.ticks+" тиков")
+                            +" • "+(result.prioritizeWorst?"максимин":"средняя оценка")
                             +"\nA: "+String.format(java.util.Locale.ROOT,"%.2f",v.scenarioScores.get(0))+" • B: "+String.format(java.util.Locale.ROOT,"%.2f",v.scenarioScores.get(1))
                             +"\nПолезно "+v.useful+" • не срабатывает "+v.inactive+" • неизвестно "+v.unknown+" • мешает "+v.harmful+" • недопустимо "+v.invalid
                             +"\nЭто лучший найденный вариант по вашим предположениям. "+(result.truncated?"Глобальный оптимум не доказан.":"Пул перебран в заданных границах.")+"\n\n");
