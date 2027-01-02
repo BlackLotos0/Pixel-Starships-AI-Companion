@@ -94,7 +94,8 @@ jobs:
           emulator-options: -no-window -no-audio -no-boot-anim -camera-back none -no-snapshot -gpu swiftshader_indirect
           disable-animations: true
           emulator-boot-timeout: 600
-          script: bash .github/scripts/android-emulator-smoke.sh
+          script: |
+            bash .github/scripts/android-emulator-smoke.sh && python3 .github/scripts/android-functional-smoke.py
 
       - name: Publish public debug APK download
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

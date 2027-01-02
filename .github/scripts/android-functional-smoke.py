@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Exercise an isolated CI emulator through accessibility, not hard-coded pixels."""
+import os
+import re
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+PACKAGE = "com.blacklotos0.pixelstarships"
+SERIAL = os.environ.get("ANDROID_SERIAL", "emulator-5554")
+DUMP = "/sdcard/companion-functional-smoke.xml"
+
+
+def adb(*args, timeout=25):
+    return subprocess.run(["adb", "-s", SERIAL, *args], check=True, timeout=timeout,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout.strip()
+
+
+def normalize(value):
+    return " ".join(value.split()).casefold()
+
+
+def rect(node):
+    match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+    if not match:
+        return None
+    x1, y1, x2, y2 = map(int, match.groups())
+    return (x1, y1, x2, y2) if x2 > x1 and y2 > y1 else None
+
+
+def find(root, label, *, prefix=False, description=False):
+    want = normalize(label)
+    matches = []
+    for node in root.iter("node"):
+        if node.get("package") != PACKAGE or rect(node) is None:
+            continue
+        got = normalize(node.get("content-desc" if description else "text", ""))
+        if (got.startswith(want) if prefix else got == want):
+            matches.append(node)
+    return matches
+
+
+def hierarchy():
+    # Remove first so a failed dump cannot accidentally return stale XML.
+    adb("shell", "rm", "-f", DUMP)
+    adb("shell", "uiautomator", "dump", DUMP, timeout=30)
+    return ET.fromstring(adb("shell", "cat", DUMP))
+
+
+def scroll(root):
+    boxes = [rect(n) for n in root.iter("node")
+             if n.get("package") == PACKAGE and n.get("scrollable") == "true" and rect(n)]
+    if not boxes:
+        raise AssertionError("No scrollable Companion view")
+    x1, y1, x2, y2 = max(boxes, key=lambda b: (b[2]-b[0])*(b[3]-b[1]))
+    x = (x1+x2)//2
+    adb("shell", "input", "swipe", str(x), str(y1+(y2-y1)*4//5),
+        str(x), str(y1+(y2-y1)//5), "350")
+
+
+def locate(label, *, prefix=False, description=False, swipes=0):
+    last = None
+    for attempt in range(swipes+4):
+        try:
+            root = hierarchy()
+            matches = find(root, label, prefix=prefix, description=description)
+            if len(matches) == 1:
+                return matches[0]
+            if len(matches) > 1:
+                raise AssertionError(f"Ambiguous UI label: {label}")
+            if attempt < swipes:
+                scroll(root)
+            last = "not visible"
+        except (subprocess.SubprocessError, ET.ParseError) as exc:
+            last = str(exc)
+        time.sleep(0.5)
+    raise AssertionError(f"Companion UI label not found: {label} ({last})")
+
+
+def see(label, **kwargs):
+    locate(label, **kwargs)
+    print(f"Visible: {label}", flush=True)
+
+
+def tap(label, **kwargs):
+    node = locate(label, **kwargs)
+    x1, y1, x2, y2 = rect(node)
+    adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+    print(f"Tapped: {label}", flush=True)
+    time.sleep(0.4)
+
+
+def check_process(pid):
+    assert adb("shell", "pidof", PACKAGE) == pid, "Companion process restarted or exited"
+    crash = adb("logcat", "-b", "crash", "-d")
+    events = adb("logcat", "-b", "events", "-d", "-s", "am_anr", "am_crash")
+    pattern = re.escape(PACKAGE) + r"(?=[:,\s]|$)"
+    assert not re.search(r"Process: " + pattern, crash), "Companion fatal exception"
+    assert not re.search(r"am_(?:anr|crash).*[, ]" + pattern, events), "Companion crash/ANR event"
+
+
+def main():
+    pid = adb("shell", "pidof", PACKAGE)
+    assert pid, "Companion must already be running"
+    see("Конструктор ИИ")
+    tap("Экипаж")
+    see("Кандидаты экипажа (Имя=оценка 0–100)")
+    tap("Корабль")
+    tap("Открыть конструктор корабля")
+    see("Мои корабли")
+    see("Корпус")
+    tap("Закрыть")
+    tap("Каталог")
+    tap("Открыть каталог отсеков")
+    see("Каталог отсеков")
+    tap("Закрыть")
+    tap("ИИ")
+    tap("Шаблон")
+    see("Применить шаблон?")
+    tap("Добавить строки")
+    # The fresh emulator's first stored template has six exact catalogue rows.
+    see("Профиль:", prefix=True, swipes=2)
+    root = hierarchy()
+    assert any("Команд: 6 / 50" in n.get("text", "") for n in root.iter("node")
+               if n.get("package") == PACKAGE), "Template did not create six rows"
+    tap("Автооптимизатор вариантов ИИ", swipes=4)
+    tap("Только готовые пары")
+    see("Кандидатов: 6", prefix=True)
+    tap("Сценарий A: 1", description=True, swipes=5)
+    tap("Полезно +1")
+    tap("Перебрать")
+    see("Лучшие варианты (", prefix=True)
+    tap("TOP 1", prefix=True)
+    see("Вариант AI")
+    see("Средняя условная полезность:", prefix=True)
+    check_process(pid)
+    print("Functional smoke passed: tabs, dialogs, template, optimizer result.", flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        # Only a synthetic fresh CI emulator is in scope; print its last visible
+        # Companion labels, not other packages or a full device dump.
+        try:
+            for n in hierarchy().iter("node"):
+                if n.get("package") == PACKAGE and n.get("text"):
+                    print("UI:", n.get("text"), flush=True)
+        except Exception:
+            pass
+        raise
