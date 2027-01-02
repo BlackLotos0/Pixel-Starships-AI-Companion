@@ -16,6 +16,7 @@ import com.blacklotos0.pixelstarships.core.AiSchedulePreview;
 import com.blacklotos0.pixelstarships.core.AiVariantOptimizer;
 import com.blacklotos0.pixelstarships.core.AiObjectiveEstimator;
 import com.blacklotos0.pixelstarships.core.AiScenarioMatrix;
+import com.blacklotos0.pixelstarships.core.AiEvolutionSearch;
 import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
 import com.blacklotos0.pixelstarships.data.ai.AiCatalogRepository;
 import com.blacklotos0.pixelstarships.data.ai.AiScenarioTools;
@@ -124,6 +125,8 @@ final class AiEditorController {
         addButton(page,"Автооптимизатор вариантов ИИ").setOnClickListener(view -> chooseOptimizerPool());
         addButton(page,"Подобрать ИИ для моего корабля").setOnClickListener(view -> chooseShipAiRoom());
         addButton(page,"Совместная проверка ИИ отсеков").setOnClickListener(view -> chooseCrossRoomScripts());
+        addButton(page,"Лаборатория ИИ — эксперименты").setOnClickListener(view ->
+            new AiResearchController(activity,preferences,this::activeProfile,this::currentScriptSnapshot,status).show());
         addButton(page,"Копировать сценарий").setOnClickListener(view -> copyScript());
         addButton(page,"Сохранить отдельную копию сценария").setOnClickListener(view ->
                 promptSaveNewScenario(activeScenarioName()+" — копия",currentScriptSnapshot(),null));
@@ -147,6 +150,7 @@ final class AiEditorController {
         return Collections.unmodifiableMap(new LinkedHashMap<>(actionEntries));
     }
 
+    Set<String> selectedResearchFilter(){return researchFilterActive?availableResearchSnapshot():null;}
     Set<String> availableResearchSnapshot() {
         return Collections.unmodifiableSet(new HashSet<>(availableResearch));
     }
@@ -714,6 +718,9 @@ final class AiEditorController {
         valid.setText("Считать пары допустимыми только в этой гипотезе (не подтверждение совместимости)");page.addView(valid);
         android.widget.CheckBox robust=new android.widget.CheckBox(activity);
         robust.setText("Устойчивость: сначала худший результат");robust.setChecked(true);page.addView(robust);
+        android.widget.CheckBox evolution=new android.widget.CheckBox(activity);
+        evolution.setText("Эволюционный многоцелевой поиск (мутации и скрещивание)");page.addView(evolution);
+        TextView objectiveNote=new TextView(activity);objectiveNote.setText("Цели эволюции: средняя и худшая условная оценка, доля неизвестных, длина. Урон, выживаемость и перезарядка не оцениваются без модели/доказательств.");page.addView(objectiveNote);
         EditText ticks=new EditText(activity),rows=new EditText(activity);
         ticks.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);ticks.setText("20");ticks.setHint("Тиков на ситуацию");page.addView(ticks);
         rows.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);rows.setText(String.valueOf(Math.min(5,pool.size())));rows.setHint("Макс. строк");page.addView(rows);
@@ -732,13 +739,33 @@ final class AiEditorController {
             for(AiScenarioMatrix.Scenario scenario:matrix)labels.add(scenario.label);
             for(JSONObject row:pool)candidates.add(new AiVariantOptimizer.Candidate(candidateKey(row),
                     AiScenarioMatrix.evaluate(matrix,row.optString("condition_code"),row.optString("condition_name"),row.optString("action_code"),true)));
-            boolean worst=robust.isChecked();
+            boolean worst=robust.isChecked(),useEvolution=evolution.isChecked();
             setup.dismiss();parent.dismiss();
             AlertDialog running=new AlertDialog.Builder(activity).setTitle("Проверка 32 ситуаций")
                     .setMessage("Выполняется ограниченный перебор до 500 вариантов…").setNegativeButton("Отмена",null).create();
             final java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean();
             Thread worker=new Thread(()->{
                 try{
+                    if(useEvolution){
+                        boolean anyKnown=false;List<String> keys=new ArrayList<>();
+                        for(AiVariantOptimizer.Candidate candidate:candidates){keys.add(candidate.key);for(AiVariantOptimizer.Evaluation e:candidate.states)if(e!=AiVariantOptimizer.Evaluation.UNKNOWN)anyKnown=true;}
+                        if(!anyKnown){activity.runOnUiThread(()->{if(!cancelled.get()&&!activity.isFinishing()&&!activity.isDestroyed()){running.dismiss();status.accept("Все оценки неизвестны.");}});return;}
+                        List<AiEvolutionSearch.Objective> objectives=java.util.Arrays.asList(
+                            new AiEvolutionSearch.Objective("Средняя полезность",AiEvolutionSearch.Direction.MAXIMIZE,worst?1:3),
+                            new AiEvolutionSearch.Objective("Худшая ситуация",AiEvolutionSearch.Direction.MAXIMIZE,worst?3:1),
+                            new AiEvolutionSearch.Objective("Доля неизвестных",AiEvolutionSearch.Direction.MINIMIZE,1),
+                            new AiEvolutionSearch.Objective("Доля длины",AiEvolutionSearch.Direction.MINIMIZE,0.1));
+                        List<Integer> seed=new ArrayList<>();for(int i=0;i<maxRows;i++)seed.add(i);
+                        AiEvolutionSearch.Result evolved=AiEvolutionSearch.search(keys,Collections.singletonList(seed),objectives,
+                            new AiEvolutionSearch.Config(20270102L,24,25,500,maxRows),ordered->{
+                                AiVariantOptimizer.Variant score=AiVariantOptimizer.evaluateVariant(candidates,ordered,horizon);
+                                return java.util.Arrays.asList(score.score,score.worstScenarioScore,
+                                        score.unknown/(double)(horizon*matrix.size()),ordered.size()/(double)maxRows);
+                            });
+                        activity.runOnUiThread(()->{if(cancelled.get()||activity.isFinishing()||activity.isDestroyed())return;
+                            running.dismiss();showEvolutionResults(pool,evolved,maxRows);});
+                        return;
+                    }
                     AiVariantOptimizer.Result result=AiVariantOptimizer.search(candidates,horizon,maxRows,500,0,worst);
                     activity.runOnUiThread(()->{
                         if(cancelled.get()||activity.isFinishing()||activity.isDestroyed())return;
@@ -754,6 +781,31 @@ final class AiEditorController {
             running.show();worker.start();
         }));
         setup.show();
+    }
+
+    private void showEvolutionResults(List<JSONObject> pool,AiEvolutionSearch.Result result,int maxRows){
+        List<AiEvolutionSearch.Variant> choices=new ArrayList<>(result.paretoFront);
+        choices.sort((a,b)->b.weightedScore.compareTo(a.weightedScore));
+        if(choices.isEmpty()){status.accept("Нет вариантов с полными заданными метриками.");return;}
+        int shown=Math.min(20,choices.size());choices=new ArrayList<>(choices.subList(0,shown));
+        final List<AiEvolutionSearch.Variant> selectedChoices=choices;
+        String[] labels=new String[shown];for(int i=0;i<shown;i++){
+            AiEvolutionSearch.Variant x=choices.get(i);
+            labels[i]=(i==0?"Рекомендован по весам":"Парето "+(i+1))+" • "+String.format(java.util.Locale.ROOT,"%.2f / %.2f",x.values.get(0),x.values.get(1))+" • "+x.rows.size()+" строк";
+        }
+        new AlertDialog.Builder(activity).setTitle("Эволюция: "+result.evaluations+" вариантов, "+result.generationsRun+" поколений")
+            .setItems(labels,(d,pos)->{
+                AiEvolutionSearch.Variant x=selectedChoices.get(pos);JSONArray output=new JSONArray();
+                StringBuilder report=new StringBuilder("Фронт Парето: "+result.paretoFront.size()+", показано "+shown+"; неизвестные игровые эффекты не заменяются прогнозом победы.\n"+
+                    "В найденном наборе ни один вариант не улучшает все четыре метрики одновременно. Взвешенный балл "+x.weightedScore.toPlainString()+"; веса: ");
+                for(int j=0;j<result.objectives.size();j++){AiEvolutionSearch.Objective goal=result.objectives.get(j);
+                    report.append("\n").append(goal.name).append(": ").append(String.format(java.util.Locale.ROOT,"%.3f",x.values.get(j))).append(" (вес ").append(goal.weight).append(")");}
+                report.append("\nПоколение ").append(x.generation).append("; seed ").append(result.seed).append("; поиск ограничен ").append(result.budgetReached?"бюджетом":"поколениями/стагнацией").append("\n\n");
+                int n=1;for(int row:x.rows){JSONObject command=pool.get(row);output.put(command);report.append(n++).append(". ").append(AiScenarioTools.label(command)).append('\n');}
+                new AlertDialog.Builder(activity).setTitle("Почему выбран этот вариант").setMessage(report.toString())
+                    .setNegativeButton("Назад",(back,w)->showEvolutionResults(pool,result,maxRows))
+                    .setPositiveButton("Сохранить отдельным",(save,w)->promptSaveNewScenario(activeScenarioName()+" — эволюция",output,null)).show();
+            }).setNegativeButton("Закрыть",null).show();
     }
 
     private void showOptimizerResults(List<JSONObject> pool,AiVariantOptimizer.Result result){showOptimizerResults(pool,result,null);}

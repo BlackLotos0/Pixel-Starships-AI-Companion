@@ -122,6 +122,9 @@ def main():
     if find(hierarchy(),"Закрыть"):
         tap("Закрыть")
     see("Каталог экипажа — список персонажей")
+    tap("Индивидуальный ИИ экипажа")
+    see("Пока нет экземпляров экипажа.")
+    tap("Закрыть")
     tap("Корабль")
     tap("Открыть конструктор корабля")
     see("Мои корабли")
@@ -165,8 +168,25 @@ def main():
     tap("Основной")
     node = locate("Профиль:", prefix=True, swipes=3)
     assert "Команд: 6 / 50" in node.get("text", ""), "Original six-row script did not survive candidate save"
+    tap("Автооптимизатор вариантов ИИ", swipes=4)
+    tap("Только готовые пары")
+    tap("Автоматическая проверка 32 ситуаций", swipes=4)
+    see("Матрица целей — 32 ситуации")
+    tap("Считать пары допустимыми только в этой гипотезе",prefix=True,swipes=4)
+    tap("Эволюционный многоцелевой поиск",prefix=True,swipes=4)
+    tap("Перебрать")
+    see("Эволюция:",prefix=True)
+    tap("Рекомендован по весам",prefix=True)
+    see("Почему выбран этот вариант")
+    tap("Назад")
+    tap("Закрыть")
+    tap("Лаборатория ИИ — эксперименты",swipes=4)
+    see("Локальная лаборатория ИИ")
+    tap("Новый эксперимент")
+    see("План эксперимента")
+    tap("Отмена")
     check_process(pid)
-    print("Functional smoke passed: tabs, dialogs, template, automatic goal score, separate save and original scenario.", flush=True)
+    print("Functional smoke passed: catalogue search, individual crew, automatic goal and separate save, evolution results, research plan.", flush=True)
 
 
 if __name__ == "__main__":

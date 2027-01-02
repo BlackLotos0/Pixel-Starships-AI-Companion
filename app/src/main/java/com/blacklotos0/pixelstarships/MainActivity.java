@@ -64,6 +64,7 @@ public final class MainActivity extends Activity {
     private PixyShipCatalogRepository pixyShipCatalogRepository;
     private SimulatorController simulatorController;
     private CrewCatalogController officialCrewCatalogController;
+    private CrewAiWorkbench crewAiWorkbench;
     private CrewCatalog officialCrewCatalog;
     private ScreenshotOcrController screenshotOcrController;
     private EditText screenshotJsonInput;
@@ -241,6 +242,7 @@ public final class MainActivity extends Activity {
                     if (historyController != null) historyController.onProfileChanged();
                 });
         aiEditor.setShipSnapshotSupplier(() -> shipBuilderController.currentSnapshot());
+        crewAiWorkbench=new CrewAiWorkbench(this,preferences,aiEditor::activeProfileForHistory,aiEditor::conditionEntriesSnapshot,aiEditor::actionEntriesSnapshot,aiEditor::selectedResearchFilter);
         historyController = new BattleHistoryController(this, this, preferences,
                 () -> aiEditor.currentScriptKey(),
                 () -> simulatorController.getSavedRoster(), message -> {
@@ -284,6 +286,7 @@ public final class MainActivity extends Activity {
         });
 
         addButton(crewPage, "Каталог экипажа — список персонажей").setOnClickListener(view -> openOfficialCrewCatalog());
+        addButton(crewPage, "Индивидуальный ИИ экипажа").setOnClickListener(view -> crewAiWorkbench.show());
         simulatorController.addCandidateField(crewPage);
         historyController.addCrewField(crewPage);
         simulatorController.addComparisonFields(crewPage);
@@ -528,7 +531,8 @@ public final class MainActivity extends Activity {
                     officialCrewCatalog = catalog;
                     if (isFinishing() || isDestroyed()) return;
                     officialCrewCatalogController = new CrewCatalogController(this, catalog,
-                            selected -> simulatorController.promptCatalogCrew(selected.getNameEn()));
+                            selected -> simulatorController.promptCatalogCrew(selected.getNameEn()),
+                            selected -> crewAiWorkbench.show(selected));
                     AlertDialog dialog = new AlertDialog.Builder(this)
                             .setTitle("Официальный каталог экипажа")
                             .setView(officialCrewCatalogController.createView())

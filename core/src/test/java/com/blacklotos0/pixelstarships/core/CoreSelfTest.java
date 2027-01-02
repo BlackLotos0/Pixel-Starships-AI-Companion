@@ -20,6 +20,8 @@ public final class CoreSelfTest {
         AiScenarioMatrixTest.main(args);
         CrossRoomAiAuditTest.main(args);
         ConfirmedBattleEvidenceTest.main(args);
+        AiEvolutionSearchTest.main(args);
+        ResearchLabTest.main(args);
         calculatesOnlyVerifiedEnergyLevels();
         analyzesCatalogCodesWithoutNumericIds();
         gatesAiExecutionOnVerifiedSemantics();

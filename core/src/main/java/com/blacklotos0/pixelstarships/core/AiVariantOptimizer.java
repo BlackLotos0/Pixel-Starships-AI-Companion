@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Search of explicit user assumptions under the observed circular ROOM AI scheduler.
@@ -109,6 +110,15 @@ public final class AiVariantOptimizer {
         }
         all.sort(orderByScore);
         return new Result(new ArrayList<>(all.subList(0,Math.min(5,all.size()))),bestByLength,count,truncated,known,ticks,firstPhaseTicks,prioritizeWorst);
+    }
+    /** Score a caller-provided ordered proposal against the same bounded independent scenarios. */
+    public static Variant evaluateVariant(List<Candidate> candidates,List<Integer> rows,int ticks){
+        if(candidates==null||candidates.isEmpty()||candidates.size()>MAX_CANDIDATES||rows==null||rows.isEmpty()||
+                rows.size()>candidates.size()||ticks<1||ticks>MAX_TICKS)throw new IllegalArgumentException("Invalid variant");
+        int states=candidates.get(0).states.size();Set<Integer> seen=new HashSet<>();
+        for(Candidate c:candidates)if(c.states.size()!=states)throw new IllegalArgumentException("Scenario count mismatch");
+        for(Integer r:rows)if(r==null||r<0||r>=candidates.size()||!seen.add(r))throw new IllegalArgumentException("Invalid distinct row");
+        return score(candidates,rows,ticks,0);
     }
     /** Number of visits to row i in [0,end) under the circular scheduler. */
     private static int visits(int end,int size,int i){return end/size+(i<end%size?1:0);}

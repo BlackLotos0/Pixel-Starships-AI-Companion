@@ -55,8 +55,8 @@ public final class CrewCatalogController implements AutoCloseable {
     private TextView comparisonView;
     private TextView portraitStatus;
     private LinearLayout portraitParts;
-    private Button compareButton,addToRoster;
-    private final java.util.function.Consumer<CrewDesign> rosterSelection;
+    private Button compareButton,addToRoster,individualAi;
+    private final java.util.function.Consumer<CrewDesign> rosterSelection,aiSelection;
     private CrewListAdapter adapter;
     private CrewDesign currentSelection;
     private volatile boolean closed;
@@ -66,12 +66,13 @@ public final class CrewCatalogController implements AutoCloseable {
     private final List<String> rarityValues = new ArrayList<>();
     private final List<CollectionOption> collectionOptions = new ArrayList<>();
 
-    public CrewCatalogController(Context context, CrewCatalog catalog) {this(context,catalog,null);}
-    public CrewCatalogController(Context context, CrewCatalog catalog,java.util.function.Consumer<CrewDesign> rosterSelection) {
+    public CrewCatalogController(Context context, CrewCatalog catalog) {this(context,catalog,null,null);}
+    public CrewCatalogController(Context context, CrewCatalog catalog,java.util.function.Consumer<CrewDesign> rosterSelection) {this(context,catalog,rosterSelection,null);}
+    public CrewCatalogController(Context context, CrewCatalog catalog,java.util.function.Consumer<CrewDesign> rosterSelection,java.util.function.Consumer<CrewDesign> aiSelection) {
         if (context == null || catalog == null) throw new IllegalArgumentException("Context and crew catalog are required");
         this.context = context;
         this.catalog = catalog;
-        this.rosterSelection = rosterSelection;
+        this.rosterSelection = rosterSelection;this.aiSelection=aiSelection;
         this.repository = new CrewCatalogRepository(context);
         this.portraitLoader = new CrewPortraitLoader(context, catalog);
         this.syncService = new CrewCatalogSyncService(context, repository);
@@ -138,6 +139,8 @@ public final class CrewCatalogController implements AutoCloseable {
 
         addToRoster=new Button(context);addToRoster.setText("Добавить выбранного в мой экипаж");addToRoster.setEnabled(false);
         if(rosterSelection!=null){root.addView(addToRoster,matchWrap());addToRoster.setOnClickListener(v->{if(currentSelection!=null)rosterSelection.accept(currentSelection);});}
+        individualAi=new Button(context);individualAi.setText("Индивидуальный ИИ персонажа");individualAi.setEnabled(false);
+        if(aiSelection!=null){root.addView(individualAi,matchWrap());individualAi.setOnClickListener(v->{if(currentSelection!=null)aiSelection.accept(currentSelection);});}
         compareButton = new Button(context);
         compareButton.setText("Добавить выбранного в сравнение");
         compareButton.setOnClickListener(view -> toggleComparisonSelection());
@@ -365,6 +368,7 @@ public final class CrewCatalogController implements AutoCloseable {
 
     private void updateCompareButton() {
         if(addToRoster!=null)addToRoster.setEnabled(currentSelection!=null);
+        if(individualAi!=null)individualAi.setEnabled(currentSelection!=null);
         if (compareButton == null) return;
         if (currentSelection == null) compareButton.setText("Добавить выбранного в сравнение");
         else if (indexOfSelected(currentSelection.getId()) >= 0) compareButton.setText("Убрать из сравнения: " + currentSelection.getDisplayName());
