@@ -245,8 +245,8 @@ final class SimulatorController {
             boolean armor=armorFormulaInput!=null&&armorFormulaInput.getSelectedItemPosition()==1;
             Double os=battlePercent(ownShieldPercentInput),es=battlePercent(enemyShieldPercentInput);
             Double osh=optionalNonNegativeNumber(ownShieldHpInput),esh=optionalNonNegativeNumber(enemyShieldHpInput);
-            Boolean osa=osh!=null?osh>0:(os==null?battleTriState(ownShieldStateInput):os>0);
-            Boolean esa=esh!=null?esh>0:(es==null?battleTriState(enemyShieldStateInput):es>0);
+            Boolean osa=BattleAiAssignments.shieldState(osh,os,battleTriState(ownShieldStateInput));
+            Boolean esa=BattleAiAssignments.shieldState(esh,es,battleTriState(enemyShieldStateInput));
             Boolean oc=battleTriState(ownCloakStateInput),ec=battleTriState(enemyCloakStateInput);
             com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags of=new com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags(
                 battleTriState(specialPowerStateInput),osa,oc,esa,ec,os,es,armor,battleTriState(ownHasCloakInput),battleTriState(enemyHasCloakInput));
@@ -374,8 +374,8 @@ final class SimulatorController {
             Double enemyShieldPercent = battlePercent(enemyShieldPercentInput);
             Double ownShieldHp = optionalNonNegativeNumber(ownShieldHpInput);
             Double enemyShieldHp = optionalNonNegativeNumber(enemyShieldHpInput);
-            Boolean ownShieldActive = ownShieldHp != null ? ownShieldHp > 0 : (ownShieldPercent == null ? battleTriState(ownShieldStateInput) : ownShieldPercent > 0);
-            Boolean enemyShieldActive = enemyShieldHp != null ? enemyShieldHp > 0 : (enemyShieldPercent == null ? battleTriState(enemyShieldStateInput) : enemyShieldPercent > 0);
+            Boolean ownShieldActive = BattleAiAssignments.shieldState(ownShieldHp,ownShieldPercent,battleTriState(ownShieldStateInput));
+            Boolean enemyShieldActive = BattleAiAssignments.shieldState(enemyShieldHp,enemyShieldPercent,battleTriState(enemyShieldStateInput));
             Boolean ownCloakActive = battleTriState(ownCloakStateInput);
             Boolean enemyCloakActive = battleTriState(enemyCloakStateInput);
             com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags ownFlags =

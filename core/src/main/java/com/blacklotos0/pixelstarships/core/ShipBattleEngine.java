@@ -243,9 +243,10 @@ public final class ShipBattleEngine {
             } else {
                 events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
                         EventType.PROJECTILE_HIT,"Projectile reached the ship."));
-                Boolean shieldActive = defender.shieldHp>=0 ? defender.shieldHp>0
-                        : (defender.source.flags.ownShieldActive!=null ? defender.source.flags.ownShieldActive
-                        : (defender.source.flags.ownShieldPercent!=null ? defender.source.flags.ownShieldPercent>0 : null));
+                Boolean shieldActive=defender.source.flags.ownShieldActive;
+                if(defender.shieldHp>=0)shieldActive=defender.shieldHp>0;
+                else if(shieldActive==null&&defender.source.flags.ownShieldPercent!=null)
+                    shieldActive=defender.source.flags.ownShieldPercent>0;
                 if(!projectile.bypassShield && shieldActive==null) {
                     events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
                             EventType.UNSUPPORTED_MECHANIC,"Shield state unknown; projectile damage channels unresolved."));

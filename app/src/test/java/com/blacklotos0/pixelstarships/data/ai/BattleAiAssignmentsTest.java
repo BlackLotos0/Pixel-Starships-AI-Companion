@@ -9,6 +9,23 @@ import java.util.*;
 import static org.junit.Assert.*;
 
 public class BattleAiAssignmentsTest {
+    @Test public void unknownShieldStateIsNotUnboxedAndKnownValuesTakePrecedence(){
+        assertNull(BattleAiAssignments.shieldState(null,null,null));
+        assertEquals(Boolean.FALSE,BattleAiAssignments.shieldState(null,null,false));
+        assertEquals(Boolean.TRUE,BattleAiAssignments.shieldState(null,30.0,false));
+        assertEquals(Boolean.FALSE,BattleAiAssignments.shieldState(0.0,30.0,true));
+    }
+    @Test public void unknownShieldDuringModeledImpactDoesNotThrow(){
+        BattleShipModel.Room gen=modelRoom("gen","Reactor",0,1,2,Collections.emptyList());
+        BattleShipModel.Room gun=new BattleShipModel.Room("room","Consumer","Other",2,1,0,1,1,1,2,null,10,10,1,
+            0,0.0,"target",new BattleShipModel.Weapon(1,0,1.0,0,1.0,"system",0),Collections.emptyList());
+        BattleShipModel a=new BattleShipModel("a","A",Arrays.asList(gen,gun),new BattleShipModel.BattleFlags(false,false,false,null,false),20.0);
+        BattleShipModel.Room target=modelRoom("target","Reactor",0,1,1,Collections.emptyList());
+        BattleShipModel b=new BattleShipModel("b","B",Collections.singletonList(target),new BattleShipModel.BattleFlags(false,null,false,false,false),20.0);
+        ShipBattleEngine.Result result=new ShipBattleEngine().simulate(a,b,1,50);
+        assertTrue(result.partial);
+        assertTrue(result.events.stream().anyMatch(e->e.message.contains("Shield state unknown")));
+    }
     private static JSONObject place(String name,int x)throws Exception{
         return new JSONObject().put("name",name).put("level",2).put("x",x).put("y",0);
     }

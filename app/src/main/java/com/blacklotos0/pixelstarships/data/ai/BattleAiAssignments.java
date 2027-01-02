@@ -88,5 +88,11 @@ public final class BattleAiAssignments {
         // Exact individual script replaces generic group fallback; never concatenate competing scripts.
         return exact.length()>0?exact:group;
     }
+    /** Nullable shield state, avoiding Java's mixed primitive/boxed ternary unboxing. */
+    public static Boolean shieldState(Double hp,Double percent,Boolean explicitlyActive){
+        if(hp!=null)return hp>0;
+        if(percent!=null)return percent>0;
+        return explicitlyActive;
+    }
     private BattleAiAssignments(){}
 }
