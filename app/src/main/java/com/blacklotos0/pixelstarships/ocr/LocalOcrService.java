@@ -16,8 +16,6 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URL;
-import javax.net.ssl.HttpsURLConnection;
 import java.security.MessageDigest;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -32,8 +30,6 @@ public final class LocalOcrService implements AutoCloseable {
     private static final long MAX_IMAGE_BYTES = 32L * 1024L * 1024L;
     private static final String ENG_SHA256 = "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2";
     private static final String RUS_SHA256 = "e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225";
-    private static final String ENG_URL = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/eng.traineddata";
-    private static final String RUS_URL = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/rus.traineddata";
     private static final int MAX_MODEL_BYTES = 5 * 1024 * 1024;
 
     private final Context context;
@@ -88,8 +84,8 @@ public final class LocalOcrService implements AutoCloseable {
         File base = new File(context.getFilesDir(), "tesseract");
         File tessdata = new File(base, "tessdata");
         if (!tessdata.exists() && !tessdata.mkdirs()) throw new IOException("Не удалось создать каталог Tesseract");
-        downloadVerifiedModel(ENG_URL, new File(tessdata, "eng.traineddata"), ENG_SHA256);
-        downloadVerifiedModel(RUS_URL, new File(tessdata, "rus.traineddata"), RUS_SHA256);
+        extractVerifiedModel("eng", new File(tessdata, "eng.traineddata"), ENG_SHA256);
+        extractVerifiedModel("rus", new File(tessdata, "rus.traineddata"), RUS_SHA256);
         TessBaseAPI api = new TessBaseAPI();
         boolean initialized = false;
         try {
@@ -103,30 +99,15 @@ public final class LocalOcrService implements AutoCloseable {
         }
     }
 
-    private void downloadVerifiedModel(String sourceUrl, File target, String expectedHash) throws Exception {
-        if (target.isFile() && expectedHash.equals(sha256(target))) return;
-        URL url = new URL(sourceUrl);
-        if (!"https".equalsIgnoreCase(url.getProtocol())
-                || !"raw.githubusercontent.com".equalsIgnoreCase(url.getHost())) {
-            throw new IOException("Недопустимый источник языковой модели Tesseract");
-        }
+    /** Models are part of the APK, including on a fresh install in airplane mode. */
+    private void extractVerifiedModel(String language, File target, String expectedHash) throws Exception {
+        if (target.isFile() && target.length() <= MAX_MODEL_BYTES && expectedHash.equals(sha256(target))) return;
         File temp = new File(target.getParentFile(), target.getName() + ".tmp");
-        if (temp.exists() && !temp.delete()) throw new IOException("Не удалось удалить временную модель");
-        HttpsURLConnection connection = (HttpsURLConnection) url.openConnection();
-        connection.setInstanceFollowRedirects(false);
-        connection.setConnectTimeout(15000);
-        connection.setReadTimeout(30000);
-        connection.setRequestMethod("GET");
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        long total = 0;
         try {
-            int status = connection.getResponseCode();
-            if (status != HttpsURLConnection.HTTP_OK) {
-                throw new IOException("Не удалось скачать языковую модель Tesseract (HTTP " + status + ")");
-            }
-            long declaredLength = connection.getContentLengthLong();
-            if (declaredLength > MAX_MODEL_BYTES) throw new IOException("Языковая модель превышает допустимый размер");
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            long total = 0;
-            try (InputStream in = connection.getInputStream(); FileOutputStream out = new FileOutputStream(temp)) {
+            try (InputStream in = context.getAssets().open("tessdata/" + language + ".traineddata");
+                 FileOutputStream out = new FileOutputStream(temp)) {
                 byte[] buffer = new byte[64 * 1024];
                 int count;
                 while ((count = in.read(buffer)) != -1) {
@@ -140,15 +121,13 @@ public final class LocalOcrService implements AutoCloseable {
             StringBuilder actualHash = new StringBuilder();
             for (byte value : digest.digest()) actualHash.append(String.format(Locale.ROOT, "%02x", value & 255));
             if (!expectedHash.contentEquals(actualHash)) {
-                throw new IOException("SHA-256 языковой модели не совпадает; файл отклонён");
+                throw new IOException("SHA-256 встроенной языковой модели не совпала; файл отклонён");
             }
-            if (target.exists() && !target.delete()) throw new IOException("Не удалось заменить языковую модель");
-            if (!temp.renameTo(target)) throw new IOException("Не удалось сохранить языковую модель");
-        } catch (Exception error) {
-            temp.delete();
-            throw error;
+            java.nio.file.Files.move(temp.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         } finally {
-            connection.disconnect();
+            java.nio.file.Files.deleteIfExists(temp.toPath());
         }
     }
 

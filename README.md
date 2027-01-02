@@ -53,7 +53,7 @@ When all four secrets are present, Android CI creates a signed release APK in ad
 
 The app bundles an official Pixel Starships crew snapshot containing 557 character designs and 34 collections, including English/Russian names and descriptions, base/final stats, ability data and sprite metadata. The catalogue is available offline. It does not claim that every design is currently recruitable. Update the snapshot with `python3 scripts/sync_official_crew_catalog.py` and validate it with `python3 scripts/validate_official_crew_catalog.py`.
 
-Screenshot recognition runs on-device through Tesseract4Android 4.9.0. English and Russian `tessdata_fast` models are downloaded from pinned upstream URLs, checked against SHA-256 hashes and cached in private app storage. The image is not uploaded to an OCR provider. Raw OCR text remains separate from reviewable JSON suggestions; OCR matching is conservative and nothing is applied automatically. Validate the OCR integration with `python3 scripts/validate_local_ocr_assets.py`.
+Screenshot recognition runs on-device through Tesseract4Android 4.9.0. English and Russian `tessdata_fast` 4.1.0 models are bundled in the APK under their Apache 2.0 license, checked against pinned SHA-256 hashes and extracted to private app storage. No first-launch internet connection is required. The image is not uploaded to an OCR provider. Raw OCR text remains separate from reviewable JSON suggestions; OCR matching is conservative and nothing is applied automatically. Validate the OCR integration with `python3 scripts/validate_local_ocr_assets.py`.
 
 ## Structured AI diagnostics
 

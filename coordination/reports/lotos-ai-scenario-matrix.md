@@ -1,0 +1,6 @@
+# Automatic 32-state goal matrix
+The AI optimizer now has a second independent mode: 32 synthetic what-if states formed from own shields active/inactive, enemy shields active/inactive, ability available/unavailable and current target HP 0/25/75/100 (destroyed iff zero). User selects an explicit binary goal axis and the desired catalogue action for its true/false branches plus an explicit hypothesis of pair compatibility. Unsupported predicates stay UNKNOWN. No actual game outcomes or mechanic verification are inferred.
+
+Search remains bounded to at most 50 distinct candidates, 500 evaluated variants and 500 ticks per state. Rank either worst-case-first or average, show all 32 scores, save separately only on user review. Worker supports interruption and ignores results after cancellation or activity destruction. Previous two-situation and continuous timeline paths remain unchanged.
+
+Local API35 Java compile, 47 JVM app tests and CoreSelfTest pass. New matrix regression confirms 32 distinct consistent states, goal split, explicit supported predicates and compatibility assumption, unknown preservation, robust two-row solution versus one-row alternatives, aggregate counts and max-size budget. One max-bound matrix search took 16.2 ms in cloud JVM, not phone performance. Android UI and build CI pending.

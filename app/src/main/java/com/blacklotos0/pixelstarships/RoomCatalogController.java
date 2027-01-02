@@ -381,7 +381,7 @@ private String formatRoomDetails(JSONObject room) {
             appendRoomDetail(details, "Залп", room, "volley");
             appendRoomDetail(details, "Задержка залпа", room, "volley_delay");
             appendRoomDetail(details, "Тип производства", room, "manufacture_type");
-            appendRoomDetail(details, "ID производимого отряда", room, "craft_design_id");
+            // Internal craft identifier remains in catalog data but not the ordinary UI.
             appendRoomDetail(details, "Вместимость производства", room, "manufacture_capacity");
             appendRoomDetail(details, "Короткое имя", room, "short_name");
             if (!room.optString("values", "").isEmpty()) {
@@ -476,7 +476,7 @@ private final class RoomCatalogAdapter extends BaseAdapter implements android.wi
                 JSONObject room = getItem(position);
                 row.setText(room.optString("name", "Отсек")
                         + "  •  " + room.optString("type", "тип не указан")
-                        + "  •  ID " + room.optString("id", "?"));
+                       );
                 row.setTextSize(15);
                 row.setPadding(dp(10), dp(12), dp(10), dp(12));
                 return row;

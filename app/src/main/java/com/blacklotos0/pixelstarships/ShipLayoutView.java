@@ -8,6 +8,8 @@ import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 
+import com.blacklotos0.pixelstarships.core.ShipHullGrid;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -17,14 +19,14 @@ final class ShipLayoutView extends View {
     }
 
     interface RoomMoveListener {
-        void onRoomMoved(int roomIndex, int column, int row);
+        void onRoomMoved(int roomIndex, int column, int row, boolean returnToInventory);
     }
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private JSONArray rooms = new JSONArray();
     private int columns = 10;
     private int rows = 8;
-    private String hullMask = "";
+    private ShipHullGrid hullGrid = new ShipHullGrid(10, 8, "");
     private CellListener listener;
     private RoomMoveListener moveListener;
     private int draggedRoom = -1;
@@ -35,6 +37,7 @@ final class ShipLayoutView extends View {
     private float downX;
     private float downY;
     private boolean moved;
+    private boolean dropOutside;
     private boolean panning;
     private boolean panned;
     private boolean pinching;
@@ -49,6 +52,8 @@ final class ShipLayoutView extends View {
         super(context);
         setMinimumHeight((int) (300 * getResources().getDisplayMetrics().density));
         setBackgroundColor(0xff101923);
+        setContentDescription("Сетка корабля");
+        setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         scaleDetector = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override public boolean onScale(ScaleGestureDetector detector) {
                 float oldCell = cellSize();
@@ -71,7 +76,7 @@ final class ShipLayoutView extends View {
     void setLayout(int columns, int rows, String hullMask, JSONArray rooms) {
         this.columns = columns;
         this.rows = rows;
-        this.hullMask = hullMask == null ? "" : hullMask;
+        this.hullGrid = new ShipHullGrid(columns, rows, hullMask);
         this.rooms = rooms;
         invalidate();
     }
@@ -95,9 +100,9 @@ final class ShipLayoutView extends View {
         paint.setStyle(Paint.Style.FILL);
         for (int y = 0; y < rows; y++) {
             for (int x = 0; x < columns; x++) {
-                boolean insideHull = hullMask.length() != columns * rows
-                        || hullMask.charAt(y * columns + x) == '1';
+                boolean insideHull = hullGrid.isPlayable(x, y);
                 if (insideHull) {
+                    paint.setColor(hullGrid.isExpansionCell(x, y) ? 0xff354958 : 0xff263746);
                     canvas.drawRect(
                             left + x * cell + 1,
                             top + y * cell + 1,
@@ -126,20 +131,17 @@ final class ShipLayoutView extends View {
         }
 
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(1);
-        paint.setColor(0xff6e8799);
-        for (int x = 0; x <= columns; x++) {
-            float px = left + x * cell;
-            canvas.drawLine(px, top, px, top + rows * cell, paint);
-        }
-        for (int y = 0; y <= rows; y++) {
-            float py = top + y * cell;
-            canvas.drawLine(left, py, left + columns * cell, py, paint);
-        }
+        hullGrid.forEachEdge((x1, y1, x2, y2, boundary) -> {
+            paint.setColor(boundary ? 0xff9eb8ca : 0xff6e8799);
+            paint.setStrokeWidth(boundary ? 2f : 1f);
+            canvas.drawLine(left + x1 * cell, top + y1 * cell,
+                    left + x2 * cell, top + y2 * cell, paint);
+        });
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0xffd5e0e8);
         paint.setTextSize(12 * getResources().getDisplayMetrics().density);
-        canvas.drawText("Перетащите отсек, чтобы переместить его", 8, getHeight() - 8, paint);
+        if(dropOutside&&draggedRoom>=0){paint.setColor(0xffffb74d);canvas.drawText("Отпустите — вернуть отсек в инвентарь",8,getHeight()-8,paint);}
+        else canvas.drawText(hullGrid.hasKnownMask() ? "Перетащите отсек; за корпусом — убрать" : "Свободная сетка: форма корпуса неизвестна", 8, getHeight() - 8, paint);
     }
 
     @Override
@@ -149,6 +151,7 @@ final class ShipLayoutView extends View {
         if (action == MotionEvent.ACTION_POINTER_DOWN || event.getPointerCount() > 1 || scaleDetector.isInProgress()) {
             pinching = true;
             draggedRoom = -1;
+            dropOutside = false;
             panning = false;
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) pinching = false;
             invalidate();
@@ -161,14 +164,15 @@ final class ShipLayoutView extends View {
         float cell = cellSize();
         float left = (getWidth() - columns * cell) / 2f + offsetX;
         float top = (getHeight() - rows * cell) / 2f + offsetY;
-        int column = (int) ((event.getX() - left) / cell);
-        int row = (int) ((event.getY() - top) / cell);
+        int column = (int) Math.floor((event.getX() - left) / cell);
+        int row = (int) Math.floor((event.getY() - top) / cell);
         switch (action) {
             case MotionEvent.ACTION_DOWN:
                 downX = event.getX();
                 downY = event.getY();
                 draggedRoom = roomAt(column, row);
                 moved = false;
+                dropOutside = false;
                 panned = false;
                 panning = draggedRoom < 0;
                 panStartOffsetX = offsetX;
@@ -191,6 +195,7 @@ final class ShipLayoutView extends View {
                         previewX = column - grabOffsetX;
                         previewY = row - grabOffsetY;
                         moved = moved || previewX != room.optInt("x") || previewY != room.optInt("y");
+                        dropOutside=ShipDropPolicy.returnToInventory(true,false,false,event.getX(),event.getY(),getWidth(),getHeight(),column,row,hullGrid);
                         invalidate();
                     }
                 } else if (panning && (Math.abs(event.getX() - downX) > dragThreshold
@@ -204,14 +209,21 @@ final class ShipLayoutView extends View {
             case MotionEvent.ACTION_UP:
                 if (draggedRoom >= 0) {
                     int movedRoom = draggedRoom;
-                    if (moved && moveListener != null) moveListener.onRoomMoved(movedRoom, previewX, previewY);
-                    else if (listener != null && column >= 0 && column < columns && row >= 0 && row < rows) {
+                    JSONObject room=rooms.optJSONObject(movedRoom);
+                    float threshold=6*getResources().getDisplayMetrics().density;
+                    boolean realDrag=moved||dropOutside||Math.abs(event.getX()-downX)>threshold||Math.abs(event.getY()-downY)>threshold;
+                    boolean outside=ShipDropPolicy.returnToInventory(realDrag,false,false,event.getX(),event.getY(),getWidth(),getHeight(),column,row,hullGrid);
+                    // Recompute from actual release, not the last MOVE event.
+                    final int targetX=column-grabOffsetX,targetY=row-grabOffsetY;
+                    draggedRoom = -1;dropOutside=false;
+                    if(realDrag&&moveListener!=null&&room!=null){
+                        if(outside||targetX!=room.optInt("x")||targetY!=room.optInt("y"))
+                            moveListener.onRoomMoved(movedRoom,targetX,targetY,outside);
+                    }else if(!realDrag&&listener != null && column >= 0 && column < columns && row >= 0 && row < rows) {
                         listener.onCellTapped(column, row);
                     }
-                    draggedRoom = -1;
                 } else if (!panned && listener != null && column >= 0 && column < columns && row >= 0 && row < rows) {
-                    int index = row * columns + column;
-                    if (hullMask.length() != columns * rows || hullMask.charAt(index) == '1') {
+                    if (hullGrid.isPlayable(column, row)) {
                         listener.onCellTapped(column, row);
                     }
                 }
@@ -221,6 +233,7 @@ final class ShipLayoutView extends View {
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 draggedRoom = -1;
+                dropOutside = false;
                 panning = false;
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 invalidate();

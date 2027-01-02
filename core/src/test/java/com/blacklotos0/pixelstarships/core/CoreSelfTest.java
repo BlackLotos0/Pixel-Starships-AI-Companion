@@ -8,14 +8,28 @@ import java.util.Map;
 import java.util.List;
 
 public final class CoreSelfTest {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         parsesVerifiedRoomDimensions();
         validatesShipPlacementGeometry();
+        ShipHullGridTest.main(args);
+        TrainingOutboxPolicyTest.main(args);
+        AiSchedulePreviewTest.main(args);
+        BattleSimulatorPerfTest.main(args);
+        AiVariantOptimizerTest.main(args);
+        AiObjectiveEstimatorTest.main(args);
+        AiConditionCoverageTest.main(args);
+        AiScenarioMatrixTest.main(args);
+        CrossRoomAiAuditTest.main(args);
+        ConfirmedBattleEvidenceTest.main(args);
+        AiEvolutionSearchTest.main(args);
+        ResearchLabTest.main(args);
+        ShipBattleMetricsTest.main(args);
         calculatesOnlyVerifiedEnergyLevels();
         analyzesCatalogCodesWithoutNumericIds();
         gatesAiExecutionOnVerifiedSemantics();
         checksResearchAvailabilityAgainstProfile();
         detectsRepeatedAndConflictingConditions();
+        diagnosesStaticRisksWithoutClaimingRuntime();
         countsWinsAndLossesForExactScenario();
         diagnosesNamedScenarioByPersistedKey();
         separatesNamedScenarioCommandVersions();
@@ -173,6 +187,23 @@ public final class CoreSelfTest {
         List<String> findings = analyzer.analyze(rules, Collections.emptyList()).getFindings();
         require(contains(findings, "конфликт действий"), "expected different actions for repeated condition");
         require(contains(findings, "точная пара"), "expected exact duplicate pair detection");
+    }
+
+    private static void diagnosesStaticRisksWithoutClaimingRuntime() {
+        AiRuleCatalog catalogue = new AiRuleCatalog(Arrays.asList(
+                new AiRuleCatalog.Entry("C001","condition","None","","-"),
+                new AiRuleCatalog.Entry("C002","condition","Target Room Destroyed","","-"),
+                new AiRuleCatalog.Entry("A001","action","Set Maximum Power","","-"),
+                new AiRuleCatalog.Entry("A002","action","Decrease Power By 1","","-"),
+                new AiRuleCatalog.Entry("A003","action","Target Another Room","","-")));
+        List<StrategyAnalyzer.Rule> rows=Arrays.asList(
+                new StrategyAnalyzer.Rule("C001","None","A001","Set Maximum Power"),
+                new StrategyAnalyzer.Rule("C002","Target Room Destroyed","A002","Decrease Power By 1"),
+                new StrategyAnalyzer.Rule("C002","Target Room Destroyed","A003","Target Another Room"));
+        List<StrategyAnalyzer.Diagnostic> findings=new StrategyAnalyzer(catalogue).analyze(catalogue,rows,0,0);
+        for (String code:Arrays.asList("UNCONDITIONAL_POWER_RISK","MULTIPLE_POWER_SETTERS","SAME_CATEGORY_RETARGET_RISK","TARGET_CONTEXT_UNSPECIFIED"))
+            require(findings.stream().anyMatch(d->code.equals(d.getCode())&&d.getSeverity()!=StrategyAnalyzer.Severity.ERROR),"Expected conservative static risk "+code);
+        require(findings.stream().noneMatch(d->d.getSeverity()==StrategyAnalyzer.Severity.ERROR),"Known structural risk incorrectly invalidated script");
     }
 
     private static void countsWinsAndLossesForExactScenario() {
@@ -977,6 +1008,18 @@ public final class CoreSelfTest {
         BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(target),
                 new BattleShipModel.BattleFlags(null, false, false, false, false));
         ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 2, 50);
+        ShipBattleEngine.Result limited = new ShipBattleEngine().simulate(attacker, defender, 2, 50, 1);
+        require(limited.events.size()==1 && limited.totalEvents==result.events.size()
+                        && limited.ticksRun==result.ticksRun
+                        && java.util.Objects.equals(limited.winnerShipId,result.winnerShipId),
+                "Bounded log preserves simulation outcome/count");
+        boolean cancelled = false;
+        try {
+            Thread.currentThread().interrupt();
+            new ShipBattleEngine().simulate(attacker, defender, 2, 50, 1);
+        } catch (java.util.concurrent.CancellationException expected) { cancelled = true; }
+        finally { Thread.interrupted(); }
+        require(cancelled, "Interrupted simulation should cancel");
         require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED
                         && e.message.contains("AP damage 5.0") && e.message.contains("target HP 95.0")),
                 "AP damage must bypass adjacent armor without applying System Damage reduction");

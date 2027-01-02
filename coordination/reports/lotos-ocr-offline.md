@@ -1,0 +1,2 @@
+# First-launch offline OCR
+Replaced runtime download with checksum-verified packaged models from existing pinned 4.1.0 upstream sources. Bundle license and both exact checksums validated locally. Removed unused legacy downloader in MainActivity. UI explains Russian and English are available without internet from first launch. Android Java compile checked; actual APK packaging and fresh-install airplane-mode recognition remain pending.

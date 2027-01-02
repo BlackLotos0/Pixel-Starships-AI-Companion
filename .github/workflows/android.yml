@@ -64,6 +64,23 @@ jobs:
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
+      # GitHub runner logs showed /dev/kvm present but the runner user lacked
+      # access. Grant only this ephemeral runner user device access if possible.
+      - name: Prepare Android emulator hardware acceleration
+        shell: bash
+        run: |
+          if [[ -c /dev/kvm && ! -w /dev/kvm ]]; then
+            if sudo chown "$(id -u):$(id -g)" /dev/kvm && sudo chmod u+rw /dev/kvm; then
+              echo "KVM is accessible to the runner."
+            else
+              echo "::warning::Unable to enable KVM; the smoke test still has to pass."
+            fi
+          fi
+          ls -l /dev/kvm || true
+          if [[ -x "$ANDROID_HOME/emulator/emulator" ]]; then
+            "$ANDROID_HOME/emulator/emulator" -accel-check || true
+          fi
+
       - name: Install and launch APK on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         timeout-minutes: 15
@@ -71,13 +88,14 @@ jobs:
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 28
-          target: google_apis
+          target: default
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -no-audio -no-boot-anim -camera-back none -no-snapshot -gpu swiftshader_indirect
           disable-animations: true
           emulator-boot-timeout: 600
-          script: bash .github/scripts/android-emulator-smoke.sh
+          script: |
+            bash .github/scripts/android-emulator-smoke.sh && python3 .github/scripts/android-functional-smoke.py
 
       - name: Publish public debug APK download
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

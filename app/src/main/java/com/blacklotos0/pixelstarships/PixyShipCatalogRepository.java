@@ -56,13 +56,18 @@ void fetchShipCatalog(
                             output.getFD().sync();
                         }
                         activity.runOnUiThread(() -> {
+                            int oldPosition = spinner.getSelectedItemPosition();
                             for (int i = 0; i < ships.length(); i++) {
                                 JSONObject hull = ships.optJSONObject(i);
                                 if (hull != null) upsertHull(hullItems, hullLabels, hull);
                             }
-                            spinner.setAdapter(new ArrayAdapter<>(
-                                    activity, android.R.layout.simple_spinner_dropdown_item, hullLabels
-                            ));
+                            if (spinner.getAdapter() instanceof ArrayAdapter) {
+                                ((ArrayAdapter<?>) spinner.getAdapter()).notifyDataSetChanged();
+                            } else {
+                                spinner.setAdapter(new ArrayAdapter<>(
+                                        activity, android.R.layout.simple_spinner_dropdown_item, hullLabels));
+                            }
+                            if (oldPosition >= 0 && oldPosition < hullItems.size()) spinner.setSelection(oldPosition);
                             status.setText("Список корпусов PixyShip обновлён. Макеты сохраняются локально по профилям.");
                         });
                     } catch (Exception error) {
@@ -98,7 +103,7 @@ private static void upsertHull(List<JSONObject> hulls, List<String> labels, JSON
 
  private static String hullLabel(JSONObject hull) {
                  return hull.optString("name", "Корпус") + " • ур. " + hull.optInt("level", 1)
-                         + " • ID " + hull.optString("id");
+                         + " • " + hull.optInt("columns",0) + "×" + hull.optInt("rows",0);
      }
 
 private static JSONArray parseCatalogMap(byte[] bytes, String catalogKey) throws JSONException {

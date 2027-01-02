@@ -36,6 +36,9 @@ public final class StrategyAnalyzer {
         Map<String, Set<String>> actionsByCondition = new HashMap<>();
         Set<String> exactPairs = new HashSet<>();
         boolean hasUnverifiedSemantics = false;
+        int powerSetters = 0;
+        boolean hasExplicitTargetSelection = false;
+        List<Integer> targetDependentLines = new ArrayList<>();
 
         if (safeRules.isEmpty()) {
             add(findings, "EMPTY_SCRIPT", Severity.INFO, 0,
@@ -108,6 +111,21 @@ public final class StrategyAnalyzer {
             }
             actionsForCondition.add(action.getId());
 
+            String actionName = action.getNameEn();
+            String conditionName = condition.getNameEn();
+            if (actionName.startsWith("Target Enemy ") || actionName.startsWith("Target Own ") ||
+                    actionName.startsWith("Target Friendly ")) hasExplicitTargetSelection = true;
+            if (conditionName.startsWith("Target Room ")) targetDependentLines.add(line);
+            if (actionName.contains("Power") && (actionName.startsWith("Set ") ||
+                    actionName.startsWith("Increase ") || actionName.startsWith("Decrease "))) {
+                powerSetters++;
+                if ("None".equals(conditionName)) add(findings, "UNCONDITIONAL_POWER_RISK", Severity.WARNING, line,
+                        "Строка " + line + ": постоянная настройка энергии с условием None может конфликтовать с другими настройками. Проверьте последовательность, это риск, а не доказанный сбой.");
+            }
+            if ("Target Another Room".equals(actionName)) {
+                add(findings, "SAME_CATEGORY_RETARGET_RISK", Severity.WARNING, line,
+                        "Строка " + line + ": по наблюдениям пользователя Target Another Room выбирает другую комнату той же категории; если альтернативы нет, может сохранить прежнюю цель. Совместимость зависит от ситуации.");
+            }
             if (action.getNameEn().startsWith("Skip Next ")) {
                 if (i + 1 < safeRules.size()) {
                     add(findings, "SKIP_NEXT_ADJACENT_RULE", Severity.INFO, line,
@@ -122,6 +140,12 @@ public final class StrategyAnalyzer {
             }
         }
 
+        if (powerSetters > 1) add(findings, "MULTIPLE_POWER_SETTERS", Severity.WARNING, 0,
+                "В сценарии несколько настроек мощности (" + powerSetters + "). Проверьте, не отменяют ли они друг друга в конкретных состояниях; это не доказанная ошибка.");
+        if (!hasExplicitTargetSelection) for (int line : targetDependentLines) {
+            add(findings, "TARGET_CONTEXT_UNSPECIFIED", Severity.INFO, line,
+                    "Строка " + line + ": условие относится к текущей цели; явный выбор цели в этом сценарии не обнаружен. Цель могла быть назначена вне сценария, поэтому результат неизвестен.");
+        }
         add(findings, "CATALOG_SUMMARY", Severity.INFO, 0,
                 "Локальный каталог: " + catalog.conditionCount() + " условий и "
                         + catalog.actionCount() + " действий. Коды C/A — индексы справочника, не игровые ID.");

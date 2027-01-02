@@ -14,6 +14,8 @@ final class RoomLimitPolicy {
     static int limitFor(int hullLevel, String roomName) {
         String key = canonical(roomName);
         if (key.isEmpty()) return -1;
+        // Owner-confirmed across the ship editor: at most one Tactical Nuke Launcher.
+        if ("tactical nuke launcher".equals(key)) return 1;
         if (hullLevel == 12) return hull12().containsKey(key) ? hull12().get(key) : -1;
         if (hullLevel == 14) {
             if ("plasma discharger".equals(key)) return 3;
@@ -49,29 +51,31 @@ final class RoomLimitPolicy {
         for (int i = 0; i < placements.length(); i++) {
             JSONObject item = placements.optJSONObject(i);
             if (item == null) continue;
-            String message = violation(placements, hullLevel, item.optString("name", ""));
-            if (message != null) return message;
+            String name = item.optString("name", "");
+            int limit = limitFor(hullLevel, name);
+            int current = count(placements, name);
+            if (limit >= 0 && current > limit) return "Лимит для «" + name + "» на корпусе Lv" + hullLevel
+                    + " превышен: " + current + "/" + limit + ".";
         }
         return null;
     }
 
     static String summary(JSONArray placements, int hullLevel) {
-        if (hullLevel != 12 && hullLevel != 14)
-            return "Лимиты отсеков для Hull " + (hullLevel > 0 ? "Lv" + hullLevel : "неизвестного уровня")
-                    + " пока не подтверждены; размещение не ограничивается догадками.";
-        Map<String, Integer> limits = hullLevel == 12 ? hull12() : hull14();
+        Map<String, Integer> limits = hullLevel == 12 ? hull12() : hullLevel == 14 ? hull14() : new LinkedHashMap<>();
+        limits.put("tactical nuke launcher", 1);
         StringBuilder result = new StringBuilder("Лимиты Hull Lv").append(hullLevel).append(": ");
         boolean first = true;
         for (Map.Entry<String, Integer> entry : limits.entrySet()) {
             int used = count(placements, entry.getKey());
-            if (used == 0) continue;
+            if (used == 0 && !"tactical nuke launcher".equals(entry.getKey())) continue;
             if (!first) result.append("; ");
             result.append(entry.getKey()).append(' ').append(used).append('/').append(entry.getValue());
             first = false;
         }
         if (first) result.append("пока нет отсеков с заданным лимитом");
-        if (hullLevel == 14) result.append(". Подтверждены Plasma Discharger=3, Missile Pod=3 и Small Weapons Platform=2; остальные лимиты неизвестны");
-        else result.append(". Основа: предоставленный список Hull 12; привязка к фракции/корпусу требует проверки");
+        if (hullLevel == 14) result.append(". Подтверждены Plasma Discharger=3, Missile Pod=3, Small Weapons Platform=2 и Tactical Nuke Launcher=1; остальные лимиты неизвестны");
+        else if (hullLevel == 12) result.append(". Основа: предоставленный список Hull 12; привязка к фракции/корпусу требует проверки");
+        else result.append(". Другие лимиты для этого корпуса не подтверждены.");
         return result.toString();
     }
 
@@ -111,6 +115,10 @@ final class RoomLimitPolicy {
         String value = name.trim().toLowerCase(Locale.ROOT).replace('_', ' ').replace('-', ' ');
         value = value.replaceAll("\\s+", " ");
         if ("armour".equals(value)) return "armor";
+        if ("tactical nuclear launcher".equals(value) || "tactical nuclear launch".equals(value)
+                || "tactical nuke launcher".equals(value) || "тпу".equals(value) || "тнл".equals(value)
+                || "тактическая ядерная пусковая установка".equals(value) || "тактическая ядерная установка".equals(value))
+            return "tactical nuke launcher";
         if ("nuclear".equals(value) || "hwacha".equals(value)) return "superweapon";
         if ("missile pod launcher".equals(value)) return "missile pod";
         return value;

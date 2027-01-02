@@ -1,0 +1,3 @@
+# Emulator smoke test
+Input: PR #39 head 14d04c30858267d122d4b8ceba17e8d072e7c0cb. [Android CI 52602554482](https://github.com/BlackLotos0/Pixel-Starships-AI-Companion/actions/runs/52602554482) passed core, unit tests, debug APK build, signature and metadata checks. Install timed out after 60 seconds; MainActivity had not been launched. No app crash established.
+The smoke script now waits for PackageManager, bounds adb calls, gives installation 180 seconds, requires successful activity start and stable PID, and checks only Companion crash/ANR events. Mock-ADB scenarios (8) pass, bash syntax passes. Actual emulator run remains a separate CI gate. No Android workflow edits or public APK releases.

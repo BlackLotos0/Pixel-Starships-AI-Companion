@@ -60,7 +60,8 @@ public final class CrewCatalogRepository {
         }
     }
 
-    public CrewCatalog parse(String json) throws JSONException {
+    public CrewCatalog parse(String json) throws JSONException {return parseCatalog(json);}
+    public static CrewCatalog parseCatalog(String json) throws JSONException {
         if (json == null || json.trim().isEmpty()) throw new IllegalArgumentException("Crew catalog JSON is empty");
         JSONObject root = new JSONObject(json);
         JSONObject metadataObject = root.getJSONObject("metadata");
