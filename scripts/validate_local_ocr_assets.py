@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Validate pinned offline Tesseract model sources and Android local-OCR integration."""
 from pathlib import Path
+import hashlib
 
 ROOT = Path(__file__).resolve().parents[1]
 service = (ROOT / "app/src/main/java/com/blacklotos0/pixelstarships/ocr/LocalOcrService.java").read_text(encoding="utf-8")
@@ -11,14 +12,19 @@ expected = {
             "e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225"),
 }
 for language, (url, digest) in expected.items():
-    if url not in service or digest not in service:
-        raise SystemExit(f"Missing pinned {language} model URL or SHA-256")
-    print(f"OK pinned {language} model source and checksum")
-
-if "raw.githubusercontent.com" not in service:
-    raise SystemExit("Model downloads are not restricted to the expected HTTPS host")
-if "MAX_MODEL_BYTES" not in service or "setInstanceFollowRedirects(false)" not in service:
-    raise SystemExit("Model download size/redirect safeguards are missing")
+    asset = ROOT / "app/src/main/assets/tessdata" / f"{language}.traineddata"
+    if not asset.is_file() or asset.stat().st_size > 5 * 1024 * 1024:
+        raise SystemExit(f"Missing or oversized bundled {language} model")
+    if hashlib.sha256(asset.read_bytes()).hexdigest() != digest or digest not in service:
+        raise SystemExit(f"Incorrect {language} checksum")
+    print(f"OK bundled {language} model SHA-256: {digest}")
+if "getAssets().open" not in service or "MAX_MODEL_BYTES" not in service or "ATOMIC_MOVE" not in service:
+    raise SystemExit("Model extraction/hash/atomic safeguards missing")
+if "HttpURLConnection" in service or "new URL(" in service:
+    raise SystemExit("Runtime OCR depends on the network")
+bundled_license = ROOT / "app/src/main/assets/tessdata/LICENSE.txt"
+if not bundled_license.is_file() or "Apache License" not in bundled_license.read_text():
+    raise SystemExit("Missing bundled licensed-model notice")
 for license_path in (
     ROOT / "licenses/TESSDATA_FAST_LICENSE.txt",
     ROOT / "licenses/TESSERACT4ANDROID_LICENSE.txt",
@@ -42,4 +48,4 @@ gradle = (ROOT / "app/build.gradle").read_text(encoding="utf-8")
 settings = (ROOT / "settings.gradle").read_text(encoding="utf-8")
 if "tesseract4android-openmp:4.9.0" not in gradle or "jitpack.io" not in settings:
     raise SystemExit("Pinned Tesseract dependency or JitPack repository is missing")
-print("OK local OCR integration and download safeguards")
+print("OK local OCR integration and bundled-model safeguards")
