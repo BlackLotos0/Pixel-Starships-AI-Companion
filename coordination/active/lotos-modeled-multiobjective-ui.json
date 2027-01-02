@@ -8,7 +8,9 @@
     "app/src/main/java/com/blacklotos0/pixelstarships/MainActivity.java",
     "app/src/main/java/com/blacklotos0/pixelstarships/SimulatorController.java",
     "core/src/test/java/com/blacklotos0/pixelstarships/core/CoreSelfTest.java",
-    "coordination/reports/lotos-modeled-multiobjective-ui.md"
+    "coordination/reports/lotos-modeled-multiobjective-ui.md",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/ShipBattleEngine.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/ShipBattleMetricsTest.java"
   ],
   "exclusive_actions": [],
   "status": "active"
