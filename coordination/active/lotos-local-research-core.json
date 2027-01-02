@@ -1,0 +1,12 @@
+{
+  "id": "lotos-local-research-core",
+  "title": "Versioned local research lab core",
+  "goal": "Independent local experiment and manually supplied observation revision journal; report evidence counts and conflicting results without inferred game confirmation or repository sync.",
+  "paths": [
+    "coordination/active/lotos-local-research-core.json",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/ResearchLab.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/ResearchLabTest.java"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
