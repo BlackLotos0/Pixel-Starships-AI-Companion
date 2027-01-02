@@ -1,0 +1,12 @@
+{
+  "id": "lotos-ship-battle-aggregate-metrics",
+  "title": "Modeled battle aggregate metrics independent of log retention",
+  "goal": "Detached PR40 9e7d3bb isolated ShipBattleEngine Result/metrics/EventLog construction and terminal return hunks plus new standalone test; no changes to game rules, damage mechanics or other agents' branches. Existing gpt6-tz-crew-learning overlap strictly limited to additive result metrics and event aggregate counters; parent integrates exact hunks only. No app branch push.",
+  "paths": [
+    "coordination/active/lotos-ship-battle-aggregate-metrics.json",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/ShipBattleEngine.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/ShipBattleMetricsTest.java"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
