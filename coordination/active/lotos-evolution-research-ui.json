@@ -14,7 +14,12 @@
     "app/src/test/java/com/blacklotos0/pixelstarships/data/ai/ResearchLabStoreTest.java",
     "app/src/main/java/com/blacklotos0/pixelstarships/AiResearchController.java",
     "app/src/main/java/com/blacklotos0/pixelstarships/AiEditorController.java",
-    "coordination/reports/lotos-evolution-research-ui.md"
+    "coordination/reports/lotos-evolution-research-ui.md",
+    "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/CrewAiStore.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/CrewAiWorkbench.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/data/ai/CrewAiStoreTest.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/MainActivity.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/ui/crew/CrewCatalogController.java"
   ],
   "exclusive_actions": [],
   "status": "active"
