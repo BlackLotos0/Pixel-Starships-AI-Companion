@@ -204,6 +204,21 @@ public class EnergyManagerTest {
         assertEquals(Integer.valueOf(0),drone.attackerMetrics.rooms.get(2).plannedPower);
         assertEquals(Integer.valueOf(5),drone.attackerMetrics.rooms.get(3).plannedPower);
     }
+    @Test public void shieldBreakPairIsPreservedAfterPrimaryDefence(){
+        for(String name:Arrays.asList("EMP Cannon","Gamma Beam Emitter","Photon Phaser"))
+            assertTrue(EnergyManager.strategicRoom(name,EnergyManager.Strategy.SHIELD_BREAK));
+        assertFalse(EnergyManager.strategicRoom("Ion Cannon",EnergyManager.Strategy.SHIELD_BREAK));
+        BattleShipModel a=ship("A",Arrays.asList(reactor(15,10,10),load("Shield Capacitor",5,10,5),
+            load("EMP Cannon",5,10,5),load("Gamma Beam Emitter",5,10,5),load("Missile Launcher",5,10,5)));
+        ShipBattleEngine.Result result=new ShipBattleEngine().simulate(a,ship("B",Collections.singletonList(reactor(1,10,10))),1,0,
+            EnergyManager.Mode.STRICT,false,true,EnergyManager.Strategy.SHIELD_BREAK,EnergyManager.Strategy.PRIORITY);
+        assertEquals(Long.valueOf(20),last(result).demand);
+        assertEquals(Long.valueOf(15),last(result).plannedDemand);
+        assertEquals(Integer.valueOf(5),result.attackerMetrics.rooms.get(1).plannedPower);
+        assertEquals(Integer.valueOf(5),result.attackerMetrics.rooms.get(2).plannedPower);
+        assertEquals(Integer.valueOf(5),result.attackerMetrics.rooms.get(3).plannedPower);
+        assertEquals(Integer.valueOf(0),result.attackerMetrics.rooms.get(4).plannedPower);
+    }
     @Test public void advisorSavesCoolingAndReadyBeforeSpreadingChargingCuts(){
         List<EnergyManager.Request> req=Arrays.asList(
             new EnergyManager.Request("shield",3,1,EnergyManager.State.UNKNOWN,true),

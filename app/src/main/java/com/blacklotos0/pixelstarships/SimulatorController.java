@@ -118,7 +118,7 @@ final class SimulatorController {
         energyPlannerInput=addBattleStateSpinner(page,"AI-координатор энергобюджета",new String[]{
             "Автоматически подгонять запросы к доступной энергии",
             "Отключить для сравнения исходных AI"});
-        String[] strategies={"По настроенным Priority","Ракетный билд","Дроновый билд","Прямой огонь"};
+        String[] strategies={"По настроенным Priority","Ракетный билд","Дроновый билд","Прямой огонь","Пробой щита / ЭМИ + гамма"};
         ownStrategyInput=addBattleStateSpinner(page,"Стратегия вашего корабля",strategies);
         enemyStrategyInput=addBattleStateSpinner(page,"Стратегия противника",strategies);
         shipBattleButton = host.addButton(page, "Запустить симуляцию двух кораблей");
@@ -254,7 +254,7 @@ final class SimulatorController {
         return index>=0&&index<EnergyManager.Strategy.values().length?EnergyManager.Strategy.values()[index]:EnergyManager.Strategy.PRIORITY;
     }
     private static String strategyLabel(EnergyManager.Strategy strategy){
-        switch(strategy){case MISSILES:return "ракетный билд";case DRONES:return "дроновый билд";case DIRECT:return "прямой огонь";default:return "заданные Priority";}
+        switch(strategy){case MISSILES:return "ракетный билд";case DRONES:return "дроновый билд";case DIRECT:return "прямой огонь";case SHIELD_BREAK:return "пробой щита / ЭМИ + гамма";default:return "заданные Priority";}
     }
     private boolean energyPlanner(){return energyPlannerInput==null||energyPlannerInput.getSelectedItemPosition()==0;}
     private boolean uncappedEnergyHypothesis(){return energyModelInput!=null&&energyModelInput.getSelectedItemPosition()==2;}

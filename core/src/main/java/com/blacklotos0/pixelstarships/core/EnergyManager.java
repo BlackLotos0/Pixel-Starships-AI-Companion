@@ -94,13 +94,17 @@ public final class EnergyManager {
             n.contains("point defense")||n.contains("point defence")||n.contains("flak");
     }
     /** Explicit build strategy. PRIORITY keeps the supplied room ranks; no inferred build. */
-    public enum Strategy { PRIORITY, MISSILES, DRONES, DIRECT }
+    public enum Strategy { PRIORITY, MISSILES, DRONES, DIRECT, SHIELD_BREAK }
     public static boolean strategicRoom(String label,Strategy strategy){
         if(label==null||strategy==null||primaryDefence(label))return false;
         String n=label.toLowerCase(Locale.ROOT).replace('-',' ');
         switch(strategy){
             case MISSILES:return n.contains("missile")||n.contains("rocket")||n.contains("torpedo");
             case DRONES:return n.contains("hangar")||n.contains("starport")||n.contains("drone")||n.contains("craft");
+            // Maintainer-confirmed tactical pair: EMP Cannon to strip shield / disrupt reload,
+            // Gamma Beam Emitter against crew; Photon Phaser is also a shield-oriented room.
+            // This is a power selection rule only, not a damage or EMP-duration formula.
+            case SHIELD_BREAK:return n.trim().equals("emp cannon")||n.trim().equals("gamma beam emitter")||n.trim().equals("photon phaser");
             case DIRECT:return n.contains("laser")||n.contains("cannon")||n.contains("phaser")||n.contains("railgun")||
                 n.contains("coilgun")||n.contains("bolter")||n.contains("blaster")||n.contains("beam")||n.contains("disruptor");
             default:return false;
