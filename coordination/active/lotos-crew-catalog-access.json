@@ -7,7 +7,10 @@
     "app/src/main/java/com/blacklotos0/pixelstarships/MainActivity.java",
     "app/src/main/java/com/blacklotos0/pixelstarships/ui/crew/CrewCatalogController.java",
     "app/src/main/java/com/blacklotos0/pixelstarships/SimulatorController.java",
-    "coordination/reports/lotos-crew-catalog-access.md"
+    "coordination/reports/lotos-crew-catalog-access.md",
+    "app/src/main/java/com/blacklotos0/pixelstarships/data/crew/CrewCatalogRepository.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/data/crew/CrewCatalogRepositoryTest.java",
+    ".github/scripts/android-functional-smoke.py"
   ],
   "exclusive_actions": [],
   "status": "active"
