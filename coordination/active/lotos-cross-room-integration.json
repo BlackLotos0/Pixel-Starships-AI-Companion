@@ -9,7 +9,8 @@
     "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/ShipAiCoordination.java",
     "app/src/test/java/com/blacklotos0/pixelstarships/data/ai/ShipAiCoordinationTest.java",
     "app/src/main/java/com/blacklotos0/pixelstarships/AiEditorController.java",
-    "coordination/reports/lotos-cross-room-integration.md"
+    "coordination/reports/lotos-cross-room-integration.md",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/CoreSelfTest.java"
   ],
   "exclusive_actions": [],
   "status": "active"
