@@ -927,7 +927,7 @@ private static void upsertHull(List<JSONObject> hulls, List<String> labels, JSON
 
  private static String hullLabel(JSONObject hull) {
                  return hull.optString("name", "Корпус") + " • ур. " + hull.optInt("level", 1)
-                         + " • ID " + hull.optString("id");
+                         + " • " + hull.optInt("columns",0) + "×" + hull.optInt("rows",0);
      }
 
 private static List<Integer> availableRoomLevels(JSONObject room) {

@@ -23,8 +23,10 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.Future;
 
 /** Lazy, disk-cached loader for official character-part sprite sheets. */
 public final class CrewPortraitLoader implements AutoCloseable {
@@ -36,7 +38,12 @@ public final class CrewPortraitLoader implements AutoCloseable {
 
     private final Context appContext;
     private final CrewCatalog catalog;
-    private final ExecutorService executor = Executors.newFixedThreadPool(2);
+    private final ThreadPoolExecutor executor = new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(1),new ThreadPoolExecutor.DiscardOldestPolicy());
+    private Future<?> pending;
+    private volatile long generation;
+    private volatile boolean closed;
+    private static final long MAX_CROP_PIXELS=1024L*1024L;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     public CrewPortraitLoader(Context context, CrewCatalog catalog) {
@@ -45,12 +52,17 @@ public final class CrewPortraitLoader implements AutoCloseable {
         this.catalog = catalog;
     }
 
-    public void loadParts(CrewDesign design, Callback callback) {
+    public synchronized void loadParts(CrewDesign design, Callback callback) {
         if (design == null || callback == null) throw new IllegalArgumentException("Crew design and callback are required");
-        executor.execute(() -> {
+        if(closed)return;
+        final long request=++generation;
+        if(pending!=null)pending.cancel(true);
+        executor.getQueue().clear();
+        pending=executor.submit(() -> {
             List<LoadedPart> loaded = new ArrayList<>();
             List<String> errors = new ArrayList<>();
             for (CrewPart part : design.getParts()) {
+                if(closed || request!=generation || Thread.currentThread().isInterrupted())break;
                 String spriteId = part.getStandardSpriteId();
                 if (spriteId == null || spriteId.isEmpty() || "0".equals(spriteId)) continue;
                 CrewSprite sprite = catalog.getSprite(spriteId);
@@ -72,11 +84,22 @@ public final class CrewPortraitLoader implements AutoCloseable {
                     errors.add(error.getMessage() == null ? "Ошибка загрузки изображения" : error.getMessage());
                 }
             }
-            mainHandler.post(() -> callback.onLoaded(loaded, errors));
+            if(closed || request!=generation || Thread.currentThread().isInterrupted()){
+                recycle(loaded);return;
+            }
+            mainHandler.post(() -> {
+                if(closed || request!=generation){recycle(loaded);return;}
+                callback.onLoaded(loaded, errors);
+            });
         });
     }
 
+    private static void recycle(List<LoadedPart> parts) {
+        for(LoadedPart part:parts)if(!part.bitmap.isRecycled())part.bitmap.recycle();
+    }
     private Bitmap loadCrop(CrewSprite sprite, CrewFile file) throws Exception {
+        if(sprite.getWidth()<1||sprite.getHeight()<1||(long)sprite.getWidth()*sprite.getHeight()>MAX_CROP_PIXELS)
+            throw new IllegalArgumentException("Размер спрайта превышает предел");
         File sheet = cachedFile(file.getAwsFilename());
         if (!sheet.isFile() || sheet.length() == 0) download(sprite.getImageUrl(), sheet);
         BitmapRegionDecoder decoder = null;
@@ -115,13 +138,14 @@ public final class CrewPortraitLoader implements AutoCloseable {
         return target;
     }
 
-    private synchronized void download(String imageUrl, File destination) throws Exception {
+    private void download(String imageUrl, File destination) throws Exception {
         if (destination.isFile() && destination.length() > 0) return;
         if (imageUrl == null || !imageUrl.startsWith("https://pixelstarships.s3.amazonaws.com/")) {
             throw new IllegalArgumentException("Refusing non-official sprite URL");
         }
-        File temporary = new File(destination.getParentFile(), destination.getName() + ".tmp");
+        File temporary = File.createTempFile("sprite-", ".tmp", destination.getParentFile());
         HttpURLConnection connection = (HttpURLConnection) new URL(imageUrl).openConnection();
+        connection.setInstanceFollowRedirects(false);
         connection.setRequestMethod("GET");
         connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
         connection.setReadTimeout(READ_TIMEOUT_MS);
@@ -165,8 +189,11 @@ public final class CrewPortraitLoader implements AutoCloseable {
     }
 
     @Override
-    public void close() {
-        executor.shutdown();
+    public synchronized void close() {
+        closed=true;generation++;
+        if(pending!=null)pending.cancel(true);
+        executor.getQueue().clear();
+        executor.shutdownNow();
     }
 
     public static int getDisplayScale() { return DISPLAY_SCALE; }

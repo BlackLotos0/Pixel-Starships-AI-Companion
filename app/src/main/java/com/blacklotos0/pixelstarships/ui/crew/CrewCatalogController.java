@@ -59,6 +59,8 @@ public final class CrewCatalogController implements AutoCloseable {
     private CrewListAdapter adapter;
     private CrewDesign currentSelection;
     private volatile boolean closed;
+    private final android.os.Handler filterHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable pendingFilter=() -> { if(!closed) refreshList(); };
 
     private final List<String> rarityValues = new ArrayList<>();
     private final List<CollectionOption> collectionOptions = new ArrayList<>();
@@ -95,7 +97,7 @@ public final class CrewCatalogController implements AutoCloseable {
 
         searchInput = new EditText(context);
         searchInput.setSingleLine(true);
-        searchInput.setHint("Поиск по имени, ID или описанию");
+        searchInput.setHint("Поиск по имени или описанию");
         root.addView(searchInput, matchWrap());
 
         raritySpinner = spinner(rarityLabels());
@@ -153,7 +155,9 @@ public final class CrewCatalogController implements AutoCloseable {
 
         searchInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { refreshList(); }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                filterHandler.removeCallbacks(pendingFilter); filterHandler.postDelayed(pendingFilter, 150);
+            }
             @Override public void afterTextChanged(Editable s) { }
         });
         raritySpinner.setOnItemSelectedListener(filterListener());
@@ -200,6 +204,14 @@ public final class CrewCatalogController implements AutoCloseable {
 
     private void replaceCatalog(CrewCatalog updated) {
         if (updated == null || closed) return;
+        List<String> previousIds = getSelectedCrewIds();
+        String previousSelection = currentSelection == null ? null : currentSelection.getId();
+        String oldRarity = raritySpinner != null && raritySpinner.getSelectedItemPosition() >= 0
+                && raritySpinner.getSelectedItemPosition() < rarityValues.size()
+                ? rarityValues.get(raritySpinner.getSelectedItemPosition()) : "";
+        String oldCollection = collectionSpinner != null && collectionSpinner.getSelectedItemPosition() >= 0
+                && collectionSpinner.getSelectedItemPosition() < collectionOptions.size()
+                ? collectionOptions.get(collectionSpinner.getSelectedItemPosition()).id : "";
         if (portraitLoader != null) portraitLoader.close();
         catalog = updated;
         portraitLoader = new CrewPortraitLoader(context, updated);
@@ -208,10 +220,21 @@ public final class CrewCatalogController implements AutoCloseable {
         buildFilterValues();
         if (raritySpinner != null) setSpinnerItems(raritySpinner, rarityLabels());
         if (collectionSpinner != null) setSpinnerItems(collectionSpinner, collectionLabels());
+        if (raritySpinner != null) raritySpinner.setSelection(Math.max(0,rarityValues.indexOf(oldRarity)));
+        if (collectionSpinner != null) for(int i=0;i<collectionOptions.size();i++)
+            if(oldCollection.equals(collectionOptions.get(i).id)){collectionSpinner.setSelection(i);break;}
+        for (String id:previousIds) {
+            CrewDesign design = catalog.getCharacter(id);
+            if (design != null) selectedForComparison.add(design);
+        }
         if (sourceView != null) sourceView.setText(catalogSummary());
         if (detailView != null) detailView.setText("Выберите персонажа в списке.");
         if (portraitParts != null) portraitParts.removeAllViews();
         if (portraitStatus != null) portraitStatus.setText("Каталог обновлён. Изображения загружаются по запросу.");
+        if(previousSelection!=null) {
+            CrewDesign restored=catalog.getCharacter(previousSelection);
+            if(restored!=null)selectCurrent(restored);
+        }
         refreshList();
         renderComparison();
         updateCompareButton();
@@ -244,11 +267,11 @@ public final class CrewCatalogController implements AutoCloseable {
     }
 
     private void refreshList() {
-        if (adapter == null) return;
+        if (adapter == null || closed) return;
         String query = searchInput == null ? "" : searchInput.getText().toString().trim().toLowerCase(Locale.ROOT);
-        String rarity = raritySpinner == null || raritySpinner.getSelectedItemPosition() < 0
+        String rarity = raritySpinner == null || raritySpinner.getSelectedItemPosition() < 0 || raritySpinner.getSelectedItemPosition() >= rarityValues.size()
                 ? "" : rarityValues.get(raritySpinner.getSelectedItemPosition());
-        String collectionId = collectionSpinner == null || collectionSpinner.getSelectedItemPosition() < 0
+        String collectionId = collectionSpinner == null || collectionSpinner.getSelectedItemPosition() < 0 || collectionSpinner.getSelectedItemPosition() >= collectionOptions.size()
                 ? "" : collectionOptions.get(collectionSpinner.getSelectedItemPosition()).id;
         CrewStat stat = selectedStat();
 
@@ -267,7 +290,7 @@ public final class CrewCatalogController implements AutoCloseable {
     }
 
     private boolean matchesQuery(CrewDesign character, String query) {
-        if (contains(character.getId(), query) || contains(character.getNameEn(), query)
+        if (contains(character.getNameEn(), query)
                 || contains(character.getNameRu(), query) || contains(character.getDescriptionEn(), query)
                 || contains(character.getDescriptionRu(), query)) return true;
         CrewCollection collection = catalog.getCollection(character.getCollectionId());
@@ -320,7 +343,7 @@ public final class CrewCatalogController implements AutoCloseable {
             comparisonView.setText("Выберите до двух персонажей для сравнения официальных характеристик.");
         } else if (selectedForComparison.size() == 1) {
             comparisonView.setText("Выбран: " + selectedForComparison.get(0).getDisplayName()
-                    + " (#" + selectedForComparison.get(0).getId() + "). Добавьте второго персонажа.");
+                    + ". Добавьте второго персонажа.");
         } else {
             CrewStat stat = selectedStat();
             CrewStatAnalyzer.PairComparison result = analyzer.comparePair(
@@ -341,7 +364,7 @@ public final class CrewCatalogController implements AutoCloseable {
 
     private String renderDetails(CrewDesign design) {
         StringBuilder text = new StringBuilder();
-        text.append(design.getDisplayName()).append(" (#").append(design.getId()).append(")\n");
+        text.append(design.getDisplayName()).append("\n");
         text.append("Редкость: ").append(emptyAsDash(design.getRarity()))
                 .append(" · Раса: ").append(emptyAsDash(design.getRace()))
                 .append(" · Пол: ").append(emptyAsDash(design.getGender())).append("\n");
@@ -366,7 +389,7 @@ public final class CrewCatalogController implements AutoCloseable {
         if (collection == null) {
             text.append("нет");
         } else {
-            text.append(collection.getDisplayName()).append(" (#").append(collection.getId()).append(")");
+            text.append(collection.getDisplayName());
             if (!collection.getDisplayDescription().isEmpty()) text.append("\n").append(collection.getDisplayDescription());
             appendCollectionField(text, collection, "enhancementType", "Тип бонуса");
             appendCollectionField(text, collection, "minCombo", "Минимум в наборе");
@@ -402,7 +425,10 @@ public final class CrewCatalogController implements AutoCloseable {
         portraitParts.removeAllViews();
         portraitStatus.setText("Загрузка официальных частей спрайта…");
         portraitLoader.loadParts(design, (parts, errors) -> {
-            if (closed || currentSelection == null || !currentSelection.getId().equals(design.getId())) return;
+            if (closed || currentSelection == null || !currentSelection.getId().equals(design.getId())) {
+                for(CrewPortraitLoader.LoadedPart part:parts) if(!part.getBitmap().isRecycled())part.getBitmap().recycle();
+                return;
+            }
             portraitParts.removeAllViews();
             List<CrewPortraitLoader.LoadedPart> ordered = new ArrayList<>(parts);
             ordered.sort(Comparator.comparingInt(part -> partOrder(part.getType())));
@@ -420,7 +446,7 @@ public final class CrewCatalogController implements AutoCloseable {
             if (!parts.isEmpty()) {
                 portraitStatus.setText(errors.isEmpty()
                         ? "Официальные части персонажа загружены и сохранены для офлайн-просмотра."
-                        : "Часть спрайтов загружена; некоторые элементы недоступны: " + errors.get(0));
+                        : "Часть спрайтов загружена; некоторые элементы недоступны: " + "проверьте соединение или обновите каталог.");
             } else {
                 portraitStatus.setText("Изображение пока не сохранено. Подключитесь к сети, чтобы загрузить официальные спрайты.");
             }
@@ -446,7 +472,7 @@ public final class CrewCatalogController implements AutoCloseable {
 
     public String getSelectedCrewSummary() {
         List<String> names = new ArrayList<>();
-        for (CrewDesign design : selectedForComparison) names.add(design.getDisplayName() + " (#" + design.getId() + ")");
+        for (CrewDesign design : selectedForComparison) names.add(design.getDisplayName());
         return String.join(" + ", names);
     }
 
@@ -468,6 +494,7 @@ public final class CrewCatalogController implements AutoCloseable {
     @Override
     public void close() {
         closed = true;
+        filterHandler.removeCallbacks(pendingFilter);
         if (portraitLoader != null) portraitLoader.close();
         syncService.close();
     }
@@ -543,7 +570,7 @@ public final class CrewCatalogController implements AutoCloseable {
             CrewDesign design = getItem(position);
             TextView title = view.findViewById(android.R.id.text1);
             TextView subtitle = view.findViewById(android.R.id.text2);
-            title.setText(design.getDisplayName() + "  (#" + design.getId() + ")");
+            title.setText(design.getDisplayName());
             CrewCollection collection = catalog.getCollection(design.getCollectionId());
             String collectionName = collection == null ? "без коллекции" : collection.getDisplayName();
             CrewStat stat = selectedStat();
