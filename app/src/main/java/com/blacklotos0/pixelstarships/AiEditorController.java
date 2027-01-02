@@ -12,6 +12,7 @@ import android.view.Gravity;
 import android.widget.TextView;
 
 import com.blacklotos0.pixelstarships.core.AiRuleCatalog;
+import com.blacklotos0.pixelstarships.core.AiSchedulePreview;
 import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
 import com.blacklotos0.pixelstarships.data.ai.AiCatalogRepository;
 
@@ -104,10 +105,15 @@ final class AiEditorController {
         actionSelector = addAutocomplete(page, "Действие из каталога игры");
         Button append = addButton(page, "Добавить выбранную команду");
         append.setOnClickListener(view -> appendAiCommand());
-        rulesSummary = new TextView(activity); rulesSummary.setPadding(0, dp(8), 0, dp(8)); page.addView(rulesSummary);
+        rulesSummary = new TextView(activity); rulesSummary.setPadding(dp(12), dp(8), dp(12), dp(8));
+        rulesSummary.setTextColor(UiStyle.ACCENT);
+        rulesSummary.setBackground(UiStyle.rounded(rulesSummary, UiStyle.SURFACE, UiStyle.BORDER));
+        page.addView(rulesSummary);
+        addButton(page,"Проверить выполнение по тикам (сценарий)").setOnClickListener(view -> showSchedulePreview());
+        addButton(page,"Копировать сценарий").setOnClickListener(view -> copyScript());
         commandList = new LinearLayout(activity); commandList.setOrientation(LinearLayout.VERTICAL); page.addView(commandList);
         Button clear = addButton(page, "Очистить сценарий ИИ");
-        clear.setOnClickListener(view -> clearAiScript());
+        clear.setOnClickListener(view -> new AlertDialog.Builder(activity).setTitle("Очистить текущий сценарий?").setMessage("Все строки этого сценария будут удалены. Другие сценарии сохранятся.").setNegativeButton("Отмена", null).setPositiveButton("Очистить", (dialog,which) -> clearAiScript()).show());
         loadScenarioList();
         loadAiCatalog(); loadAiScript(); renderAiScript();
         return page;
@@ -318,6 +324,9 @@ final class AiEditorController {
         int position = templateSelector == null ? -1 : templateSelector.getSelectedItemPosition();
         if (position < 0 || position >= templates.size()) return;
         AiTemplate template = templates.get(position);
+        if (currentScript.length() + template.rows.length > AiSchedulePreview.MAX_ROWS) {
+            status.accept("Шаблон превысит лимит 50 строк. Освободите место или создайте отдельный сценарий."); return;
+        }
         new AlertDialog.Builder(activity).setTitle("Применить шаблон?")
                 .setMessage("Источник: пользовательская расшифровка игрового скриншота. Шаблон относится только к "
                         + template.room + " Lv" + template.level + ". Совместимость на других отсеках и уровнях не подтверждена. "
@@ -325,6 +334,17 @@ final class AiEditorController {
                         + "Строки будут добавлены в конец текущего сценария.")
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Добавить строки", (dialog, which) -> {
+                    if (currentScript.length() + template.rows.length > AiSchedulePreview.MAX_ROWS) {
+                        status.accept("Лимит 50 строк будет превышен."); return;
+                    }
+                    // Validate the entire template before changing current scenario context.
+                    for (String[] row : template.rows) {
+                        JSONObject condition = findCatalogEntry(conditionEntries, row[0]);
+                        JSONObject action = findCatalogEntry(actionEntries, row[1]);
+                        if (condition == null || action == null || !isResearchAvailable(condition) || !isResearchAvailable(action)) {
+                            status.accept("Шаблон не добавлен: отсутствующая, неоднозначная команда или недоступное исследование."); return;
+                        }
+                    }
                     selectedRoomContext = template.room;
                     selectedRoomLevel = template.level;
                     JSONArray additions = new JSONArray();
@@ -366,6 +386,9 @@ final class AiEditorController {
     }
 
     private void appendAiCommand() {
+        if (currentScript.length() >= AiSchedulePreview.MAX_ROWS) {
+            status.accept("Достигнут лимит 50 строк. Удалите строку или создайте новый сценарий."); return;
+        }
         if (catalogLoadError != null) { status.accept(catalogLoadError); return; }
         JSONObject condition = conditionEntries.get(conditionSelector.getText().toString());
         JSONObject action = actionEntries.get(actionSelector.getText().toString());
@@ -380,6 +403,92 @@ final class AiEditorController {
         } catch (JSONException error) { status.accept("Не удалось добавить команду: " + error.getMessage()); }
     }
 
+    private void copyScript() {
+        StringBuilder content = new StringBuilder();
+        for (int i=0;i<currentScript.length();i++) {
+            JSONObject row = currentScript.optJSONObject(i);
+            if (row == null) { content.append(i+1).append(". [повреждённая строка]\n"); continue; }
+            content.append(i+1).append(". ").append(row.optString("condition_name", row.optString("condition_name_ru","?")))
+                    .append(" -> ").append(row.optString("action_name",row.optString("action_name_ru","?"))).append('\n');
+        }
+        copyText("Сценарий AI", content.toString());
+        status.accept("Сценарий скопирован без внутренних идентификаторов.");
+    }
+
+    private void copyText(String title, String text) {
+        android.content.ClipboardManager clipboard=(android.content.ClipboardManager)activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+        if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText(title,text));
+    }
+
+    /** An explicit thought experiment: no game-state inference, no effects. */
+    private void showSchedulePreview() {
+        final JSONArray script = currentScriptSnapshot();
+        if (script.length()==0 || script.length()>AiSchedulePreview.MAX_ROWS) {
+            status.accept("Для проверки по тикам нужен сценарий от 1 до 50 строк."); return;
+        }
+        android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
+        LinearLayout page = new LinearLayout(activity);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(16),dp(8),dp(16),dp(16));
+        scroll.addView(page);
+        TextView hint = new TextView(activity);
+        hint.setText("Модель по наблюдениям пользователя: одна строка за тик, затем следующая, по кругу. Задайте истинность условия и допустимость действия вручную; состояния фиксированы на весь прогон. Это не эмулятор игры, урон и последствия действий не рассчитываются.");
+        hint.setTextColor(UiStyle.MUTED);
+        page.addView(hint);
+        EditText tickInput = new EditText(activity);
+        tickInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        tickInput.setText(String.valueOf(Math.min(500,script.length()*3)));
+        tickInput.setHint("Число тиков 1–500");
+        page.addView(tickInput);
+        List<Spinner> truths=new ArrayList<>(), validities=new ArrayList<>();
+        for(int i=0;i<script.length();i++){
+            JSONObject row=script.optJSONObject(i);
+            TextView label=new TextView(activity);
+            label.setText((i+1)+". "+(row==null?"Повреждённая строка":row.optString("condition_name_ru",row.optString("condition_name"))+" → "+row.optString("action_name_ru",row.optString("action_name"))));
+            label.setPadding(0,dp(10),0,dp(3)); page.addView(label);
+            LinearLayout controls=new LinearLayout(activity);
+            Spinner truth=new Spinner(activity),validity=new Spinner(activity);
+            truth.setAdapter(new ArrayAdapter<>(activity,android.R.layout.simple_spinner_dropdown_item,new String[]{"Условие: неизвестно","Ложь","Истина"}));
+            validity.setAdapter(new ArrayAdapter<>(activity,android.R.layout.simple_spinner_dropdown_item,new String[]{"Действие: неизвестно","Недопустимо","Допустимо"}));
+            if(row==null){truth.setEnabled(false);validity.setEnabled(false);}
+            controls.addView(truth,new LinearLayout.LayoutParams(0,-2,1));
+            controls.addView(validity,new LinearLayout.LayoutParams(0,-2,1));
+            page.addView(controls);truths.add(truth);validities.add(validity);
+        }
+        AlertDialog dialog=new AlertDialog.Builder(activity)
+                .setTitle("Предварительная проверка тиков")
+                .setView(scroll).setNegativeButton("Отмена",null).setPositiveButton("Проверить",null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            final int ticks;
+            try { ticks=Integer.parseInt(tickInput.getText().toString()); if(ticks<1||ticks>AiSchedulePreview.MAX_TICKS)throw new NumberFormatException(); }
+            catch (NumberFormatException error){tickInput.setError("Введите 1–500");return;}
+            List<AiSchedulePreview.Row> assumptionRows=new ArrayList<>();
+            for(int i=0;i<script.length();i++) assumptionRows.add(new AiSchedulePreview.Row(
+                    AiSchedulePreview.Truth.values()[truths.get(i).getSelectedItemPosition()],
+                    AiSchedulePreview.Validity.values()[validities.get(i).getSelectedItemPosition()]));
+            List<AiSchedulePreview.Step> steps=AiSchedulePreview.run(assumptionRows,ticks);
+            int would=0,unknown=0,skipped=0;
+            StringBuilder trace=new StringBuilder();
+            for(AiSchedulePreview.Step step:steps){
+                String outcome;
+                switch(step.outcome){
+                    case WOULD_EXECUTE: would++;outcome="выполнилась бы";break;
+                    case CONDITION_FALSE: skipped++;outcome="условие ложно";break;
+                    case ACTION_INVALID: skipped++;outcome="действие недопустимо";break;
+                    case ACTION_UNKNOWN: unknown++;outcome="допустимость неизвестна";break;
+                    default: unknown++;outcome="условие неизвестно";
+                }
+                trace.append("Тик ").append(step.tick).append(" · строка ").append(step.line).append(" · ").append(outcome).append('\n');
+            }
+            String summary="Модель: одна строка за тик, циклически; заданные состояния не изменяются.\nТиков: "+ticks+" • условно выполнено: "+would+" • пропущено: "+skipped+" • неизвестно: "+unknown+"\n\n";
+            dialog.dismiss();
+            new AlertDialog.Builder(activity).setTitle("Результат проверки")
+                    .setMessage(summary+trace).setNegativeButton("Закрыть",null)
+                    .setPositiveButton("Копировать",(d,w)->copyText("AI: тики",summary+trace)).show();
+        }));
+        dialog.show();
+    }
+
     private void clearAiScript() {
         currentScript = new JSONArray(); persistAiScript(); renderAiScript();
         status.accept("Локальный сценарий ИИ очищен для профиля «" + activeProfile() + "».");
@@ -387,7 +496,7 @@ final class AiEditorController {
 
     private void renderAiScript() {
         rulesSummary.setText("Профиль: " + activeProfile() + " • Сценарий: " + activeScenarioName()
-                + "\nКоманд: " + currentScript.length()
+                + "\nКоманд: " + currentScript.length() + " / 50"
                 + (catalogLoadError == null ? "" : "\n" + catalogLoadError));
         commandList.removeAllViews();
         for (int i = 0; i < currentScript.length(); i++) {
@@ -396,7 +505,8 @@ final class AiEditorController {
             if (command == null) continue;
             LinearLayout row = new LinearLayout(activity);
             row.setOrientation(LinearLayout.VERTICAL);
-            row.setPadding(dp(8), dp(5), dp(8), dp(5));
+            row.setPadding(dp(10), dp(8), dp(10), dp(8));
+            row.setBackground(UiStyle.rounded(row, UiStyle.SURFACE, UiStyle.BORDER));
             TextView description = new TextView(activity);
             description.setText((i + 1) + ". "
                     + command.optString("condition_name_ru", command.optString("condition_name"))
@@ -414,14 +524,17 @@ final class AiEditorController {
             Button remove = addInlineButton(actions, "Удалить");
             remove.setOnClickListener(view -> removeCommand(index));
             row.addView(actions);
-            commandList.addView(row);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1,-2);
+            params.setMargins(0,dp(5),0,dp(3));
+            commandList.addView(row,params);
         }
     }
 
     private Button addInlineButton(LinearLayout parent, String label) {
         Button button = new Button(activity);
         button.setText(label);
-        button.setMinHeight(dp(40));
+        UiStyle.button(button, false);
+        button.setMinHeight(dp(44));
         button.setGravity(Gravity.CENTER);
         parent.addView(button, new LinearLayout.LayoutParams(0, -2, 1f));
         return button;
@@ -615,7 +728,7 @@ final class AiEditorController {
         heading.setPadding(0, dp(18), 0, dp(8)); page.addView(heading);
     }
     private Button addButton(LinearLayout page, String value) {
-        Button button = new Button(activity); button.setText(value); page.addView(button); return button;
+        Button button = new Button(activity); button.setText(value); UiStyle.button(button,false); button.setMinHeight(dp(48)); page.addView(button); return button;
     }
     private int dp(int value) { return (int) (value * activity.getResources().getDisplayMetrics().density + 0.5f); }
 }

@@ -44,6 +44,14 @@ import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService analyzerExecutor = Executors.newSingleThreadExecutor();
+    private java.util.concurrent.Future<?> analysisTask;
+    private long analysisGeneration;
+    private Button diagnoseButton;
+    private String importantReport = "", fullReport = "";
+    private boolean showFullReport;
+    private int activeTab;
+    private Button[] tabButtons;
     private AppPreferencesStore preferences;
     private GitHubTrainingSync githubTrainingSync;
 
@@ -70,6 +78,9 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        activeTab = savedInstanceState == null ? 0 : Math.max(0, Math.min(3,savedInstanceState.getInt("active_tab",0)));
+        getWindow().setStatusBarColor(UiStyle.BACKGROUND);
+        getWindow().setNavigationBarColor(UiStyle.BACKGROUND);
         CompanionApplication app = (CompanionApplication) getApplication();
         try {
             new PreferencesBackupManager(this).recoverInterruptedRestore();
@@ -113,7 +124,15 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onSaveInstanceState(Bundle state) {
+        state.putInt("active_tab",activeTab);
+        super.onSaveInstanceState(state);
+    }
+
+    @Override
     protected void onDestroy() {
+        cancelDiagnosis();
+        analyzerExecutor.shutdownNow();
         if (officialCrewCatalogController != null) officialCrewCatalogController.close();
         if (screenshotOcrController != null) screenshotOcrController.close();
         if (simulatorController != null) simulatorController.close();
@@ -130,15 +149,17 @@ public final class MainActivity extends Activity {
         allocatedFieldIds.add(0x00f00004);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(UiStyle.BACKGROUND);
         int padding = dp(12);
         root.setPadding(padding, padding, padding, padding);
 
         TextView title = new TextView(this);
-        title.setText("Pixel Starships — помощник");
-        title.setTextSize(23);
+        title.setText("PIXEL STARSHIPS • COMPANION");
+        title.setTextColor(UiStyle.ACCENT);
+        title.setTextSize(20);
         title.setTypeface(null, Typeface.BOLD);
         root.addView(title);
-        addText(root, "Офлайн-каталоги, анализ ИИ и приближённый симулятор боёв.");
+        addText(root, "AI • корабли • экипаж | Офлайн-каталоги и инструменты");
 
         LinearLayout tabBar = new LinearLayout(this);
         tabBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -191,18 +212,25 @@ public final class MainActivity extends Activity {
         });
         backupManager = new PreferencesBackupManager(this);
         TextView aiReportView = new TextView(this);
+        LinearLayout reportControls = new LinearLayout(this);
+        reportControls.setOrientation(LinearLayout.HORIZONTAL);
+        reportControls.setVisibility(View.GONE);
         aiEditor = new AiEditorController(this, preferences, message -> {
             if (resultView != null) resultView.setText(message);
+            cancelDiagnosis();
             aiReportView.setText("");
             aiReportView.setVisibility(View.GONE);
+            reportControls.setVisibility(View.GONE);
         });
         roomCatalogController = new RoomCatalogController(this, executor, preferences);
         pixyShipCatalogRepository = new PixyShipCatalogRepository(this, executor);
         shipBuilderController = new ShipBuilderController(this, this, roomCatalogController,
                 pixyShipCatalogRepository, preferences, () -> {
                     aiEditor.onProfileChanged();
+                    cancelDiagnosis();
                     aiReportView.setText("");
                     aiReportView.setVisibility(View.GONE);
+                    reportControls.setVisibility(View.GONE);
                     if (resultView != null) resultView.setText("Профиль изменён. Проверьте сценарий заново.");
                     if (simulatorController != null) simulatorController.onProfileChanged();
                     if (historyController != null) historyController.onProfileChanged();
@@ -219,15 +247,33 @@ public final class MainActivity extends Activity {
 
         aiPage.addView(aiEditor.createView());
         historyController.addScenarioComparison(aiPage, aiEditor::scenarioDescriptors);
-        Button diagnoseButton = addButton(aiPage, "Проверить сценарий ИИ");
+        diagnoseButton = addButton(aiPage, "Проверить сценарий ИИ");
         aiReportView.setTextIsSelectable(true);
-        aiReportView.setPadding(0, dp(8), 0, dp(8));
+        aiReportView.setPadding(dp(12), dp(12), dp(12), dp(12));
+        aiReportView.setTextColor(UiStyle.TEXT);
+        aiReportView.setBackground(UiStyle.rounded(aiReportView,UiStyle.SURFACE,UiStyle.BORDER));
         aiReportView.setVisibility(View.GONE);
         aiPage.addView(aiReportView, new LinearLayout.LayoutParams(-1, -2));
+        Button expandReport=new Button(this);
+        expandReport.setText("Весь отчёт"); UiStyle.button(expandReport,false);
+        reportControls.addView(expandReport,new LinearLayout.LayoutParams(0,-2,1));
+        Button copyReport=new Button(this);
+        copyReport.setText("Копировать"); UiStyle.button(copyReport,false);
+        reportControls.addView(copyReport,new LinearLayout.LayoutParams(0,-2,1));
+        aiPage.addView(reportControls);
+        expandReport.setOnClickListener(v -> {
+            showFullReport=!showFullReport;
+            aiReportView.setText(showFullReport ? fullReport : importantReport);
+            expandReport.setText(showFullReport?"Только важное":"Весь отчёт");
+        });
+        copyReport.setOnClickListener(v -> {
+            android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+            if(clipboard!=null)clipboard.setPrimaryClip(android.content.ClipData.newPlainText("AI report",fullReport));
+            if(resultView!=null)resultView.setText("Полный отчёт анализа скопирован.");
+        });
         diagnoseButton.setOnClickListener(view -> {
-            diagnose(aiReportView);
-            aiReportView.setVisibility(View.VISIBLE);
-            aiScroll.post(() -> aiScroll.smoothScrollTo(0, Math.max(0, aiReportView.getTop() - dp(8))));
+            showFullReport=false; expandReport.setText("Весь отчёт");
+            diagnose(aiReportView,reportControls,aiScroll);
         });
 
         simulatorController.addCandidateField(crewPage);
@@ -351,13 +397,17 @@ public final class MainActivity extends Activity {
         crewTab.setOnClickListener(view -> showTab(aiScroll, crewScroll, shipScroll, catalogScroll, 1));
         shipTab.setOnClickListener(view -> showTab(aiScroll, crewScroll, shipScroll, catalogScroll, 2));
         catalogTab.setOnClickListener(view -> showTab(aiScroll, crewScroll, shipScroll, catalogScroll, 3));
+        tabButtons=new Button[]{aiTab,crewTab,shipTab,catalogTab};
+        showTab(aiScroll,crewScroll,shipScroll,catalogScroll,activeTab);
 
         resultView = new TextView(this);
         resultView.setTextSize(14);
         resultView.setMaxLines(8);
         resultView.setVerticalScrollBarEnabled(true);
         resultView.setMovementMethod(android.text.method.ScrollingMovementMethod.getInstance());
-        resultView.setPadding(0, dp(8), 0, dp(8));
+        resultView.setPadding(dp(10), dp(8), dp(10), dp(8));
+        resultView.setTextColor(UiStyle.MUTED);
+        resultView.setBackground(UiStyle.rounded(resultView,UiStyle.SURFACE,UiStyle.BORDER));
         root.addView(resultView);
         return root;
     }
@@ -365,12 +415,18 @@ public final class MainActivity extends Activity {
     private Button addTabButton(LinearLayout parent, String title) {
         Button button = new Button(this);
         button.setText(title);
-        button.setAllCaps(false);
-        parent.addView(button, new LinearLayout.LayoutParams(0, -2, 1f));
+        UiStyle.button(button,false);
+        button.setTextSize(13);
+        button.setMinHeight(dp(48));
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,-2,1f);
+        params.setMargins(dp(2),dp(2),dp(2),dp(4));
+        parent.addView(button,params);
         return button;
     }
 
     private void showTab(View ai, View crew, View ship, View catalog, int selected) {
+        activeTab=selected;
+        if(tabButtons!=null)for(int i=0;i<tabButtons.length;i++)UiStyle.button(tabButtons[i],i==selected);
         ai.setVisibility(selected == 0 ? View.VISIBLE : View.GONE);
         crew.setVisibility(selected == 1 ? View.VISIBLE : View.GONE);
         ship.setVisibility(selected == 2 ? View.VISIBLE : View.GONE);
@@ -472,47 +528,72 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void diagnose(TextView reportView) {
+    private void cancelDiagnosis() {
+        analysisGeneration++;
+        if (analysisTask!=null) analysisTask.cancel(true);
+        analysisTask=null;
+        if (diagnoseButton!=null) diagnoseButton.setEnabled(true);
+    }
+
+    private void diagnose(TextView reportView, LinearLayout reportControls, ScrollView aiScroll) {
         hideKeyboard();
-        try {
-            String catalogError = aiEditor.getCatalogLoadError();
-            if (catalogError != null) throw new IllegalStateException(catalogError);
-            AiRuleCatalog catalog = aiEditor.getCatalog();
-            JSONArray script = aiEditor.currentScriptSnapshot();
-            if (script.length() == 0) {
-                reportView.setText("Сценарий пуст. Добавьте команды из встроенного каталога.");
-                resultView.setText("Нет команд для анализа.");
-                return;
+        cancelDiagnosis();
+        reportView.setVisibility(View.VISIBLE);
+        reportControls.setVisibility(View.GONE);
+        String catalogError=aiEditor.getCatalogLoadError();
+        if(catalogError!=null){reportView.setText(catalogError);return;}
+        final AiRuleCatalog catalog=aiEditor.getCatalog();
+        final JSONArray script=aiEditor.currentScriptSnapshot();
+        if(script.length()==0){reportView.setText("Сценарий пуст. Добавьте команды из каталога.");return;}
+        final String profile=aiEditor.activeProfileForHistory(),key=aiEditor.currentScriptKey();
+        // Obtain the immutable persisted string on the UI thread. Migration for
+        // this read-only report is a copy, never a write over concurrently saved history.
+        final String historySnapshot=preferences.getString("companion","history","[]");
+        final long generation=analysisGeneration;
+        diagnoseButton.setEnabled(false);
+        reportView.setText("Проверяю сценарий и совпадающую историю…");
+        aiScroll.post(() -> aiScroll.smoothScrollTo(0, Math.max(0,reportView.getTop()-dp(8))));
+        analysisTask=analyzerExecutor.submit(() -> {
+            String full,important,status;
+            try {
+                JSONArray history=BattleHistoryController.HistoryMigration.migrate(new JSONArray(historySnapshot)).records;
+                AiScriptAnalysisService.AnalysisReport report=new AiScriptAnalysisService().analyze(catalog,script,history,profile,Collections.emptyList(),key);
+                int errors=0,warnings=0,info=0;
+                for(StrategyAnalyzer.Diagnostic d:report.getDiagnostics()){
+                    if(d.getSeverity()==StrategyAnalyzer.Severity.ERROR)errors++;
+                    else if(d.getSeverity()==StrategyAnalyzer.Severity.WARNING)warnings++;
+                    else info++;
+                }
+                com.blacklotos0.pixelstarships.core.BattleHistoryStats.Summary stats=report.getHistoryStats();
+                String header="Структурная проверка AI\nСтрок: "+script.length()+" / 50 • Каталог: "+report.getConditionCount()+" / "+report.getActionCount()
+                        +"\nОшибки: "+errors+" • Риски: "+warnings+" • Информация: "+info
+                        +"\nИстория профиля и сценария: "+stats.getWins()+" побед, "+stats.getLosses()+" поражений."
+                        +"\nПроверка не подтверждает игровую совместимость или выполнение.\n\n";
+                StringBuilder all=new StringBuilder(header),priority=new StringBuilder(header);
+                for(StrategyAnalyzer.Diagnostic d:report.getDiagnostics()){
+                    String line="• "+d.getMessage()+"\n";
+                    all.append(line);
+                    // Per-row unverified catalog semantics are available in the full report.
+                    if(d.getSeverity()!=StrategyAnalyzer.Severity.INFO &&
+                            !d.getCode().equals("UNVERIFIED_CONDITION_SEMANTICS") &&
+                            !d.getCode().equals("UNVERIFIED_ACTION_SEMANTICS")) priority.append(line);
+                }
+                if(priority.length()==header.length())priority.append("Структурных ошибок или рисков в этом наборе проверок не найдено.\n");
+                full=all.toString();important=priority.toString();
+                status="Проверка завершена: "+errors+" ошибок, "+warnings+" предупреждений.";
+            }catch(Exception error){
+                full=important="Не удалось выполнить анализ: "+error.getMessage(); status="Не удалось проверить сценарий.";
             }
-            JSONArray storedHistory = historyController.getHistory();
-            AiScriptAnalysisService.AnalysisReport report = new AiScriptAnalysisService().analyze(
-                    catalog, script, storedHistory,
-                    aiEditor.activeProfileForHistory(), Collections.emptyList(), aiEditor.currentScriptKey());
-            int errors = 0;
-            int warnings = 0;
-            int information = 0;
-            for (StrategyAnalyzer.Diagnostic diagnostic : report.getDiagnostics()) {
-                if (diagnostic.getSeverity() == StrategyAnalyzer.Severity.ERROR) errors++;
-                else if (diagnostic.getSeverity() == StrategyAnalyzer.Severity.WARNING) warnings++;
-                else information++;
-            }
-            com.blacklotos0.pixelstarships.core.BattleHistoryStats.Summary stats = report.getHistoryStats();
-            StringBuilder output = new StringBuilder("Проверка сценария ИИ\n")
-                    .append("Команд: ").append(script.length())
-                    .append(" • Условий: ").append(report.getConditionCount())
-                    .append(" • Действий: ").append(report.getActionCount()).append('\n')
-                    .append("Ошибок: ").append(errors).append(" • Предупреждений: ").append(warnings)
-                    .append(" • Справочных замечаний: ").append(information).append('\n')
-                    .append("Поведение и совместимость команд не симулируются; непроверенная семантика отмечена отдельно.\n");
-            for (String finding : report.getFindings()) output.append("• ").append(finding).append('\n');
-            output.append("\nИстория текущего профиля/сценария: ").append(stats.getWins())
-                    .append(" побед, ").append(stats.getLosses()).append(" поражений.");
-            reportView.setText(output.toString());
-            resultView.setText("Проверка завершена. Ошибок: " + errors + " • Предупреждений: " + warnings);
-        } catch (Exception error) {
-            reportView.setText("Не удалось выполнить структурный анализ сценария: " + error.getMessage());
-            resultView.setText("Не удалось проверить сценарий. Подробности в отчёте.");
-        }
+            final String allText=full,importantText=important,statusText=status;
+            runOnUiThread(() -> {
+                if(generation!=analysisGeneration||isFinishing()||isDestroyed())return;
+                analysisTask=null;diagnoseButton.setEnabled(true);
+                if(!profile.equals(aiEditor.activeProfileForHistory())||!key.equals(aiEditor.currentScriptKey()))return;
+                fullReport=allText;importantReport=importantText;
+                reportView.setText(importantReport);reportControls.setVisibility(View.VISIBLE);
+                if(resultView!=null)resultView.setText(statusText);
+            });
+        });
     }
 
     EditText addField(LinearLayout page, String label, String value) {
@@ -523,12 +604,15 @@ public final class MainActivity extends Activity {
         TextView caption = new TextView(this);
         caption.setText(label);
         caption.setTextSize(14);
+        caption.setTextColor(UiStyle.MUTED);
         caption.setPadding(0, dp(12), 0, dp(3));
         page.addView(caption);
         EditText field = new EditText(this);
         field.setId(stableFieldId(page, label));
         field.setSaveEnabled(true);
         field.setText(value);
+        field.setTextColor(UiStyle.TEXT);
+        field.setHintTextColor(UiStyle.MUTED);
         field.setSingleLine(!label.startsWith("Команды ИИ")
                 && !label.startsWith("Кандидаты"));
         if (numeric) {
@@ -561,7 +645,11 @@ public final class MainActivity extends Activity {
     Button addButton(LinearLayout page, String title) {
         Button button = new Button(this);
         button.setText(title);
-        page.addView(button);
+        UiStyle.button(button,false);
+        button.setMinHeight(dp(48));
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
+        params.setMargins(0,dp(4),0,dp(3));
+        page.addView(button,params);
         return button;
     }
 
@@ -569,6 +657,7 @@ public final class MainActivity extends Activity {
         TextView heading = new TextView(this);
         heading.setText(text);
         heading.setTextSize(18);
+        heading.setTextColor(UiStyle.ACCENT);
         heading.setTypeface(null, Typeface.BOLD);
         heading.setPadding(0, dp(18), 0, dp(6));
         page.addView(heading);
@@ -577,6 +666,7 @@ public final class MainActivity extends Activity {
     private void addText(LinearLayout page, String text) {
         TextView view = new TextView(this);
         view.setText(text);
+        view.setTextColor(UiStyle.MUTED);
         view.setPadding(0, dp(8), 0, dp(8));
         page.addView(view);
     }
