@@ -14,6 +14,7 @@ public final class CoreSelfTest {
         calculatesOnlyVerifiedEnergyLevels();
         analyzesCatalogCodesWithoutNumericIds();
         gatesAiExecutionOnVerifiedSemantics();
+        checksResearchAvailabilityAgainstProfile();
         detectsRepeatedAndConflictingConditions();
         countsWinsAndLossesForExactScenario();
         diagnosesNamedScenarioByPersistedKey();
@@ -38,7 +39,8 @@ public final class CoreSelfTest {
         runsDeterministicTwoShipBattleTicks();
         refusesDamageWithoutExactCombatStats();
         executesVerifiedAiRowsInsideBattleTicks();
-        blocksEnergyAllocationWhenRoomPowerIsUnknown();
+        keepsKnownEnergyDiagnosticsWhenRoomPowerIsUnknown();
+        reportsUnknownEnergyPriorityWithoutBlockingKnownDiagnostics();
         allocatesEnergyByPriorityAndBlocksAmbiguousTies();
         executesUniqueEnemyRoomTargetAction();
         evaluatesShieldPercentageAiConditions();
@@ -143,6 +145,22 @@ public final class CoreSelfTest {
         AiScriptAudit.Result overLimit = AiScriptAudit.analyze(Collections.nCopies(51,
                 new AiScriptAudit.Row("C033", "A006", "Shield", true, true, true)));
         require(contains(overLimit.findings, "51/50"), "AI row limit must be enforced");
+    }
+
+    private static void checksResearchAvailabilityAgainstProfile() {
+        java.util.Set<String> completed = new java.util.HashSet<>(Arrays.asList("Python 2.0", "Quantum Programming"));
+        require(AiScriptAudit.researchAvailable("Python 2.0", completed),
+                "research listed in the active profile must be available");
+        require(AiScriptAudit.researchAvailable("  python 2.0  ", completed),
+                "research matching must ignore case and surrounding whitespace");
+        require(!AiScriptAudit.researchAvailable("Python 3.x", completed),
+                "required research absent from the active profile must remain unavailable");
+        require(AiScriptAudit.researchAvailable("-", completed),
+                "a command with no research requirement must be available");
+        require(AiScriptAudit.researchAvailable("", completed),
+                "an empty research requirement must be available");
+        require(!AiScriptAudit.researchAvailable("Python 2.0", null),
+                "missing profile research data must not be assumed available");
     }
 
     private static void detectsRepeatedAndConflictingConditions() {
@@ -341,9 +359,15 @@ public final class CoreSelfTest {
             for (SimulationResult b : reordered) {
                 if (BattleSimulator.crewKey(a.getCrew().split(" \\+ ")[0], a.getCrew().split(" \\+ ")[1])
                         .equals(BattleSimulator.crewKey(b.getCrew().split(" \\+ ")[0], b.getCrew().split(" \\+ ")[1]))) {
-                    require(a.getSimulationLowerBound() == b.getSimulationLowerBound()
-                                    && a.getSimulationUpperBound() == b.getSimulationUpperBound(),
-                            "same pair must receive same simulation interval regardless of candidate order");
+                    require(a.getPosteriorLowerBound() == b.getPosteriorLowerBound()
+                                    && a.getPosteriorUpperBound() == b.getPosteriorUpperBound(),
+                            "same pair must receive same posterior interval regardless of candidate order");
+                    require(a.getMonteCarloLowerBound() == b.getMonteCarloLowerBound()
+                                    && a.getMonteCarloUpperBound() == b.getMonteCarloUpperBound(),
+                            "same pair must receive same Monte Carlo interval regardless of candidate order");
+                    require(a.getMonteCarloLowerBound() <= a.getModelWinRate()
+                                    && a.getMonteCarloUpperBound() >= a.getModelWinRate(),
+                            "Monte Carlo interval must contain the observed model win rate");
                 }
             }
         }
@@ -356,7 +380,12 @@ public final class CoreSelfTest {
         require(result.getTrials() >= 250 && result.getTrials() <= 2000,
                 "adaptive simulation must use between 250 and 2000 trials");
         require(result.getTrials() % 250 == 0, "adaptive simulation must stop only at a 250-trial batch boundary");
-        require(result.getIntervalHalfWidth() >= 0, "posterior interval half-width must be non-negative");
+        require(result.getPosteriorIntervalHalfWidth() >= 0, "posterior interval half-width must be non-negative");
+        require(result.getMonteCarloIntervalHalfWidth() <= 2.0 + 1e-9 || result.getTrials() == 2000,
+                "Monte Carlo interval must reach 2 percentage points or stop at 2000 trials");
+        require(result.getMonteCarloLowerBound() > result.getPosteriorLowerBound()
+                        || result.getMonteCarloUpperBound() < result.getPosteriorUpperBound(),
+                "Monte Carlo and Bayesian posterior intervals must remain distinct");
         SimulationResult renamed = new BattleSimulator().compareCrew(
                 Arrays.asList(new CrewCandidate("Other X", 50), new CrewCandidate("Other Y", 50)),
                 50, 50, 50, 50).get(0);
@@ -441,6 +470,20 @@ public final class CoreSelfTest {
         CrewLearningModel forecastQuality = CrewLearningModel.train(forecasts, "rules", "profile", now);
         require(Math.abs(forecastQuality.getBrierScore() - 0.29) < 1e-9,
                 "Brier score must use saved predicted field rather than base p0");
+
+        List<CrewLearningModel.Record> withMissingPrediction = new ArrayList<>();
+        for (int i = 0; i < 19; i++) withMissingPrediction.add(new CrewLearningModel.Record(
+                "rules", "profile", "A + B", i % 2 == 0, now, true, true, 0.7, 0.5));
+        withMissingPrediction.add(new CrewLearningModel.Record(
+                "rules", "profile", "A + B", true, now, true, false, 0.5, 0.5));
+        CrewLearningModel incomplete = CrewLearningModel.train(withMissingPrediction, "rules", "profile", now);
+        require(incomplete.getContextualBattles() == 19 && !incomplete.hasCalibrationQuality(),
+                "context without saved prediction must not count toward calibration threshold");
+        withMissingPrediction.add(new CrewLearningModel.Record(
+                "rules", "profile", "A + B", false, now, true, true, 0.7, 0.5));
+        CrewLearningModel complete = CrewLearningModel.train(withMissingPrediction, "rules", "profile", now);
+        require(complete.getContextualBattles() == 20 && complete.hasCalibrationQuality(),
+                "only 20 valid saved predictions may enable calibration quality");
     }
 
     private static void learnsFromPersonalCrewFeedback() {
@@ -560,23 +603,59 @@ public final class CoreSelfTest {
         require(result.events.stream().anyMatch(e -> e.message.contains("Power 2 → 0")), "second AI row must power down the room");
     }
 
-    private static void blocksEnergyAllocationWhenRoomPowerIsUnknown() {
+    private static void keepsKnownEnergyDiagnosticsWhenRoomPowerIsUnknown() {
         BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(
                 new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1,
                         -1, 1, 10, null, "", null),
                 new BattleShipModel.Room("gun", "Bolter", "Weapon", 5, 1, 0, 1, 1,
                         1, 1, null, null, 3, "target", new BattleShipModel.Weapon(1, 0, 1.0, 0, 1.0, "kinetic", 1)),
                 new BattleShipModel.Room("unknown", "Unknown Room", "", 1, 2, 0, 1, 1,
-                        -1, 0, null, null, "", null)));
+                        -1, 2, null, null, "", null)));
         BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(
                 new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1,
                         -1, 1, 10, 10, "", null)));
         ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 5, 50);
         require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.UNSUPPORTED_MECHANIC
-                        && e.message.contains("Energy allocation stopped")),
-                "unknown room energy must stop allocation rather than over-allocate known consumers");
+                        && e.roomId.equals("unknown") && e.message.contains("Power unknown")
+                        && !e.message.contains("Priority unknown")),
+                "unknown Power with known Priority must be reported precisely");
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_UNCERTAIN
+                        && e.roomId.equals("gun") && e.message.contains("Known-only diagnostic allocation increased to 1")),
+                "known consumer must receive a clearly labelled uncertain diagnostic allocation");
+        require(result.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_ALLOCATED
+                        && e.roomId.equals("gun")),
+                "partial diagnostic allocation must not be presented as confirmed actual allocation");
+        require(result.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_ALLOCATED
+                        && e.roomId.equals("unknown")),
+                "unresolved consumer must never receive an invented allocation");
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_UNCERTAIN
+                        && e.message.contains("Partial known-only energy allocation")),
+                "known-only allocation must be clearly labelled as partial and uncertain");
         require(result.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.WEAPON_FIRED),
-                "weapon must not fire when ship energy balance is incomplete");
+                "weapon must not fire when an unresolved consumer can change actual energy allocation");
+    }
+
+    private static void reportsUnknownEnergyPriorityWithoutBlockingKnownDiagnostics() {
+        BattleShipModel attacker = new BattleShipModel("A", "Attacker", Arrays.asList(
+                new BattleShipModel.Room("reactor", "Small Reactor", "Reactor", 9, 0, 0, 1, 1,
+                        -1, 1, 10, null, "", null),
+                new BattleShipModel.Room("gun", "Bolter", "Weapon", 5, 1, 0, 1, 1,
+                        1, 1, null, null, 3, "target", new BattleShipModel.Weapon(1, 0, 1.0, 0, 1.0, "kinetic", 1)),
+                new BattleShipModel.Room("unknown-priority", "Unknown Priority Room", "Support", 1, 2, 0, 1, 1,
+                        2, 0, null, null, 3, "", null)));
+        BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(
+                new BattleShipModel.Room("target", "Reactor", "Reactor", 9, 0, 0, 1, 1,
+                        -1, 1, 10, 10, "", null)));
+        ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 2, 50);
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.UNSUPPORTED_MECHANIC
+                        && e.roomId.equals("unknown-priority") && e.message.contains("Priority unknown")
+                        && !e.message.contains("Power unknown")),
+                "known Power with unknown Priority must be reported precisely");
+        require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.ENERGY_UNCERTAIN
+                        && e.roomId.equals("gun") && e.message.contains("Known-only diagnostic allocation")),
+                "known-priority consumer must be included in partial diagnostics without claiming certainty");
+        require(result.events.stream().noneMatch(e -> e.type == ShipBattleEngine.EventType.WEAPON_FIRED),
+                "unknown Priority must keep weapon firing blocked");
     }
 
     private static void allocatesEnergyByPriorityAndBlocksAmbiguousTies() {

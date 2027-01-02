@@ -48,3 +48,17 @@ Release APK signing is configured through GitHub Actions secrets; the keystore m
 - `ANDROID_KEY_PASSWORD` — key password.
 
 When all four secrets are present, Android CI creates a signed release APK in addition to the debug APK. Keep a separate offline copy of the keystore: losing it prevents future updates signed with the same certificate. The existing debug APK and a release-signed APK have different signing identities; installing the first release build over a debug-signed installation may require uninstalling the old app after exporting its data.
+
+## Official crew catalogue and local OCR
+
+The app bundles an official Pixel Starships crew snapshot containing 557 character designs and 34 collections, including English/Russian names and descriptions, base/final stats, ability data and sprite metadata. The catalogue is available offline. It does not claim that every design is currently recruitable. Update the snapshot with `python3 scripts/sync_official_crew_catalog.py` and validate it with `python3 scripts/validate_official_crew_catalog.py`.
+
+Screenshot recognition runs on-device through Tesseract4Android 4.9.0. English and Russian `tessdata_fast` models are downloaded from pinned upstream URLs, checked against SHA-256 hashes and cached in private app storage. The image is not uploaded to an OCR provider. Raw OCR text remains separate from reviewable JSON suggestions; OCR matching is conservative and nothing is applied automatically. Validate the OCR integration with `python3 scripts/validate_local_ocr_assets.py`.
+
+## Structured AI diagnostics
+
+The analyzer reports stable diagnostic codes and line numbers for unknown commands, stale labels, duplicate condition/action pairs, repeated conditions with different actions, research metadata and unverified command semantics. It exports a versioned JSON report with catalogue provenance and history scope. Catalogue presence or a research label does not prove runtime compatibility or actual game behavior. The bundled catalogue contains 610 conditions and 96 actions; its local C/A codes are catalogue indexes, not in-game IDs.
+
+## Crew learning compatibility
+
+The official crew catalogue is an additional reference and comparison source. It does not replace the existing crew-learning and battle-history subsystem. Recorded outcomes, feedback, scoped predictions and calibration remain available; older history records are retained as legacy data rather than rewritten to fit the newer report format.

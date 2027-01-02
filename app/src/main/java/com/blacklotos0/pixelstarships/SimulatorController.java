@@ -38,6 +38,7 @@ final class SimulatorController {
     private final Supplier<String> rulesKeySupplier;
     private final Supplier<JSONObject> shipSnapshotSupplier;
     private final Supplier<JSONArray> aiScriptSupplier;
+    private final Supplier<Set<String>> availableResearchSupplier;
     private final Supplier<com.blacklotos0.pixelstarships.core.CrewLearningModel> learningModelSupplier;
     private final Supplier<List<JSONObject>> shipSnapshotsSupplier;
     private Spinner opponentShipSpinner;
@@ -59,7 +60,7 @@ final class SimulatorController {
     SimulatorController(MainActivity host, AppPreferencesStore preferences,
                         BattleHistoryController historyController, Consumer<String> resultSink,
                         Supplier<String> rulesKeySupplier, Supplier<JSONObject> shipSnapshotSupplier,
-                        Supplier<JSONArray> aiScriptSupplier,
+                        Supplier<JSONArray> aiScriptSupplier, Supplier<Set<String>> availableResearchSupplier,
                         Supplier<com.blacklotos0.pixelstarships.core.CrewLearningModel> learningModelSupplier,
                         Supplier<List<JSONObject>> shipSnapshotsSupplier) {
         this.host = host; this.preferences = preferences;
@@ -67,6 +68,7 @@ final class SimulatorController {
         this.rulesKeySupplier = rulesKeySupplier;
         this.shipSnapshotSupplier = shipSnapshotSupplier;
         this.aiScriptSupplier = aiScriptSupplier;
+        this.availableResearchSupplier = availableResearchSupplier;
         this.learningModelSupplier = learningModelSupplier;
         this.shipSnapshotsSupplier = shipSnapshotsSupplier;
     }
@@ -222,6 +224,8 @@ final class SimulatorController {
 
     void onProfileChanged() {
         selectedRosterNames.clear();
+        if (crewInput != null) crewInput.setText("");
+        if (newCrewMemberInput != null) newCrewMemberInput.setText("");
         loadRoster();
         renderRoster();
         historyController.onCrewRosterChanged();
@@ -266,7 +270,10 @@ final class SimulatorController {
             CrewCandidate incoming = parsed.get(0);
             for (int i = 0; i < savedRoster.size(); i++) {
                 if (savedRoster.get(i).getName().equalsIgnoreCase(incoming.getName())) {
-                    savedRoster.set(i, incoming); persistRoster(); renderRoster(); historyController.onCrewRosterChanged();
+                    boolean selected = selectedRosterNames.contains(incoming.getName().toLowerCase(Locale.ROOT));
+                    savedRoster.set(i, incoming); persistRoster();
+                    if (selected) syncSelectedRosterInput();
+                    renderRoster(); historyController.onCrewRosterChanged();
                     newCrewMemberInput.setText("");
                     resultSink.accept("Оценка члена экипажа обновлена."); return;
                 }
@@ -292,8 +299,11 @@ final class SimulatorController {
             Button remove = new Button(host);
             remove.setText("×");
             remove.setOnClickListener(view -> {
-                savedRoster.remove(candidate); selectedRosterNames.remove(key);
-                persistRoster(); renderRoster(); historyController.onCrewRosterChanged();
+                savedRoster.remove(candidate);
+                boolean wasSelected = selectedRosterNames.remove(key);
+                persistRoster();
+                if (wasSelected) syncSelectedRosterInput();
+                renderRoster(); historyController.onCrewRosterChanged();
             });
             row.addView(remove, new LinearLayout.LayoutParams(host.dp(52), -2));
             rosterContainer.addView(row);
@@ -312,6 +322,14 @@ final class SimulatorController {
             if (selectedRosterNames.size() >= 2) selectedRosterNames.clear();
             selectedRosterNames.add(key);
         }
+        syncSelectedRosterInput();
+        renderRoster();
+        resultSink.accept(selectedRosterNames.size() == 2
+                ? "Выбрана пара экипажа для сравнения." : "Выбрано: " + selectedRosterNames.size() + " из 2.");
+    }
+
+    private void syncSelectedRosterInput() {
+        if (crewInput == null) return;
         StringBuilder chosen = new StringBuilder();
         for (CrewCandidate member : savedRoster) {
             if (selectedRosterNames.contains(member.getName().toLowerCase(Locale.ROOT))) {
@@ -319,10 +337,34 @@ final class SimulatorController {
                 chosen.append(member.getName()).append('=').append(member.getRating());
             }
         }
-        if (chosen.length() > 0) crewInput.setText(chosen.toString());
+        crewInput.setText(chosen.toString());
+    }
+
+    void restoreRosterSelectionFromInput() {
+        if (crewInput == null) return;
+        selectedRosterNames.clear();
+        try {
+            List<CrewCandidate> entered = parseCandidates(crewInput.getText().toString());
+            if (!entered.isEmpty() && entered.size() <= 2) {
+                Set<String> restored = new HashSet<>();
+                boolean allFound = true;
+                for (CrewCandidate member : entered) {
+                    CrewCandidate savedMatch = null;
+                    for (CrewCandidate saved : savedRoster) {
+                        if (saved.getName().equalsIgnoreCase(member.getName())) {
+                            savedMatch = saved;
+                            break;
+                        }
+                    }
+                    if (savedMatch == null) { allFound = false; break; }
+                    restored.add(savedMatch.getName().toLowerCase(Locale.ROOT));
+                }
+                if (allFound) selectedRosterNames.addAll(restored);
+            }
+        } catch (IllegalArgumentException ignored) {
+            // Keep the restored text intact; invalid input remains visible for correction.
+        }
         renderRoster();
-        resultSink.accept(selectedRosterNames.size() == 2
-                ? "Выбрана пара экипажа для сравнения." : "Выбрано: " + selectedRosterNames.size() + " из 2.");
     }
 
     void addComparisonFields(LinearLayout page) {
@@ -528,10 +570,6 @@ final class SimulatorController {
         return "yes".equals(normalized) || "true".equals(normalized) || "verified".equals(normalized);
     }
 
-    private static boolean researchNotRequired(String value) {
-        return value == null || value.trim().isEmpty() || "-".equals(value.trim());
-    }
-
 private void simulate() {
         host.hideKeyboard();
         try {
@@ -545,6 +583,11 @@ private void simulate() {
             int installedRooms = shipSnapshot == null ? 0 : shipSnapshot.optJSONArray("rooms") == null
                     ? 0 : shipSnapshot.optJSONArray("rooms").length();
             int aiCommands = aiSnapshot == null ? 0 : aiSnapshot.length();
+            Set<String> availableResearch = Collections.emptySet();
+            if (availableResearchSupplier != null) {
+                Set<String> profileResearch = availableResearchSupplier.get();
+                if (profileResearch != null) availableResearch = profileResearch;
+            }
             List<AiScriptAudit.Row> aiRows = new ArrayList<>();
             for (int i = 0; aiSnapshot != null && i < aiSnapshot.length(); i++) {
                 JSONObject row = aiSnapshot.optJSONObject(i);
@@ -555,7 +598,8 @@ private void simulate() {
                 aiRows.add(new AiScriptAudit.Row(row.optString("condition_code"), row.optString("action_code"),
                         roomName, verified(row.optString("condition_semantics_verified")),
                         verified(row.optString("action_semantics_verified")),
-                        researchNotRequired(conditionResearch) && researchNotRequired(actionResearch),
+                        AiScriptAudit.researchAvailable(conditionResearch, availableResearch)
+                                && AiScriptAudit.researchAvailable(actionResearch, availableResearch),
                         hasInstalledRoom(shipSnapshot, roomName, row.optInt("room_level", 0))));
             }
             AiScriptAudit.Result aiAudit = AiScriptAudit.analyze(aiRows);
@@ -598,11 +642,13 @@ private void simulate() {
                 if (result.getPersonalBattles() > 0) {
                     text.append(" → с вашими боями ")
                             .append(String.format(Locale.getDefault(), "%.1f%%", result.getEstimatedWinRate() * 100))
-                            .append(" (").append(result.getPersonalBattles()).append(" боёв, ±")
-                            .append(String.format(Locale.getDefault(), "%.1f", result.getIntervalHalfWidth())).append(" п.п.)");
+                            .append(" (").append(result.getPersonalBattles()).append(" боёв; итоговый 95% ±")
+                            .append(String.format(Locale.getDefault(), "%.1f", result.getPosteriorIntervalHalfWidth()))
+                            .append(" п.п.; симуляция p0 ±")
+                            .append(String.format(Locale.getDefault(), "%.1f", result.getMonteCarloIntervalHalfWidth())).append(" п.п.)");
                 } else {
-                    text.append("; ваших боёв нет (±")
-                            .append(String.format(Locale.getDefault(), "%.1f", result.getIntervalHalfWidth())).append(" п.п.)");
+                    text.append("; ваших боёв нет (95% симуляция p0 ±")
+                            .append(String.format(Locale.getDefault(), "%.1f", result.getMonteCarloIntervalHalfWidth())).append(" п.п.)");
                 }
                 text.append("; прогонов: ").append(result.getTrials()).append("\n");
             }

@@ -116,6 +116,18 @@ final class AiEditorController {
 
     AiRuleCatalog getCatalog() { return catalog; }
 
+    Map<String, JSONObject> conditionEntriesSnapshot() {
+        return Collections.unmodifiableMap(new HashMap<>(conditionEntries));
+    }
+
+    Map<String, JSONObject> actionEntriesSnapshot() {
+        return Collections.unmodifiableMap(new HashMap<>(actionEntries));
+    }
+
+    Set<String> availableResearchSnapshot() {
+        return Collections.unmodifiableSet(new HashSet<>(availableResearch));
+    }
+
     void onProfileChanged() { loadScenarioList(); loadResearchFilter(); updateCommandSuggestions(); loadAiScript(); renderAiScript(); }
 
     List<StrategyAnalyzer.Rule> getRules() {
@@ -163,7 +175,7 @@ final class AiEditorController {
                 String english = entry.optString("name_en", "").trim(), russian = entry.optString("name_ru", "").trim();
                 if ((!"condition".equals(kind) && !"action".equals(kind)) || code.isEmpty() || english.isEmpty()) continue;
                 entries.add(new AiRuleCatalog.Entry(code, kind, english, russian, entry.optString("required_research_ru", "-")));
-                String display = code + " | " + english + (russian.isEmpty() || russian.equals(english) ? "" : " — " + russian);
+                String display = english + (russian.isEmpty() || russian.equals(english) ? "" : " — " + russian);
                 String requiredResearch = entry.optString("required_research_ru", "-").trim();
                 if (!requiredResearch.isEmpty() && !"-".equals(requiredResearch)) researchOptions.add(requiredResearch);
                 if ("condition".equals(kind)) conditionEntries.put(display, entry);
@@ -382,8 +394,7 @@ final class AiEditorController {
             description.setText((i + 1) + ". "
                     + command.optString("condition_name_ru", command.optString("condition_name"))
                     + " → " + command.optString("action_name_ru", command.optString("action_name"))
-                    + " [" + command.optString("room_name", "отсек не задан") + "; " + command.optString("condition_code") + " / "
-                    + command.optString("action_code") + "]");
+                    + " [" + command.optString("room_name", "отсек не задан") + "]");
             row.addView(description);
             LinearLayout actions = new LinearLayout(activity);
             actions.setOrientation(LinearLayout.HORIZONTAL);

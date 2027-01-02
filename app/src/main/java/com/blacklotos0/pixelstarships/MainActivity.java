@@ -1,5 +1,9 @@
 package com.blacklotos0.pixelstarships;
 
+import com.blacklotos0.pixelstarships.core.CrewCatalog;
+import com.blacklotos0.pixelstarships.data.crew.CrewCatalogRepository;
+import com.blacklotos0.pixelstarships.ui.crew.CrewCatalogController;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -27,11 +31,15 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
+import com.blacklotos0.pixelstarships.data.ai.AiCatalogRepository;
+import com.blacklotos0.pixelstarships.data.ai.AiScriptAnalysisService;
+import com.blacklotos0.pixelstarships.ocr.ScreenshotOcrController;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -51,6 +59,11 @@ public final class MainActivity extends Activity {
     private ShipBuilderController shipBuilderController;
     private PixyShipCatalogRepository pixyShipCatalogRepository;
     private SimulatorController simulatorController;
+    private CrewCatalogController officialCrewCatalogController;
+    private CrewCatalog officialCrewCatalog;
+    private ScreenshotOcrController screenshotOcrController;
+    private EditText screenshotJsonInput;
+    private TextView extractionSummaryView;
     private BattleHistoryController historyController;
     private TextView resultView;
     private static final int REQUEST_EXPORT_BACKUP = 7101;
@@ -58,20 +71,69 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_IMPORT_SCREENSHOT = 7103;
     private EditText screenshotTextInput;
     private PreferencesBackupManager backupManager;
+    private final java.util.Map<String, Integer> fieldIdOccurrences = new java.util.HashMap<>();
+    private final java.util.Set<Integer> allocatedFieldIds = new java.util.HashSet<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(createScreen());
+        CompanionApplication app = (CompanionApplication) getApplication();
+        try {
+            new PreferencesBackupManager(this).recoverInterruptedRestore();
+        } catch (Exception failure) {
+            showSafeMode("Не удалось откатить прерванное восстановление. Данные могут быть неполными.", this::recreate);
+            return;
+        }
+        if (app.crashLog().needsSafeMode()) {
+            showSafeMode("Приложение несколько раз подряд упало при запуске.", this::openMainScreen);
+            return;
+        }
+        openMainScreen();
+    }
+
+    private void openMainScreen() {
+        View screen = createScreen();
+        setContentView(screen);
+        screen.postDelayed(((CompanionApplication) getApplication())::markStartupComplete, 5000);
+    }
+
+    private void showSafeMode(String reason, Runnable retryAction) {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(16), dp(16), dp(16), dp(16));
+        addText(page, "Безопасный режим. " + reason);
+        Button retry = addButton(page, "Попробовать обычный запуск");
+        retry.setOnClickListener(view -> retryAction.run());
+        TextView report = new TextView(this);
+        report.setTextIsSelectable(true);
+        report.setText(((CompanionApplication) getApplication()).crashLog().latestReport());
+        page.addView(report);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(page);
+        setContentView(scroll);
+    }
+
+    @Override
+    protected void onRestoreInstanceState(Bundle savedInstanceState) {
+        super.onRestoreInstanceState(savedInstanceState);
+        if (simulatorController != null) simulatorController.restoreRosterSelectionFromInput();
     }
 
     @Override
     protected void onDestroy() {
+        if (officialCrewCatalogController != null) officialCrewCatalogController.close();
+        if (screenshotOcrController != null) screenshotOcrController.close();
         executor.shutdown();
         super.onDestroy();
     }
 
     private View createScreen() {
+        fieldIdOccurrences.clear();
+        allocatedFieldIds.clear();
+        allocatedFieldIds.add(0x00f00001);
+        allocatedFieldIds.add(0x00f00002);
+        allocatedFieldIds.add(0x00f00003);
+        allocatedFieldIds.add(0x00f00004);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int padding = dp(12);
@@ -93,24 +155,28 @@ public final class MainActivity extends Activity {
 
         ScrollView aiScroll = new ScrollView(this);
         LinearLayout aiPage = new LinearLayout(this);
+        aiPage.setId(0x00f00001);
         aiPage.setOrientation(LinearLayout.VERTICAL);
         aiPage.setPadding(0, dp(8), 0, dp(8));
         aiScroll.addView(aiPage);
 
         ScrollView crewScroll = new ScrollView(this);
         LinearLayout crewPage = new LinearLayout(this);
+        crewPage.setId(0x00f00002);
         crewPage.setOrientation(LinearLayout.VERTICAL);
         crewPage.setPadding(0, dp(8), 0, dp(8));
         crewScroll.addView(crewPage);
 
         ScrollView shipScroll = new ScrollView(this);
         LinearLayout shipPage = new LinearLayout(this);
+        shipPage.setId(0x00f00003);
         shipPage.setOrientation(LinearLayout.VERTICAL);
         shipPage.setPadding(0, dp(8), 0, dp(8));
         shipScroll.addView(shipPage);
 
         ScrollView catalogScroll = new ScrollView(this);
         LinearLayout catalogPage = new LinearLayout(this);
+        catalogPage.setId(0x00f00004);
         catalogPage.setOrientation(LinearLayout.VERTICAL);
         catalogPage.setPadding(0, dp(8), 0, dp(8));
         catalogScroll.addView(catalogPage);
@@ -148,7 +214,7 @@ public final class MainActivity extends Activity {
                 }, this::onTrainingRecordSaved);
         simulatorController = new SimulatorController(this, preferences, historyController, message -> {
             if (resultView != null) resultView.setText(message);
-        }, () -> aiEditor.currentScriptKey(), () -> shipBuilderController.currentSnapshot(), () -> aiEditor.currentScriptSnapshot(),
+        }, () -> aiEditor.currentScriptKey(), () -> shipBuilderController.currentSnapshot(), () -> aiEditor.currentScriptSnapshot(), () -> aiEditor.availableResearchSnapshot(),
                 () -> historyController.getLearningModelSafe(), () -> shipBuilderController.availableShipSnapshots());
 
         aiPage.addView(aiEditor.createView());
@@ -173,6 +239,7 @@ public final class MainActivity extends Activity {
             });
         });
         historyController.addTrainingControls(crewPage);
+        addButton(crewPage, "Открыть официальный каталог экипажа").setOnClickListener(view -> openOfficialCrewCatalog());
 
         addText(shipPage, "Конструктор сохраняет корабли отдельно в профилях. Черновик восстанавливается автоматически.");
         Button shipBuilderButton = addButton(shipPage, "Открыть конструктор корабля");
@@ -237,6 +304,16 @@ public final class MainActivity extends Activity {
         screenshotTextInput.setMaxLines(14);
         screenshotTextInput.setSingleLine(false);
         catalogPage.addView(screenshotTextInput, new LinearLayout.LayoutParams(-1, -2));
+        extractionSummaryView = new TextView(this);
+        extractionSummaryView.setText("OCR работает локально; после распознавания можно сопоставить текст с каталогом.");
+        catalogPage.addView(extractionSummaryView);
+        screenshotJsonInput = new EditText(this);
+        screenshotJsonInput.setHint("Проверяемые JSON-подсказки (не применяются автоматически)");
+        screenshotJsonInput.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
+        screenshotJsonInput.setMinLines(4);
+        screenshotJsonInput.setMaxLines(12);
+        catalogPage.addView(screenshotJsonInput, new LinearLayout.LayoutParams(-1, -2));
+        addButton(catalogPage, "Сопоставить OCR с каталогом и подготовить JSON").setOnClickListener(view -> ensureScreenshotOcrController().convertToJson());
         addButton(catalogPage, "Передать данные в симулятор").setOnClickListener(view -> {
             String message = simulatorController.importScreenshotText(screenshotTextInput.getText().toString());
             if (resultView != null) resultView.setText(message);
@@ -289,46 +366,17 @@ public final class MainActivity extends Activity {
         catalog.setVisibility(selected == 3 ? View.VISIBLE : View.GONE);
     }
 
+    private ScreenshotOcrController ensureScreenshotOcrController() {
+        if (screenshotOcrController == null) {
+            screenshotOcrController = new ScreenshotOcrController(this, screenshotTextInput, screenshotJsonInput,
+                    extractionSummaryView, resultView, aiEditor.conditionEntriesSnapshot(),
+                    aiEditor.actionEntriesSnapshot(), () -> officialCrewCatalog);
+        }
+        return screenshotOcrController;
+    }
+
     private void recognizeRussianScreenshot(Uri uri) {
-        if (resultView != null) resultView.setText("Подготавливаю русское распознавание…");
-        executor.execute(() -> {
-            TessBaseAPI tess = new TessBaseAPI();
-            Bitmap bitmap = null;
-            try {
-                File dataRoot = ensureRussianOcrModel();
-                if (!tess.init(dataRoot.getAbsolutePath(), "rus"))
-                    throw new IOException("Не удалось инициализировать русскую модель OCR.");
-                try (InputStream input = getContentResolver().openInputStream(uri)) {
-                    if (input == null) throw new IOException("Не удалось открыть выбранное изображение.");
-                    BitmapFactory.Options bounds = new BitmapFactory.Options();
-                    bounds.inJustDecodeBounds = true;
-                    BitmapFactory.decodeStream(input, null, bounds);
-                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw new IOException("Файл не является корректным изображением.");
-                    int sample = 1;
-                    while (Math.max(bounds.outWidth / sample, bounds.outHeight / sample) > 2400) sample *= 2;
-                    BitmapFactory.Options options = new BitmapFactory.Options();
-                    options.inSampleSize = sample;
-                    try (InputStream imageInput = getContentResolver().openInputStream(uri)) {
-                        bitmap = BitmapFactory.decodeStream(imageInput, null, options);
-                    }
-                }
-                if (bitmap == null) throw new IOException("Не удалось декодировать изображение.");
-                tess.setImage(bitmap);
-                String recognized = tess.getUTF8Text();
-                final String output = recognized == null ? "" : recognized;
-                runOnUiThread(() -> {
-                    if (screenshotTextInput != null) screenshotTextInput.setText(output);
-                    if (resultView != null) resultView.setText(output.trim().isEmpty()
-                            ? "Русский текст не найден. Попробуйте более чёткий скриншот."
-                            : "Русский текст распознан. Проверьте результат и нажмите «Передать данные в симулятор».");
-                });
-            } catch (Exception error) {
-                runOnUiThread(() -> { if (resultView != null) resultView.setText("Ошибка русского OCR: " + error.getMessage()); });
-            } finally {
-                if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
-                tess.recycle();
-            }
-        });
+        ensureScreenshotOcrController().recognize(uri);
     }
 
     private File ensureRussianOcrModel() throws Exception {
@@ -431,37 +479,73 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void openOfficialCrewCatalog() {
+        if (officialCrewCatalogController != null) {
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                    .setTitle("Официальный каталог экипажа")
+                    .setView(officialCrewCatalogController.createView())
+                    .setPositiveButton("Закрыть", null)
+                    .create();
+            dialog.show();
+            return;
+        }
+        if (resultView != null) resultView.setText("Загружаю локальный каталог экипажа…");
+        executor.execute(() -> {
+            try {
+                CrewCatalog catalog = new CrewCatalogRepository(this).loadLocalOrBundled();
+                runOnUiThread(() -> {
+                    officialCrewCatalog = catalog;
+                    if (isFinishing() || isDestroyed()) return;
+                    officialCrewCatalogController = new CrewCatalogController(this, catalog);
+                    AlertDialog dialog = new AlertDialog.Builder(this)
+                            .setTitle("Официальный каталог экипажа")
+                            .setView(officialCrewCatalogController.createView())
+                            .setPositiveButton("Закрыть", null)
+                            .create();
+                    dialog.show();
+                });
+            } catch (Exception failure) {
+                runOnUiThread(() -> {
+                    if (resultView != null) resultView.setText("Не удалось открыть каталог экипажа: " + failure.getMessage());
+                });
+            }
+        });
+    }
+
     private void diagnose() {
         hideKeyboard();
-        try {
-            List<StrategyAnalyzer.Rule> rules = aiEditor.getRules();
+        try (InputStream input = getAssets().open("ai-command-reference.json")) {
+            AiCatalogRepository.CatalogSnapshot snapshot = new AiCatalogRepository().load(input);
             JSONArray storedHistory = historyController.getHistory();
-            List<StrategyAnalyzer.BattleRecord> history = new ArrayList<>();
-            for (int i = 0; i < storedHistory.length(); i++) {
-                JSONObject item = storedHistory.optJSONObject(i);
-                if (item != null) history.add(new StrategyAnalyzer.BattleRecord(
-                        item.optString("rules"), item.optBoolean("won")));
+            AiScriptAnalysisService.AnalysisReport report = new AiScriptAnalysisService().analyze(
+                    snapshot.getAnalyzerCatalog(), aiEditor.currentScriptSnapshot(), storedHistory,
+                    aiEditor.activeProfileForHistory(), Collections.emptyList(), aiEditor.currentScriptKey());
+            int errors = 0;
+            int warnings = 0;
+            int information = 0;
+            for (StrategyAnalyzer.Diagnostic diagnostic : report.getDiagnostics()) {
+                if (diagnostic.getSeverity() == StrategyAnalyzer.Severity.ERROR) errors++;
+                else if (diagnostic.getSeverity() == StrategyAnalyzer.Severity.WARNING) warnings++;
+                else information++;
             }
-            String legacyKey = aiEditor.activeScenarioIdForHistory().equals("default") ? null
-                    : StrategyAnalyzer.legacyNamedScenarioKey(aiEditor.activeProfileForHistory(),
-                            aiEditor.activeScenarioIdForHistory());
-            StrategyAnalyzer.AnalysisResult result = new StrategyAnalyzer(aiEditor.getCatalog())
-                    .analyze(rules, history, aiEditor.currentScriptKey(), legacyKey);
-            StringBuilder output = new StringBuilder("Проверка:\n")
-                    .append("Команд: ").append(result.getCommandCount())
-                    .append(" из каталога (").append(result.getConditionCount()).append(" условий, ")
-                    .append(result.getActionCount()).append(" действий).\n")
-                    .append("Коды C/A — индексы каталога, не игровые ID. Совместимость команд не доказана.\n");
-            for (String finding : result.getFindings()) output.append("• ").append(finding).append('\n');
-            output.append("\nДля этих же правил в истории: ").append(result.getWins())
-                    .append(" побед, ").append(result.getLosses()).append(" поражений.");
+            com.blacklotos0.pixelstarships.core.BattleHistoryStats.Summary stats = report.getHistoryStats();
+            StringBuilder output = new StringBuilder("Проверка сценария ИИ\n")
+                    .append("Команд: ").append(aiEditor.currentScriptSnapshot().length())
+                    .append(" • Условий: ").append(report.getConditionCount())
+                    .append(" • Действий: ").append(report.getActionCount()).append('\n')
+                    .append("Ошибок: ").append(errors).append(" • Предупреждений: ").append(warnings)
+                    .append(" • Справочных замечаний: ").append(information).append('\n')
+                    .append("Поведение и совместимость команд не симулируются; непроверенная семантика отмечена отдельно.\n");
+            for (String finding : report.getFindings()) output.append("• ").append(finding).append('\n');
+            output.append("\nИстория текущего профиля/сценария: ").append(stats.getWins())
+                    .append(" побед, ").append(stats.getLosses()).append(" поражений.");
             resultView.setText(output.toString());
-        } catch (org.json.JSONException error) {
-            resultView.setText("Не удалось прочитать локальную историю боёв: " + error.getMessage());
+        } catch (Exception error) {
+            resultView.setText("Не удалось выполнить структурный анализ сценария: " + error.getMessage());
         }
     }
 
-                                                                                                                                                                                    EditText addField(LinearLayout page, String label, String value) {
+    EditText addField(LinearLayout page, String label, String value) {
         return addField(page, label, value, false);
     }
 
@@ -472,6 +556,8 @@ public final class MainActivity extends Activity {
         caption.setPadding(0, dp(12), 0, dp(3));
         page.addView(caption);
         EditText field = new EditText(this);
+        field.setId(stableFieldId(page, label));
+        field.setSaveEnabled(true);
         field.setText(value);
         field.setSingleLine(!label.startsWith("Команды ИИ")
                 && !label.startsWith("Кандидаты"));
@@ -484,6 +570,22 @@ public final class MainActivity extends Activity {
         }
         page.addView(field);
         return field;
+    }
+
+    private int stableFieldId(LinearLayout page, String label) {
+        String scope = page.getId() + ":" + label;
+        int occurrence = fieldIdOccurrences.getOrDefault(scope, 0);
+        fieldIdOccurrences.put(scope, occurrence + 1);
+        String key = scope + ":" + occurrence;
+        int hash = 0x811c9dc5;
+        for (int i = 0; i < key.length(); i++) {
+            hash ^= key.charAt(i);
+            hash *= 0x01000193;
+        }
+        int id = hash & 0x00ffffff;
+        if (id == 0) id = 1;
+        while (!allocatedFieldIds.add(id)) id = id == 0x00ffffff ? 1 : id + 1;
+        return id;
     }
 
     Button addButton(LinearLayout page, String title) {
