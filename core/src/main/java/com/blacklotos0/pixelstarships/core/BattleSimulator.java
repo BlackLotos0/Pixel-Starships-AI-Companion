@@ -56,6 +56,7 @@ public final class BattleSimulator {
 
         List<SimulationResult> results = new ArrayList<>();
         long scenarioSeed = scenarioSeed(attack, defense, enemyAttack, enemyDefense);
+        Map<Integer,TrialResult> baseByRatingSum = new HashMap<>();
         for (int first = 0; first < candidates.size(); first++) {
             for (int second = first + 1; second < candidates.size(); second++) {
                 CrewCandidate left = candidates.get(first);
@@ -63,7 +64,13 @@ public final class BattleSimulator {
                 String label = left.getName() + " + " + right.getName();
                 String key = crewKey(left.getName(), right.getName());
                 CrewFeedback feedback = feedbackByCrew.get(key);
-                TrialResult trialResult = simulatePair(left, right, attack, defense, enemyAttack, enemyDefense, scenarioSeed);
+                checkInterrupted();
+                // The base model depends only on the sum of the two integer
+                // ratings and the shared scenario seed. Personal feedback and
+                // per-participant learning still run separately for each pair.
+                int ratingSum=left.getRating()+right.getRating();
+                TrialResult trialResult=baseByRatingSum.computeIfAbsent(ratingSum,
+                        k->runTrials(k/2.0,attack,defense,enemyAttack,enemyDefense,scenarioSeed));
                 double p0 = trialResult.winRate;
                 double p1 = learningModel == null ? p0 : learningModel.adjust(p0, left.getName(), right.getName());
                 CrewFeedback pairFeedback = feedback == null ? new CrewFeedback(0, 0, 3.0, 0.0, 0.0) : feedback;
@@ -96,11 +103,15 @@ public final class BattleSimulator {
         long seed = scenarioSeed(attack, defense, enemyAttack, enemyDefense);
         List<SimulationResult> results = new ArrayList<>();
         java.util.HashSet<String> seen = new java.util.HashSet<>();
+        Map<Integer,TrialResult> baseByRatingSum=new HashMap<>();
         for (CrewPair pair : pairs) {
+            checkInterrupted();
             if (pair == null) throw new IllegalArgumentException("Crew pair cannot be null.");
             String key = crewKey(pair.first.getName(), pair.second.getName());
             if (!seen.add(key)) continue;
-            TrialResult trial = simulatePair(pair.first, pair.second, attack, defense, enemyAttack, enemyDefense, seed);
+            int ratingSum=pair.first.getRating()+pair.second.getRating();
+            TrialResult trial=baseByRatingSum.computeIfAbsent(ratingSum,
+                    k->runTrials(k/2.0,attack,defense,enemyAttack,enemyDefense,seed));
             CrewFeedback prior = new CrewFeedback(0, 0, 3.0, 0.0, 0.0);
             results.add(new SimulationResult(pair.first.getName() + " + " + pair.second.getName(),
                     trial.winRate, trial.winRate, trial.winRate, trial.trials, 0,
@@ -166,12 +177,16 @@ public final class BattleSimulator {
         return 31L * seed + enemyDefense;
     }
 
+    private static void checkInterrupted() {
+        if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
+    }
     private TrialResult runTrials(
             double crewRating, int attack, int defense, int enemyAttack, int enemyDefense, long seed
     ) {
         Random random = new Random(seed);
         int wins = 0;
         for (int trial = 1; trial <= MAX_TRIALS; trial++) {
+            if ((trial & 31)==1) checkInterrupted();
             double yourHull = 100.0, enemyHull = 100.0;
             for (int turn = 0; turn < MAX_TURNS && yourHull > 0 && enemyHull > 0; turn++) {
                 double yourDamage = Math.max(1.0, attack * (0.55 + random.nextDouble() * 0.9)

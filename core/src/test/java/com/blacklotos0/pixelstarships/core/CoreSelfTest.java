@@ -14,6 +14,7 @@ public final class CoreSelfTest {
         ShipHullGridTest.main(args);
         TrainingOutboxPolicyTest.main(args);
         AiSchedulePreviewTest.main(args);
+        BattleSimulatorPerfTest.main(args);
         calculatesOnlyVerifiedEnergyLevels();
         analyzesCatalogCodesWithoutNumericIds();
         gatesAiExecutionOnVerifiedSemantics();

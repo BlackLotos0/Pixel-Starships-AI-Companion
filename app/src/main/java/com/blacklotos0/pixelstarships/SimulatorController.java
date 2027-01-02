@@ -52,6 +52,9 @@ final class SimulatorController {
     private long shipBattleGeneration;
     private Button shipBattleButton;
     private boolean closed;
+    private java.util.concurrent.Future<?> crewBattleTask;
+    private long crewGeneration;
+    private Button crewCompareButton;
     private EditText crewInput;
     private EditText newCrewMemberInput;
     private LinearLayout rosterContainer;
@@ -149,6 +152,10 @@ final class SimulatorController {
         if (shipBattleTask != null) shipBattleTask.cancel(true);
         shipBattleTask = null;
         if (shipBattleButton != null) shipBattleButton.setEnabled(!closed);
+        crewGeneration++;
+        if(crewBattleTask!=null)crewBattleTask.cancel(true);
+        crewBattleTask=null;
+        if(crewCompareButton!=null)crewCompareButton.setEnabled(!closed);
     }
     void close() {
         closed = true;
@@ -435,7 +442,8 @@ final class SimulatorController {
     }
 
     void addCompareButton(LinearLayout page) {
-        host.addButton(page, "Сравнить пары экипажа").setOnClickListener(view -> simulate());
+        crewCompareButton=host.addButton(page, "Сравнить пары экипажа");
+        crewCompareButton.setOnClickListener(view -> simulate());
     }
 
     List<CrewCandidate> getCandidates() { return parseCandidates(crewInput.getText().toString()); }
@@ -631,6 +639,7 @@ final class SimulatorController {
     }
 
 private void simulate() {
+        if(closed || crewBattleTask!=null)return;
         host.hideKeyboard();
         try {
             List<CrewCandidate> crew = parseCandidates(crewInput.getText().toString());
@@ -638,8 +647,10 @@ private void simulate() {
             int defense = readRating(defenseInput);
             int enemyAttack = readRating(enemyAttackInput);
             int enemyDefense = readRating(enemyDefenseInput);
-            JSONObject shipSnapshot = shipSnapshotSupplier == null ? null : shipSnapshotSupplier.get();
-            JSONArray aiSnapshot = aiScriptSupplier == null ? new JSONArray() : aiScriptSupplier.get();
+            JSONObject rawShip = shipSnapshotSupplier == null ? null : shipSnapshotSupplier.get();
+            final JSONObject shipSnapshot=rawShip==null?null:new JSONObject(rawShip.toString());
+            JSONArray rawAi = aiScriptSupplier == null ? new JSONArray() : aiScriptSupplier.get();
+            final JSONArray aiSnapshot=rawAi==null?null:new JSONArray(rawAi.toString());
             int installedRooms = shipSnapshot == null ? 0 : shipSnapshot.optJSONArray("rooms") == null
                     ? 0 : shipSnapshot.optJSONArray("rooms").length();
             int aiCommands = aiSnapshot == null ? 0 : aiSnapshot.length();
@@ -667,10 +678,18 @@ private void simulate() {
                     ? null : learningModelSupplier.get();
             if (learningModel == null) learningModel = com.blacklotos0.pixelstarships.core.CrewLearningModel.train(
                     Collections.<com.blacklotos0.pixelstarships.core.CrewLearningModel.Record>emptyList(), "", "", System.currentTimeMillis());
-            List<SimulationResult> results = new BattleSimulator().compareCrew(
-                    crew, attack, defense, enemyAttack, enemyDefense,
-                    historyController.getFeedbackByCrew(), learningModel
-            );
+            final com.blacklotos0.pixelstarships.core.CrewLearningModel learned=learningModel;
+            final java.util.Map<String,com.blacklotos0.pixelstarships.core.CrewFeedback> feedback=
+                    new java.util.HashMap<>(historyController.getFeedbackByCrew());
+            final String profile=activeProfile(),rulesKey=rulesKeySupplier.get();
+            final long generation=++crewGeneration;
+            crewCompareButton.setEnabled(false);
+            resultSink.accept("Сравниваю пары экипажа в фоновом потоке…");
+            crewBattleTask=shipBattleExecutor.submit(() -> {
+                try {
+                    List<SimulationResult> results = new BattleSimulator().compareCrew(
+                        crew, attack, defense, enemyAttack, enemyDefense, feedback, learned);
+
             java.util.Map<String, BattleContext> contexts = new java.util.HashMap<>();
             for (SimulationResult result : results) {
                 int separator = result.getCrew().indexOf(" + ");
@@ -686,7 +705,7 @@ private void simulate() {
                         attack, defense, enemyAttack, enemyDefense, result.getModelWinRate(),
                         result.getParticipantAdjustedWinRate(), ratings));
             }
-            historyController.setLatestModelContexts(contexts, rulesKeySupplier.get(), activeProfile());
+
             StringBuilder text = new StringBuilder("Снимок корабля: ").append(shipSnapshot == null ? "не выбран" : shipSnapshot.optString("name", "без названия"))
                     .append("; отсеков: ").append(installedRooms).append("\nAI-строк: ").append(aiAudit.totalRows)
                     .append("; структурно корректных: ").append(aiAudit.structurallyValidRows)
@@ -712,14 +731,14 @@ private void simulate() {
                 }
                 text.append("; прогонов: ").append(result.getTrials()).append("\n");
             }
-            if (learningModel.hasCalibrationQuality()) {
-                text.append("\nКачество прогноза: верно предсказано ").append(learningModel.getCalibrationCorrect())
-                        .append(" из ").append(learningModel.getContextualBattles()).append(" (")
-                        .append(String.format(Locale.getDefault(), "%.1f%%", learningModel.getCalibrationAccuracy() * 100))
-                        .append("), Brier ").append(String.format(Locale.getDefault(), "%.3f", learningModel.getBrierScore())).append(".\n");
+            if (learned.hasCalibrationQuality()) {
+                text.append("\nКачество прогноза: верно предсказано ").append(learned.getCalibrationCorrect())
+                        .append(" из ").append(learned.getContextualBattles()).append(" (")
+                        .append(String.format(Locale.getDefault(), "%.1f%%", learned.getCalibrationAccuracy() * 100))
+                        .append("), Brier ").append(String.format(Locale.getDefault(), "%.3f", learned.getBrierScore())).append(".\n");
             } else {
                 int remaining = Math.max(0, com.blacklotos0.pixelstarships.core.CrewLearningModel.CALIBRATION_MIN_CONTEXT_BATTLES
-                        - learningModel.getContextualBattles());
+                        - learned.getContextualBattles());
                 text.append("\nКачество прогноза: нужно ещё ").append(remaining)
                         .append(" боёв с сохранённым контекстом (минимум 20).\n");
             }
@@ -729,11 +748,28 @@ private void simulate() {
                     .append("», отсеков: ").append(installedRooms).append("; ");
             text.append("команд активного AI: ").append(aiCommands).append(".");
             text.append("\nМодель экипажа пока не исполняет боевые команды и не рассчитывает урон отсеков; данные корабля и AI подключены как контекст профиля, а не как полноценная боевая физика.");
-            resultSink.accept(text.toString());
-        } catch (IllegalArgumentException error) {
-            resultSink.accept(error.getMessage());
-        } catch (org.json.JSONException error) {
-            resultSink.accept("Не удалось прочитать локальную историю боёв: " + error.getMessage());
+                    final String resultText=text.toString();
+                    host.runOnUiThread(() -> {
+                        if(closed || generation!=crewGeneration || host.isFinishing()||host.isDestroyed())return;
+                        crewBattleTask=null;crewCompareButton.setEnabled(true);
+                        if(!profile.equals(activeProfile())||!rulesKey.equals(rulesKeySupplier.get()))return;
+                        historyController.setLatestModelContexts(contexts,rulesKey,profile);
+                        resultSink.accept(resultText);
+                    });
+                }catch(java.util.concurrent.CancellationException cancelled){ /* task superseded */ }
+                catch(Exception error){
+                    String message=error.getMessage();
+                    host.runOnUiThread(()->{
+                        if(closed||generation!=crewGeneration||host.isFinishing()||host.isDestroyed())return;
+                        crewBattleTask=null;crewCompareButton.setEnabled(true);
+                        resultSink.accept("Не удалось сравнить экипаж: "+message);
+                    });
+                }
+            });
+        } catch (Exception error) {
+            crewBattleTask=null;
+            if(crewCompareButton!=null)crewCompareButton.setEnabled(!closed);
+            resultSink.accept("Не удалось сравнить экипаж: "+error.getMessage());
         }
     }
 

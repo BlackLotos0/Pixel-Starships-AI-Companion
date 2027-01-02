@@ -44,6 +44,7 @@ import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService trainingSyncExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService analyzerExecutor = Executors.newSingleThreadExecutor();
     private java.util.concurrent.Future<?> analysisTask;
     private long analysisGeneration;
@@ -136,7 +137,8 @@ public final class MainActivity extends Activity {
         if (officialCrewCatalogController != null) officialCrewCatalogController.close();
         if (screenshotOcrController != null) screenshotOcrController.close();
         if (simulatorController != null) simulatorController.close();
-        executor.shutdown();
+        trainingSyncExecutor.shutdown();
+        executor.shutdownNow();
         super.onDestroy();
     }
 
@@ -206,7 +208,7 @@ public final class MainActivity extends Activity {
 
         preferences = new AppPreferencesStore(this);
         githubTrainingSync = new GitHubTrainingSync(this);
-        executor.execute(() -> {
+        trainingSyncExecutor.execute(() -> {
             try { if (githubTrainingSync.hasToken() && githubTrainingSync.pendingCount() > 0) githubTrainingSync.syncPending(); }
             catch (Exception ignored) { /* Keep the durable outbox for the next retry. */ }
         });
@@ -286,7 +288,10 @@ public final class MainActivity extends Activity {
             executor.execute(() -> {
                 try {
                     JSONObject report = new TrainingAnalysisClient().fetchLatest();
-                    runOnUiThread(() -> simulatorController.runTrainingHypotheses(report, aiEditor.currentScriptKey(), executor));
+                    runOnUiThread(() -> {
+                        if(!isFinishing()&&!isDestroyed()&&!executor.isShutdown())
+                            simulatorController.runTrainingHypotheses(report, aiEditor.currentScriptKey(), executor);
+                    });
                 } catch (Exception error) {
                     runOnUiThread(() -> { if (resultView != null) resultView.setText("Не удалось загрузить гипотезы GitHub: " + error.getMessage()); });
                 }
@@ -324,7 +329,7 @@ public final class MainActivity extends Activity {
         githubTokenInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         addButton(catalogPage, "Защитить и сохранить токен на телефоне").setOnClickListener(view -> {
             String token = githubTokenInput.getText().toString().trim();
-            executor.execute(() -> {
+            trainingSyncExecutor.execute(() -> {
                 try {
                     githubTrainingSync.saveToken(token);
                     runOnUiThread(() -> { githubTokenInput.setText(""); if (resultView != null) resultView.setText("Токен зашифрован Android Keystore и сохранён только на этом устройстве."); });
@@ -333,7 +338,7 @@ public final class MainActivity extends Activity {
                 }
             });
         });
-        addButton(catalogPage, "Синхронизировать очередь с GitHub").setOnClickListener(view -> executor.execute(() -> {
+        addButton(catalogPage, "Синхронизировать очередь с GitHub").setOnClickListener(view -> trainingSyncExecutor.execute(() -> {
             try {
                 String message = githubTrainingSync.syncPending();
                 runOnUiThread(() -> { if (resultView != null) resultView.setText(message); });
@@ -482,7 +487,8 @@ public final class MainActivity extends Activity {
     }
 
     private void onTrainingRecordSaved(JSONObject record) {
-        executor.execute(() -> {
+        if(isFinishing()||isDestroyed())return;
+        trainingSyncExecutor.execute(() -> {
             try {
                 boolean queued = githubTrainingSync.enqueue(record);
                 if (queued && githubTrainingSync.hasToken()) {
