@@ -177,6 +177,8 @@ JSONObject currentSnapshot() {
                 });
                 updateRoomLevels.run();
 
+                Button inventoryButton=host.addButton(content,"Инвентарь снятых отсеков: 0");
+                final String[] selectedInventory={""};
                 ShipLayoutView grid = new ShipLayoutView(activity);
                 content.addView(grid, new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
@@ -241,11 +243,27 @@ JSONObject currentSnapshot() {
                 );
 
                 JSONArray[] placements = {new JSONArray()};
+                JSONArray[] inventory = {new JSONArray()};
+                Runnable updateInventory=()->inventoryButton.setText(selectedInventory[0].isEmpty()?"Инвентарь снятых отсеков: "+inventory[0].length():"Отсек из инвентаря выбран — нажмите пустую клетку");
+                Runnable clearInventorySelection=()->{selectedInventory[0]="";updateInventory.run();};
+                inventoryButton.setOnClickListener(view->{
+                    if(inventory[0].length()==0){builderStatus.setText("В инвентаре нет снятых отсеков.");return;}
+                    List<String> ids=new ArrayList<>(),labels=new ArrayList<>();
+                    for(int j=0;j<inventory[0].length();j++){
+                        JSONObject r=inventory[0].optJSONObject(j);if(r==null)continue;
+                        ids.add(r.optString("instance_id"));labels.add(r.optString("name")+" Lv"+r.optInt("level")+" • "+r.optInt("width")+"×"+r.optInt("height"));
+                    }
+                    new AlertDialog.Builder(activity).setTitle("Снятые отсеки")
+                        .setItems(labels.toArray(new String[0]),(d,w)->{selectedInventory[0]=ids.get(w);updateInventory.run();builderStatus.setText("Выбран «"+labels.get(w)+"». Нажмите пустую клетку корпуса.");})
+                        .setNeutralButton("Выбрать из каталога",(d,w)->clearInventorySelection.run())
+                        .setNegativeButton("Закрыть",null).show();
+                });
                 final String[] layoutId={RoomIdentity.newId()},originName={""},originProfile={""};
                 ArrayDeque<String> undoStack = new ArrayDeque<>();
                 ArrayDeque<String> redoStack = new ArrayDeque<>();
                 Runnable pushUndo = () -> {
-                    undoStack.addLast(placements[0].toString());
+                    try{undoStack.addLast(ShipRoomInventory.capture(placements[0],inventory[0]).encode());}
+                    catch(JSONException invalid){throw new IllegalStateException("Некорректный снимок инвентаря",invalid);}
                     if (undoStack.size() > 50) undoStack.removeFirst();
                     redoStack.clear();
                 };
@@ -290,7 +308,7 @@ JSONObject currentSnapshot() {
                     if (applyingSnapshot[0] || updatingGrid[0]) return;
                     try {
                         String draftProfile = normalizedProfile(profile.getText().toString());
-                        RoomIdentity.ensureUniqueIds(placements[0]);
+                        ShipRoomInventory.ensureUniqueIds(placements[0],inventory[0]);
                         JSONObject draft = new JSONObject();
                         draft.put("layout_id",layoutId[0]).put("origin_saved_name",originName[0]).put("origin_saved_profile",originProfile[0]);
                         draft.put("name", shipName.getText().toString());
@@ -301,6 +319,7 @@ JSONObject currentSnapshot() {
                         draft.put("rows", gridSize[1]);
                         draft.put("mask", selectedMask[0]);
                         draft.put("rooms", copyArray(placements[0]));
+                        draft.put(ShipRoomInventory.KEY,copyArray(inventory[0]));
                         draft.put("updated_at", System.currentTimeMillis());
                         activeDraftSnapshot = new JSONObject(draft.toString());
                         activeDraftProfile = draftProfile;
@@ -323,32 +342,36 @@ JSONObject currentSnapshot() {
                     columns.setText(String.valueOf(restoredDraft.optInt("columns", 10)));
                     rows.setText(String.valueOf(restoredDraft.optInt("rows", 8)));
                     placements[0] = copyArray(restoredDraft.optJSONArray("rooms"));
+                    inventory[0]=copyArray(restoredDraft.optJSONArray(ShipRoomInventory.KEY));
+                    clearInventorySelection.run();
                     String existingLayout=restoredDraft.optString("layout_id","");
                     if(RoomIdentity.valid(existingLayout))layoutId[0]=existingLayout;
                     originName[0]=restoredDraft.optString("origin_saved_name","");
                     originProfile[0]=restoredDraft.optString("origin_saved_profile","");
-                    try{RoomIdentity.ensureUniqueIds(placements[0]);}catch(JSONException invalid){builderStatus.setText("Не удалось восстановить идентичность отсеков.");}
+                    try{ShipRoomInventory.ensureUniqueIds(placements[0],inventory[0]);}catch(JSONException invalid){builderStatus.setText("Не удалось восстановить идентичность отсеков.");}
                 }
                 final JSONObject draftToRestore = restoredDraft;
                 Button energyBalanceButton = host.addButton(content, "Рассчитать энергобаланс корабля");
                 energyBalanceButton.setOnClickListener(view -> showEnergyBalance(placements[0], builderStatus));
                 undoButton.setOnClickListener(view -> {
                     if (undoStack.isEmpty()) { builderStatus.setText("Нет действий для отмены."); return; }
-                    redoStack.addLast(placements[0].toString());
                     try {
-                        placements[0] = new JSONArray(undoStack.removeLast());
+                        redoStack.addLast(ShipRoomInventory.capture(placements[0],inventory[0]).encode());
+                        ShipRoomInventory state=ShipRoomInventory.read(undoStack.removeLast());
+                        placements[0]=state.installed;inventory[0]=state.stored;clearInventorySelection.run();
                         grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
-                        saveDraft.run();
+                        updateRoomLimitStatus.run();saveDraft.run();
                         builderStatus.setText("Последнее изменение отменено.");
                     } catch (JSONException error) { builderStatus.setText("Не удалось отменить: " + error.getMessage()); }
                 });
                 redoButton.setOnClickListener(view -> {
                     if (redoStack.isEmpty()) { builderStatus.setText("Нет действий для повтора."); return; }
-                    undoStack.addLast(placements[0].toString());
                     try {
-                        placements[0] = new JSONArray(redoStack.removeLast());
+                        undoStack.addLast(ShipRoomInventory.capture(placements[0],inventory[0]).encode());
+                        ShipRoomInventory state=ShipRoomInventory.read(redoStack.removeLast());
+                        placements[0]=state.installed;inventory[0]=state.stored;clearInventorySelection.run();
                         grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
-                        saveDraft.run();
+                        updateRoomLimitStatus.run();saveDraft.run();
                         builderStatus.setText("Изменение восстановлено.");
                     } catch (JSONException error) { builderStatus.setText("Не удалось повторить: " + error.getMessage()); }
                 });
@@ -607,10 +630,11 @@ JSONObject currentSnapshot() {
                                 .setView(parameterScroll)
                                 .setNegativeButton("Отмена", null)
                                 .setNeutralButton("Убрать отсек", (alert, which) -> {
-                                    pushUndo.run(); JSONArray updated = new JSONArray();
-                                    for (int i = 0; i < placements[0].length(); i++) if (i != existingIndex) updated.put(placements[0].optJSONObject(i));
-                                    placements[0] = updated; grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
-                                    updateRoomLimitStatus.run(); saveDraft.run();
+                                    try{ShipRoomInventory state=ShipRoomInventory.remove(placements[0],inventory[0],existingIndex);
+                                        pushUndo.run();placements[0]=state.installed;inventory[0]=state.stored;clearInventorySelection.run();
+                                        grid.setLayout(gridSize[0],gridSize[1],selectedMask[0],placements[0]);updateRoomLimitStatus.run();saveDraft.run();
+                                        builderStatus.setText("Отсек сохранён в инвентаре со своими параметрами.");
+                                    }catch(Exception invalid){builderStatus.setText("Не удалось убрать отсек: "+invalid.getMessage());}
                                 })
                                 .setPositiveButton("Сохранить параметры", (alert, which) -> {
                                     try {
@@ -733,6 +757,16 @@ JSONObject currentSnapshot() {
                                 }).show();
                         return;
                     }
+                    if(!selectedInventory[0].isEmpty()){
+                        try{
+                            ShipRoomInventory state=ShipRoomInventory.place(placements[0],inventory[0],selectedInventory[0],column,row,
+                                selectedHull[0]==null?0:selectedHull[0].optInt("level",0),gridSize[0],gridSize[1],selectedMask[0]);
+                            pushUndo.run();placements[0]=state.installed;inventory[0]=state.stored;clearInventorySelection.run();
+                            grid.setLayout(gridSize[0],gridSize[1],selectedMask[0],placements[0]);updateRoomLimitStatus.run();saveDraft.run();
+                            builderStatus.setText("Отсек установлен из инвентаря с прежними параметрами и ИИ.");
+                        }catch(Exception invalid){builderStatus.setText("Не удалось установить: "+invalid.getMessage());}
+                        return;
+                    }
                     int selectedRoomIndex = roomsSpinner.getSelectedItemPosition();
                     if (selectedRoomIndex < 0 || selectedRoomIndex >= filteredRoomItems.size()) {
                         builderStatus.setText("Нет каталога отсеков для размещения.");
@@ -799,13 +833,13 @@ JSONObject currentSnapshot() {
                 return;
             }
             if(returnToInventory){
-                pushUndo.run();
-                JSONArray updated=new JSONArray();
-                for(int i=0;i<placements[0].length();i++)if(i!=roomIndex)updated.put(placements[0].optJSONObject(i));
-                placements[0]=updated;
-                grid.setLayout(gridSize[0],gridSize[1],selectedMask[0],placements[0]);
-                updateRoomLimitStatus.run();saveDraft.run();
-                builderStatus.setText("Отсек «"+room.optString("name")+"» возвращён в инвентарь. Можно установить снова или нажать «Отменить».");
+                try{
+                    ShipRoomInventory state=ShipRoomInventory.remove(placements[0],inventory[0],roomIndex);
+                    pushUndo.run();placements[0]=state.installed;inventory[0]=state.stored;clearInventorySelection.run();
+                    grid.setLayout(gridSize[0],gridSize[1],selectedMask[0],placements[0]);
+                    updateRoomLimitStatus.run();saveDraft.run();
+                    builderStatus.setText("Отсек «"+room.optString("name")+"» возвращён в инвентарь с параметрами и ИИ.");
+                }catch(Exception invalid){builderStatus.setText("Не удалось вернуть отсек: "+invalid.getMessage());}
                 return;
             }
             int width = room.optInt("width", 0);
@@ -887,10 +921,11 @@ JSONObject currentSnapshot() {
                         columns.setText(String.valueOf(saved.optInt("columns", 10)));
                         rows.setText(String.valueOf(saved.optInt("rows", 8)));
                         placements[0] = copyArray(saved.optJSONArray("rooms"));
+                        inventory[0]=copyArray(saved.optJSONArray(ShipRoomInventory.KEY));clearInventorySelection.run();
                         String existingLayout=saved.optString("layout_id","");
                         layoutId[0]=RoomIdentity.valid(existingLayout)?existingLayout:RoomIdentity.newId();
                         originName[0]=saved.optString("name","");originProfile[0]=profileName;
-                        try{RoomIdentity.ensureUniqueIds(placements[0]);}catch(JSONException invalid){builderStatus.setText("Не удалось восстановить идентичность отсеков.");}
+                        try{ShipRoomInventory.ensureUniqueIds(placements[0],inventory[0]);}catch(JSONException invalid){builderStatus.setText("Не удалось восстановить идентичность отсеков.");}
                         resolveLegacyPlacementDimensions(placements[0], roomItems);
                     } finally { applyingSnapshot[0] = false; }
                     updateGrid.run();
@@ -932,7 +967,7 @@ JSONObject currentSnapshot() {
                     int hullId = hull == null ? -1 : hull.optInt("id", -1);
                     JSONObject saved = new JSONObject();
                     try {
-                        RoomIdentity.ensureUniqueIds(placements[0]);
+                        ShipRoomInventory.ensureUniqueIds(placements[0],inventory[0]);
                         boolean newScope=!originName[0].isEmpty()&&(!originName[0].equals(name)||!originProfile[0].equals(profileName));
                         String savedLayout=newScope?RoomIdentity.newId():layoutId[0];
                         saved.put("layout_id",savedLayout);
@@ -945,6 +980,7 @@ JSONObject currentSnapshot() {
                         saved.put("rows", gridSize[1]);
                         saved.put("mask", selectedMask[0]);
                         saved.put("rooms", placements[0]);
+                        saved.put(ShipRoomInventory.KEY,copyArray(inventory[0]));
                         saved.put("updated_at", System.currentTimeMillis());
                         JSONArray ships = readSavedShips(profileName);
                         JSONArray updated = new JSONArray();

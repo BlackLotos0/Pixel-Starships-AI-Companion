@@ -199,7 +199,10 @@ def room_drop_smoke():
     def read_draft():
         xml=ET.fromstring(adb("shell","run-as",PACKAGE,"cat","shared_prefs/user_ship_profiles.xml"))
         return json.loads(next(x.text for x in xml if x.get("name")==key))
-    assert not read_draft()["rooms"],"Outside drop did not return the room"
+    removed=read_draft()
+    assert not removed["rooms"],"Outside drop did not return the room"
+    assert len(removed.get("room_inventory",[]))==1,"Room instance was not retained in inventory"
+    original_id=removed["room_inventory"][0]["instance_id"]
     for _ in range(7):
         root=hierarchy()
         if find(root,"Отменить"):break
@@ -213,8 +216,43 @@ def room_drop_smoke():
     time.sleep(.7)
     restored=read_draft()["rooms"]
     assert len(restored)==1 and restored[0]["name"]=="Tactical Nuke Launcher","Undo did not restore returned room"
+    assert restored[0]["instance_id"]==original_id and not read_draft().get("room_inventory"),"Undo identity or inventory mismatch"
+    tap("Повторить")
+    time.sleep(.7)
+    assert len(read_draft().get("room_inventory",[]))==1 and not read_draft()["rooms"],"Redo did not return room to inventory"
+    # Scroll at the container edge so the grid does not interpret the scroll as ship panning.
+    def edge_scroll(root,toward_top):
+        boxes=[rect(n) for n in root.iter("node") if n.get("package")==PACKAGE and n.get("scrollable")=="true" and rect(n)]
+        assert boxes,"No builder scroll container"
+        a,b,c,d=max(boxes,key=lambda r:(r[2]-r[0])*(r[3]-r[1]))
+        edge=a+max(2,int(density/160)*3)
+        start,end=(b+(d-b)//4,b+(d-b)*3//4) if toward_top else (b+(d-b)*4//5,b+(d-b)//3)
+        adb("shell","input","swipe",str(edge),str(start),str(edge),str(end),"350")
+        time.sleep(.3)
+    for _ in range(10):
+        root=hierarchy()
+        if find(root,"Инвентарь снятых отсеков: 1"):break
+        edge_scroll(root,True)
+    tap("Инвентарь снятых отсеков: 1")
+    see("Снятые отсеки")
+    tap("Tactical Nuke Launcher Lv1",prefix=True)
+    box=None
+    for _ in range(10):
+        root=hierarchy();grids=find(root,"Сетка корабля",description=True)
+        if grids:
+            candidate=rect(grids[0])
+            if candidate[3]-candidate[1]>=expected-5:box=candidate;break
+        edge_scroll(root,False)
+    assert box,"Full grid was not visible for reinstallation"
+    x1,y1,x2,y2=box
+    cx=(x1+x2)//2;cy=(y1+y2)//2;cell=min(x2-x1,y2-y1)/5
+    adb("shell","input","tap",str(round(cx+cell)),str(cy))
+    time.sleep(.7)
+    reinstalled=read_draft()
+    assert len(reinstalled["rooms"])==1 and not reinstalled.get("room_inventory"),"Reinstallation did not move stored instance"
+    assert reinstalled["rooms"][0]["instance_id"]==original_id and reinstalled["rooms"][0]["x"]==3,"Reinstallation changed identity or target position"
     check_process(pid)
-    print("Builder gesture smoke passed: outside hull returns room; Undo restores it.",flush=True)
+    print("Builder gesture smoke passed: outside hull returns exact instance; Undo, Redo and reinstallation work.",flush=True)
 
 
 def main():
