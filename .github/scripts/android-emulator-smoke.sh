@@ -48,7 +48,7 @@ done
 # CI run 52602554482 timed out after 60s installing the already verified APK.
 # Give software-emulated PackageManager a bounded 180s. Do not treat timeout
 # or a failed install as a successful smoke test.
-adb_step 180 "Install debug APK" install -r "$apk"
+adb_step 180 "Install debug APK (non-streaming)" install --no-streaming -r "$apk"
 adb_step 30 "Confirm installed package" shell pm path "$package"
 adb_step 30 "Force-stop before clean launch" shell am force-stop "$package"
 
