@@ -71,12 +71,24 @@ public final class EnergyManager {
         public final String label;
         public final int power,priority;
         public final State state;
-        public final boolean protectedSystem;
+        public final boolean protectedSystem,defensiveSystem;
         public Request(String label,int power,int priority,State state,boolean protectedSystem){
+            this(label,power,priority,state,protectedSystem,false);
+        }
+        public Request(String label,int power,int priority,State state,boolean protectedSystem,boolean defensiveSystem){
             this.label=Objects.requireNonNull(label);this.state=Objects.requireNonNull(state);
             if(power<0||priority<1||priority>50)throw new IllegalArgumentException("Exact request and priority required");
-            this.power=power;this.priority=priority;this.protectedSystem=protectedSystem;
+            this.power=power;this.priority=priority;this.defensiveSystem=defensiveSystem;this.protectedSystem=protectedSystem||defensiveSystem;
         }
+    }
+    /** Default owner strategy: primary defence is shield, engine, anti-craft/missile and anti-teleport. */
+    public static boolean primaryDefence(String label){
+        if(label==null)return false;
+        String n=label.toLowerCase(Locale.ROOT).replace('-',' ').trim();
+        return n.contains("shield")||n.contains("engine")||n.contains("thruster")||
+            n.contains("anti craft")||n.contains("anti missile")||n.contains("anti teleport")||
+            n.contains("teleport repulsor")||n.contains("seeker defense")||n.contains("seeker defence")||
+            n.contains("point defense")||n.contains("point defence")||n.contains("flak");
     }
     public static final class Advice {
         public final Map<String,Integer> reducedRequests;
@@ -99,10 +111,10 @@ public final class EnergyManager {
         if(deficit<0)throw new IllegalArgumentException("Negative deficit");
         List<Request> sorted=new ArrayList<>(requests);sorted.sort(Comparator.comparingInt((Request r)->r.priority).reversed().thenComparing(r->r.label));
         Map<String,Integer> power=new LinkedHashMap<>();
-        int highest=51;
+        int highest=51,lowest=0;
         for(Request r:sorted){
             if(power.put(r.label,r.power)!=null)throw new IllegalArgumentException("Duplicate room label");
-            if(r.power>0)highest=Math.min(highest,r.priority);
+            if(r.power>0){highest=Math.min(highest,r.priority);lowest=Math.max(lowest,r.priority);}
         }
         long rest=deficit;
         for(State state:new State[]{State.COOLING,State.READY})for(Request r:sorted){
@@ -112,7 +124,7 @@ public final class EnergyManager {
             int cut=(int)Math.min(rest,Math.max(0,power.get(r.label)-floor));
             power.put(r.label,power.get(r.label)-cut);rest-=cut;
         }
-        for(int priority=50;priority>highest&&rest>0;priority--){
+        for(int priority=50;(priority>highest||(priority==highest&&highest==lowest))&&rest>0;priority--){
             // Batch identical full passes across a priority group; runtime is bounded by
             // room count, even if a malformed/synthetic request has a very large value.
             while(rest>0){
@@ -149,13 +161,14 @@ public final class EnergyManager {
         Map<String,Integer> power=new LinkedHashMap<>();
         for(Request r:sorted)power.put(r.label,safe.reducedRequests.getOrDefault(r.label,r.power));
         Set<String> emergency=new LinkedHashSet<>();long rest=safe.uncoveredDeficit;
-        // Preserve at least one power when possible, with protected systems last.
-        for(int stage=0;stage<4&&rest>0;stage++){
-            boolean protect=stage>=2;int floor=stage%2==0?1:0;
+        // Ordinary systems first, other protected systems next, core defence last.
+        // Priority 1..50 orders cuts only within each strategy class.
+        for(int stage=0;stage<6&&rest>0;stage++){
+            int group=stage/2,floor=stage%2==0?1:0;
             for(int priority=50;priority>=1&&rest>0;priority--){
                 while(rest>0){
                     List<Request> eligible=new ArrayList<>();int min=Integer.MAX_VALUE;
-                    for(Request r:sorted)if(r.protectedSystem==protect&&r.priority==priority&&power.get(r.label)>floor){
+                    for(Request r:sorted)if((r.defensiveSystem?2:r.protectedSystem?1:0)==group&&r.priority==priority&&power.get(r.label)>floor){
                         eligible.add(r);min=Math.min(min,power.get(r.label)-floor);
                     }
                     if(eligible.isEmpty())break;

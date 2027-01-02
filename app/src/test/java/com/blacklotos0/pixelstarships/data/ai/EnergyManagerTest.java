@@ -163,6 +163,29 @@ public class EnergyManagerTest {
         assertEquals(Integer.valueOf(2),ordered.attackerMetrics.rooms.get(1).allocatedPower);
         assertEquals(Integer.valueOf(0),ordered.attackerMetrics.rooms.get(2).allocatedPower);
     }
+    @Test public void equalPriorityUsesRoomStateAndPrimarilyProtectsCoreDefence(){
+        for(String name:Arrays.asList("Shield Capacitor","Engine","Ship Thrusters","Anti Craft Laser","Teleport Repulsor","Seeker Defense System"))
+            assertTrue(name,EnergyManager.primaryDefence(name));
+        assertFalse(EnergyManager.primaryDefence("Defense Hangar"));
+        assertFalse(EnergyManager.primaryDefence("Bolter"));
+        List<EnergyManager.Request> req=Arrays.asList(
+            new EnergyManager.Request("shield",5,10,EnergyManager.State.UNKNOWN,true,true),
+            new EnergyManager.Request("engine",5,10,EnergyManager.State.UNKNOWN,true,true),
+            new EnergyManager.Request("hangar",5,10,EnergyManager.State.UNKNOWN,true,false),
+            new EnergyManager.Request("chargeA",5,10,EnergyManager.State.CHARGING,false),
+            new EnergyManager.Request("chargeB",5,10,EnergyManager.State.CHARGING,false));
+        EnergyManager.Advice safe=EnergyManager.fitBudget(req,6);
+        assertEquals(Integer.valueOf(2),safe.reducedRequests.get("chargeA"));
+        assertEquals(Integer.valueOf(2),safe.reducedRequests.get("chargeB"));
+        assertTrue(safe.emergencyCuts.isEmpty());
+        EnergyManager.Advice hard=EnergyManager.fitBudget(req,13);
+        assertEquals(0,hard.uncoveredDeficit);
+        assertEquals(Integer.valueOf(0),hard.reducedRequests.get("chargeA"));
+        assertEquals(Integer.valueOf(0),hard.reducedRequests.get("chargeB"));
+        assertEquals(Integer.valueOf(2),hard.reducedRequests.get("hangar"));
+        assertFalse(hard.reducedRequests.containsKey("shield"));
+        assertFalse(hard.reducedRequests.containsKey("engine"));
+    }
     @Test public void advisorSavesCoolingAndReadyBeforeSpreadingChargingCuts(){
         List<EnergyManager.Request> req=Arrays.asList(
             new EnergyManager.Request("shield",3,1,EnergyManager.State.UNKNOWN,true),

@@ -94,7 +94,7 @@ public final class ShipBattleEngine {
         EnergyManager.State state=room.source.weapon==null?EnergyManager.State.UNKNOWN:
             room.cooldown>0?EnergyManager.State.COOLING:room.reload<0?EnergyManager.State.UNKNOWN:
             room.reload==0?EnergyManager.State.READY:EnergyManager.State.CHARGING;
-        return new EnergyManager.Request(key,room.requestedPower,room.source.priority,state,protectedSystem);
+        return new EnergyManager.Request(key,room.requestedPower,room.source.priority,state,protectedSystem,EnergyManager.primaryDefence(room.source.name));
     }
     private static EnergyManager.Advice plan(RuntimeShip ship,boolean byId){
         List<EnergyManager.Request> requests=new ArrayList<>();int index=0;long generation=0,demand=0;
