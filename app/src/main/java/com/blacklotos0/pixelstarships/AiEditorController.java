@@ -415,16 +415,6 @@ final class AiEditorController {
                 row.optString("room_name","")+"|"+row.optInt("room_level",0);
     }
 
-    /** Build candidates from actual catalogue rows; do not guess missing IDs, research or compatibility. */
-    private JSONObject rehydratePair(JSONObject input,JSONObject context) throws JSONException {
-        JSONArray normalized=AiScenarioTools.prepareImport(new JSONArray().put(input).toString(),
-                conditionEntries,actionEntries,researchFilterActive?availableResearchSnapshot():null);
-        JSONObject row=normalized.getJSONObject(0);
-        row.put("room_name",context.optString("room_name",""));
-        if(context.optInt("room_level",0)>0)row.put("room_level",context.optInt("room_level"));
-        return row;
-    }
-
     private void chooseOptimizerPool(){
         if(catalogLoadError!=null){status.accept(catalogLoadError);return;}
         final JSONArray source=currentScriptSnapshot();
@@ -438,40 +428,15 @@ final class AiEditorController {
     }
 
     private void showOptimizerInputs(JSONArray source,boolean recombine){
-        Map<String,JSONObject> distinct=new LinkedHashMap<>();
-        int skipped=0;boolean clipped=false;
-        for(int i=0;i<source.length();i++){
-            JSONObject original=source.optJSONObject(i);
-            if(original==null){skipped++;continue;}
-            try{
-                JSONObject row=rehydratePair(original,original);
-                distinct.putIfAbsent(candidateKey(row),row);
-            }catch(Exception unsupported){skipped++;}
-        }
-        List<JSONObject> originals=new ArrayList<>(distinct.values());
-        if(recombine){
-            combine:for(JSONObject condition:originals)for(JSONObject action:originals){
-                if(!condition.optString("room_name","").equals(action.optString("room_name","")) ||
-                        condition.optInt("room_level",0)!=action.optInt("room_level",0))continue;
-                try{
-                    JSONObject raw=new JSONObject().put("condition_code",condition.getString("condition_code")).put("action_code",action.getString("action_code"));
-                    JSONObject row=rehydratePair(raw,condition);
-                    String key=candidateKey(row);
-                    if(distinct.containsKey(key))continue;
-                    if(distinct.size()>=AiVariantOptimizer.MAX_CANDIDATES){clipped=true;break combine;}
-                    distinct.put(key,row);
-                }catch(Exception unsupported){/* unresolved candidates are not introduced */}
-            }
-        }
-        final List<JSONObject> pool=new ArrayList<>(distinct.values());
+        final AiScenarioTools.OptimizerPool prepared;
+        try{prepared=AiScenarioTools.buildOptimizerPool(source,conditionEntries,actionEntries,
+                researchFilterActive?availableResearchSnapshot():null,recombine);}
+        catch(JSONException|IllegalArgumentException error){status.accept("Не удалось подготовить варианты ИИ.");return;}
+        final List<JSONObject> pool=prepared.rows;
+        int skipped=prepared.skipped;boolean clipped=prepared.clipped;
         if(pool.isEmpty()){status.accept("Нет допустимых структурных пар в каталоге для оптимизатора.");return;}
-        // One pointer belongs to one ROOM AI script, not a mixture of different room contexts.
-        JSONObject first=pool.get(0);
-        for(JSONObject row:pool){
-            if(!first.optString("room_name","").equals(row.optString("room_name","")) ||
-                    first.optInt("room_level",0)!=row.optInt("room_level",0)){
-                status.accept("В пуле разные отсеки или уровни. Создайте отдельный сценарий для каждого отсека, чтобы не смешивать их планировщики.");return;
-            }
+        if(prepared.mixedContext){
+            status.accept("В пуле разные отсеки или уровни. Создайте отдельный сценарий для каждого отсека, чтобы не смешивать их планировщики.");return;
         }
         android.widget.ScrollView scroll=new android.widget.ScrollView(activity);
         LinearLayout page=new LinearLayout(activity);page.setOrientation(LinearLayout.VERTICAL);
