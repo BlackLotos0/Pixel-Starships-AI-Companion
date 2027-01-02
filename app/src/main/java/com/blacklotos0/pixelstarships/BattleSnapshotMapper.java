@@ -4,6 +4,7 @@ import com.blacklotos0.pixelstarships.data.ai.RoomIdentity;
 
 import android.content.Context;
 import com.blacklotos0.pixelstarships.core.BattleShipModel;
+import com.blacklotos0.pixelstarships.core.EnergyManager;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.json.JSONException;
@@ -71,12 +72,19 @@ final class BattleSnapshotMapper {
             Double shieldDamage=item.has("shield_damage")?item.optDouble("shield_damage",-1): -1;
             Double apDamage=item.has("ap_damage")?item.optDouble("ap_damage",-1): -1;
             boolean bypassShield=item.optBoolean("bypass_shield",false);
-            BattleShipModel.Weapon weapon=null;
+            BattleShipModel.Weapon weapon=null;BattleShipModel.AndroidConfig android=null;
             int reloadTicks=item.has("reload_ticks")?item.optInt("reload_ticks",-1):(timer==null?-1:timer.reloadTicks);
             int cooldownTicks=item.has("cooldown_ticks")?item.optInt("cooldown_ticks",-1):(timer==null?0:timer.cooldownTicks);
             Integer initialReload=item.has("initial_reload_ticks")?item.optInt("initial_reload_ticks",-1):null;
             if(initialReload!=null && initialReload<0)initialReload=null;
-            if(reloadTicks>0 && cooldownTicks>=0) {
+            if(EnergyManager.androidFacility(name)){
+                if(item.has("android_capacity")&&item.has("android_occupied")&&item.has("reload_ticks")&&initialReload!=null){
+                    try{android=new BattleShipModel.AndroidConfig(item.optInt("android_capacity",-1),item.optInt("android_occupied",-1),reloadTicks,initialReload);}
+                    catch(IllegalArgumentException bad){limitations.add(name+": Android deployment parameters invalid.");}
+                }else limitations.add(name+": Android capacity / occupancy / exact reload state unknown; spawn not simulated.");
+            }else if(EnergyManager.antiTeleportFacility(name)){
+                limitations.add(name+": anti-teleport recharge depends on power, exact effect timing not modeled.");
+            }else if(reloadTicks>0 && cooldownTicks>=0) {
                 if(!item.has("reload_ticks") && timer!=null)
                     limitations.add(name+": reload timer is catalogued without a room-level scope; per-level applicability is unverified.");
                 Integer travel=item.has("projectile_travel_ticks")?item.optInt("projectile_travel_ticks",-1):null;
@@ -105,7 +113,7 @@ final class BattleSnapshotMapper {
             try {
                 rooms.add(new BattleShipModel.Room(id,name,item.optString("type",""),level,x,y,
                         item.optInt("width",0),item.optInt("height",0),requested,priority,generator,hp,maxHp,maxPower,
-                        armorData.blocks,armorData.protectionPerBlock,item.optString("target_room_id",""),weapon,roomAi));
+                        armorData.blocks,armorData.protectionPerBlock,item.optString("target_room_id",""),weapon,roomAi,android));
             } catch (IllegalArgumentException error) { limitations.add(name+": "+error.getMessage()); }
         }
         for(int i=0;i<boundAi.length;i++)if(!boundAi[i])limitations.add("AI row #"+(i+1)+": нет точного совпадения установленного отсека и уровня/экземпляра.");

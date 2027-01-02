@@ -13,7 +13,7 @@ import java.util.Random;
 /** Deterministic two-ship tick engine. It never invents missing weapon, HP or energy values. */
 public final class ShipBattleEngine {
     public static final int TICKS_PER_SECOND=40;
-    public enum EventType { AI_ROW_EXECUTED, AI_ROW_SKIPPED, AI_ROW_UNKNOWN, AI_ROW_UNSUPPORTED, ENERGY_ALLOCATED, ENERGY_UNCERTAIN, POWER_STARVED, WEAPON_READY, WEAPON_FIRED, PROJECTILE_HIT, PROJECTILE_MISSED, SHIELD_DAMAGE, DAMAGE_APPLIED, ROOM_DESTROYED, UNSUPPORTED_MECHANIC, BATTLE_FINISHED }
+    public enum EventType { AI_ROW_EXECUTED, AI_ROW_SKIPPED, AI_ROW_UNKNOWN, AI_ROW_UNSUPPORTED, ENERGY_ALLOCATED, ENERGY_UNCERTAIN, POWER_STARVED, WEAPON_READY, WEAPON_FIRED, PROJECTILE_HIT, PROJECTILE_MISSED, SHIELD_DAMAGE, DAMAGE_APPLIED, ROOM_DESTROYED, UNSUPPORTED_MECHANIC, BATTLE_FINISHED, ANDROID_SPAWNED, ANDROID_WAITING_SPACE }
     /** Explicit estimates only; the owner has not confirmed the amount or percentage convention. */
     public enum MissileEvasion {
         UNKNOWN, POINTS_5, POINTS_6, RELATIVE_5, RELATIVE_6;
@@ -150,7 +150,7 @@ public final class ShipBattleEngine {
         public final int aiRows;
         public final long executed,skipped,unknown,powerStarved;
         public final Double remainingHp,remainingReloadTicks;
-        public final Integer coolingTicks;
+        public final Integer coolingTicks,androidOccupied;public final Double androidReloadRemaining;public final long androidSpawned;
         public final Integer requestedPower,plannedPower,allocatedPower,priority;
         public final boolean emergencyCut;
         private RoomMetrics(RuntimeRoom room,long[] counts,boolean allocationKnown){
@@ -158,6 +158,7 @@ public final class ShipBattleEngine {
             aiRows=room.source.aiRows.size();remainingHp=ShipMetrics.knownHp(room.hp);
             remainingReloadTicks=room.source.weapon==null||room.reload<0?null:room.reload;
             coolingTicks=room.source.weapon==null?null:room.cooldown;
+            androidOccupied=room.source.android==null?null:room.androidOccupied;androidReloadRemaining=room.androidReload;androidSpawned=room.androidSpawned;
             priority=room.source.generatorOutput==null&&room.source.priority>=1&&room.source.priority<=50?room.source.priority:null;
             requestedPower=room.source.generatorOutput==null&&room.requestedPower>=0?room.requestedPower:null;
             plannedPower=room.source.generatorOutput==null&&room.plannedPower>=0?room.plannedPower:null;
@@ -191,7 +192,7 @@ public final class ShipBattleEngine {
                 knownAllocatedPowerTicks+=sum;allocated=sum;energyKnownTicks++;
             }
             if(ship.mode!=EnergyManager.Mode.LEGACY_NOMINAL){
-                lastSample=new EnergyManager.Sample(energyTotalTicks-1,ship.knownGeneration,ship.knownDemand,ship.knownPlannedDemand,allocated);
+                lastSample=new EnergyManager.Sample(energyTotalTicks-1,ship.knownGeneration,ship.generationMin,ship.generationMax,ship.knownDemand,ship.knownPlannedDemand,allocated);
                 if(lastSample.tick%stride==0)samples.add(lastSample);
                 if(lastSample.deficit==null)unknownBudgetTicks++;
                 else if(lastSample.deficit>0)deficitTicks++;
@@ -237,16 +238,17 @@ public final class ShipBattleEngine {
         }
     }
     private static final class RuntimeRoom {
-        final BattleShipModel.Room source; double hp,maxHp,reload; int allocated,cooldown,requestedPower,plannedPower,aiPointer; String targetRoomId; boolean destroyed,emergencyCut;
+        final BattleShipModel.Room source; double hp,maxHp,reload; int allocated,cooldown,requestedPower,plannedPower,aiPointer; String targetRoomId; boolean destroyed,emergencyCut,androidWaiting;Double androidReload;int androidOccupied;long androidSpawned;
         RuntimeRoom(BattleShipModel.Room room) { source=room; hp=room.hitPoints==null?-1.0:room.hitPoints.doubleValue();
             maxHp=room.maxHitPoints==null?-1.0:room.maxHitPoints.doubleValue();
             reload=room.weapon==null?0:(room.weapon.initialReloadTicks==null?-1:room.weapon.initialReloadTicks);
+            if(room.android!=null){androidReload=(double)room.android.initialRemaining;androidOccupied=room.android.occupied;}
             cooldown=0; requestedPower=room.requestedPower;plannedPower=requestedPower;targetRoomId=room.targetRoomId; }
     }
     private static final class RuntimeShip {
         final BattleShipModel source; final Map<String,RuntimeRoom> rooms=new LinkedHashMap<>();
         Boolean specialPowerAvailable; boolean energyStateKnown=true,allocationHistoryUncertain,emergencyThisTick; double hullHp,shieldHp;
-        Long knownGeneration,knownDemand,knownPlannedDemand;
+        Long knownGeneration,generationMin,generationMax,knownDemand,knownPlannedDemand;
         final EnergyManager.Mode mode;
         final int energyCap;final boolean economyHypothesis;final EnergyManager.Strategy strategy;final MissileEvasion missileEvasion;final EnergyManager.BoardingObservation boarding;int missileHits;
         RuntimeShip(BattleShipModel ship,EnergyManager.Mode mode,int energyCap,boolean economyHypothesis,EnergyManager.Strategy strategy,MissileEvasion missileEvasion,EnergyManager.BoardingObservation boarding) { source=ship;this.boarding=java.util.Objects.requireNonNull(boarding);this.strategy=java.util.Objects.requireNonNull(strategy);this.missileEvasion=java.util.Objects.requireNonNull(missileEvasion);this.mode=mode;this.energyCap=energyCap;this.economyHypothesis=economyHypothesis;specialPowerAvailable=ship.flags.specialPowerAvailable;
@@ -299,7 +301,7 @@ public final class ShipBattleEngine {
         EventLog events=new EventLog(eventLimit,attacker.id,defender.id); List<String> limitations=new ArrayList<>();
         events.attackerMetrics.stride=events.defenderMetrics.stride=Math.max(1,(durationTicks+63)/64);
         if(mode==EnergyManager.Mode.LINEAR_HYPOTHESIS)
-            limitations.add("Explicit linear hypothesis for reactor health and partial-power reload; not measured game formulas.");
+            limitations.add("Explicit half-up reactor tie and proportional partial-power reload hypothesis; not measured game formulas.");
         if(mode!=EnergyManager.Mode.LEGACY_NOMINAL&&energyCap>EnergyManager.CURRENT_GAME_CAP)
             limitations.add("Uncapped sandbox: exceeds current PSS1 50-power limit; not a current-game simulation.");
         if(missileEvasion!=MissileEvasion.UNKNOWN)limitations.add("Explicit missile evasion-loss hypothesis: "+missileEvasion+"; not a measured game formula.");
@@ -316,6 +318,7 @@ public final class ShipBattleEngine {
             executeAiRows(a,d,tick,events,unknown); executeAiRows(d,a,tick,events,unknown);
             allocateEnergy(a,energyCap,tick,events,unknown); allocateEnergy(d,energyCap,tick,events,unknown);
             events.attackerMetrics.sampleEnergy(a);events.defenderMetrics.sampleEnergy(d);
+            advanceAndroids(a,tick,events,unknown);advanceAndroids(d,tick,events,unknown);
             fireReadyWeapons(a,d,tick,events,unknown,projectiles); fireReadyWeapons(d,a,tick,events,unknown,projectiles);
             resolveProjectiles(projectiles,a,d,tick,events,hitRandom);
             if(a.hullHp>=0 && d.hullHp>=0 && (a.hullHp<=0 || d.hullHp<=0)) {
@@ -684,7 +687,7 @@ public final class ShipBattleEngine {
 
     private static void allocateEnergy(RuntimeShip ship,int cap,int tick,List<Event> events,boolean[] unknown) {
         ship.energyStateKnown=true;
-        long generation=0,allocatedTotal=0,demandTotal=0,plannedTotal=0;boolean incomplete=false,unknownGeneration=false,unknownDemand=false;
+        long generation=0,lower=0,upper=0,allocatedTotal=0,demandTotal=0,plannedTotal=0;boolean incomplete=false,unknownGeneration=false,unknownDemand=false,rangeKnown=true;
         boolean advanced=ship.mode!=EnergyManager.Mode.LEGACY_NOMINAL;
         List<RuntimeRoom> consumers=new ArrayList<>();
         List<RuntimeRoom> unresolvedConsumers=new ArrayList<>();
@@ -705,14 +708,16 @@ public final class ShipBattleEngine {
                 Integer effective=EnergyManager.generation(room.source.generatorOutput,room.hp,room.maxHp,room.destroyed,ship.mode);
                 if(effective==null){
                     unknownGeneration=true;incomplete=true;
+                    EnergyManager.GenerationRange range=EnergyManager.generationRange(room.source.generatorOutput,room.hp,room.maxHp,room.destroyed);
+                    if(range==null)rangeKnown=false;else {lower+=range.min;upper+=range.max;}
                     events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.ENERGY_UNCERTAIN,
-                        "Reactor output unknown: explicit full HP or measured damage formula required."));
-                }else generation+=effective;
+                        range==null?"Reactor output unknown: explicit HP/maxHP required.":"Reactor rounding tie unresolved: "+range.min+" or "+range.max+" Power."));
+                }else {generation+=effective;lower+=effective;upper+=effective;}
             } else {
                 if(room.requestedPower<0||(room.source.maxPower>=0&&room.requestedPower>room.source.maxPower))
                     unknownDemand=true;
                 else {demandTotal+=room.requestedPower;plannedTotal+=room.plannedPower;}
-                if(advanced&&room.source.maxPower<0){unknownDemand=true;unknownGeneration=true;}
+                if(advanced&&room.source.maxPower<0){unknownDemand=true;unknownGeneration=true;rangeKnown=false;}
                 if (room.requestedPower<0 || room.source.priority<1 || room.source.priority>50
                         || (advanced&&room.source.maxPower<0)
                         || (room.source.maxPower>=0 && room.requestedPower>room.source.maxPower)) {
@@ -729,6 +734,7 @@ public final class ShipBattleEngine {
             allocatedTotal+=room.allocated;
         }
         ship.knownGeneration=unknownGeneration?null:Math.min((long)cap,generation);
+        ship.generationMin=rangeKnown?Math.min((long)cap,lower):null;ship.generationMax=rangeKnown?Math.min((long)cap,upper):null;
         ship.knownDemand=unknownDemand?null:demandTotal;
         ship.knownPlannedDemand=unknownDemand?null:plannedTotal;
         if(advanced&&ship.allocationHistoryUncertain&&!incomplete&&Math.min((long)cap,generation)<plannedTotal){
@@ -797,6 +803,25 @@ public final class ShipBattleEngine {
                 "Partial known-only energy allocation completed; unresolved consumers may change actual Priority allocation. Weapon firing remains blocked."));
     }
 
+    private static void advanceAndroids(RuntimeShip ship,int tick,List<Event> events,boolean[] unknown){
+        for(RuntimeRoom room:ship.rooms.values()){
+            BattleShipModel.AndroidConfig cfg=room.source.android;
+            if(cfg==null||room.destroyed)continue;
+            if(!ship.energyStateKnown){
+                room.androidReload=null;unknown[0]=true;continue;
+            }
+            EnergyManager.AndroidStep step=EnergyManager.androidTick(cfg.capacity,room.androidOccupied,cfg.reloadTicks,
+                room.androidReload,room.allocated,room.source.maxPower,ship.mode);
+            room.androidReload=step.remaining;room.androidOccupied=step.occupied;
+            if(step.remaining==null)unknown[0]=true;
+            if(step.spawned){
+                room.androidSpawned++;
+                events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.ANDROID_SPAWNED,"Android created in available slot; movement not modeled."));
+            }
+            if(step.waitingForSpace&&!room.androidWaiting)events.add(new Event(tick,ship.source.id,room.source.id,"",EventType.ANDROID_WAITING_SPACE,"Charged Android facility waits for free capacity."));
+            room.androidWaiting=step.waitingForSpace;
+        }
+    }
     /** A model unit explicitly marked Drone or Craft, not an inferred hangar projectile. */
     private static boolean explicitDroneAttack(BattleShipModel.Room room){
         String type=room.type.trim().toLowerCase(java.util.Locale.ROOT);

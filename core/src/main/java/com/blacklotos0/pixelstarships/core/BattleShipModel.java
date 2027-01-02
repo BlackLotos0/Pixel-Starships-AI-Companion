@@ -77,6 +77,7 @@ public final class BattleShipModel {
         public final Integer adjacentArmorBlocks;
         public final Double armorPerBlock;
         public final Weapon weapon;
+        public final AndroidConfig android;
         public final List<AiRow> aiRows;
         public Room(String id,String name,String type,int level,int x,int y,int width,int height,
                     int requestedPower,int priority,Integer generatorOutput,Integer hitPoints,
@@ -104,6 +105,12 @@ public final class BattleShipModel {
         public Room(String id,String name,String type,int level,int x,int y,int width,int height,
                     int requestedPower,int priority,Integer generatorOutput,Integer hitPoints,Integer maxHitPoints,int maxPower,
                     Integer adjacentArmorBlocks,Double armorPerBlock,String targetRoomId,Weapon weapon,List<AiRow> aiRows) {
+            this(id,name,type,level,x,y,width,height,requestedPower,priority,generatorOutput,hitPoints,maxHitPoints,maxPower,
+                 adjacentArmorBlocks,armorPerBlock,targetRoomId,weapon,aiRows,null);
+        }
+        public Room(String id,String name,String type,int level,int x,int y,int width,int height,
+                    int requestedPower,int priority,Integer generatorOutput,Integer hitPoints,Integer maxHitPoints,int maxPower,
+                    Integer adjacentArmorBlocks,Double armorPerBlock,String targetRoomId,Weapon weapon,List<AiRow> aiRows,AndroidConfig android) {
             if (id==null || id.trim().isEmpty()) throw new IllegalArgumentException("Room id is required");
             if (name==null || name.trim().isEmpty()) throw new IllegalArgumentException("Room name is required");
             if (level<0 || x<0 || y<0 || width<0 || height<0 || requestedPower < -1) throw new IllegalArgumentException("Invalid room geometry or power");
@@ -119,10 +126,20 @@ public final class BattleShipModel {
             this.priority=priority; this.generatorOutput=generatorOutput; this.hitPoints=hitPoints; this.maxHitPoints=maxHitPoints; this.maxPower=maxPower;
             this.adjacentArmorBlocks=adjacentArmorBlocks; this.armorPerBlock=armorPerBlock;
             this.targetRoomId=targetRoomId==null?"":targetRoomId.trim(); this.weapon=weapon;
+            if(android!=null&&(weapon!=null||!EnergyManager.androidFacility(name)))throw new IllegalArgumentException("Android deployment requires exact Android facility, not a weapon");
+            this.android=android;
             this.aiRows=Collections.unmodifiableList(new ArrayList<>(aiRows==null?Collections.<AiRow>emptyList():aiRows));
         }
     }
 
+    public static final class AndroidConfig {
+        public final int capacity,occupied,reloadTicks,initialRemaining;
+        public AndroidConfig(int capacity,int occupied,int reloadTicks,int initialRemaining){
+            if(capacity<1||capacity>100||occupied<0||occupied>capacity||reloadTicks<1||reloadTicks>72000||
+                initialRemaining<0||initialRemaining>reloadTicks)throw new IllegalArgumentException("Invalid Android room capacity/reload");
+            this.capacity=capacity;this.occupied=occupied;this.reloadTicks=reloadTicks;this.initialRemaining=initialRemaining;
+        }
+    }
     public static final class AiRow {
         public final int order, roomLevel;
         public final String conditionCode, actionCode;

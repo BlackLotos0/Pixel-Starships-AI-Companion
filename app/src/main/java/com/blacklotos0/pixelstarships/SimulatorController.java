@@ -290,8 +290,8 @@ final class SimulatorController {
     private boolean energyPlanner(){return energyPlannerInput==null||energyPlannerInput.getSelectedItemPosition()==0;}
     private boolean uncappedEnergyHypothesis(){return energyModelInput!=null&&energyModelInput.getSelectedItemPosition()==2;}
     private static String energyModeLabel(EnergyManager.Mode mode,boolean uncapped){
-        String label=mode==EnergyManager.Mode.STRICT?"Строгая: полная прочность реактора → номинал; при повреждении и частичной зарядке формула неизвестна.":
-            "Гипотеза: floor(номинал × HP / maxHP); скорость зарядки ∝ выделенная / максимальная мощность. Не подтверждено игрой.";
+        String label=mode==EnergyManager.Mode.STRICT?"Строгая: по правилу игрока номинал × HP/maxHP, округление к ближайшему; ровно 0,5 и скорость частичной зарядки неизвестны.":
+            "Гипотеза: ровно 0,5 округляется вверх; скорость зарядки ∝ выделенная / максимальная мощность. Не подтверждено игрой.";
         return label+(uncapped?" Песочница: без актуального игрового лимита 50 Power.":" Лимит игры: 50 Power.");
     }
     private static String metric(Number v){return v==null?"UNKNOWN":String.format(java.util.Locale.ROOT,"%.2f",v.doubleValue());}
@@ -545,6 +545,8 @@ final class SimulatorController {
                 .append(", после AI-координатора ").append(metric(last.plannedDemand))
                 .append(", выделено ").append(metric(last.allocated)).append(", свободно ").append(metric(last.free))
                 .append(", дефицит исходный/после координации ").append(metric(last.deficit)).append("/").append(metric(last.plannedDeficit)).append("\n");
+            if(last.generation==null&&last.generationMin!=null&&last.generationMax!=null)
+                report.append("Возможная генерация: ").append(last.generationMin).append("–").append(last.generationMax).append(" Power (граница округления).\n");
         }
         for(ShipBattleEngine.RoomMetrics r:metrics.rooms){
             if(r.aiRows==0&&r.powerStarved==0&&r.requestedPower==null)continue;
@@ -552,7 +554,9 @@ final class SimulatorController {
                 .append(", пропущены ").append(r.skipped).append(", неизвестные/неподдержанные ").append(r.unknown)
                 .append("; Priority ").append(r.priority==null?"UNKNOWN":r.priority).append("; нехватка энергии ").append(r.powerStarved).append("; запрос/план/выделено ").append(metric(r.requestedPower))
                 .append("/").append(metric(r.plannedPower)).append("/").append(metric(r.allocatedPower))
-                .append(r.emergencyCut?" [АВАРИЙНО: возможна потеря готовности/эффективности]":"").append("; HP ").append(metric(r.remainingHp)).append("\n");
+                .append(r.emergencyCut?" [АВАРИЙНО: возможна потеря готовности/эффективности]":"").append("; HP ").append(metric(r.remainingHp));
+            if(r.androidOccupied!=null)report.append("; андроидов создано ").append(r.androidSpawned).append(", занято мест ").append(r.androidOccupied).append(", остаток зарядки ").append(metric(r.androidReloadRemaining));
+            report.append("\n");
         }
         if(metrics.energyAdvice!=null){
             report.append("Предложение по экономии (не применяется автоматически):\n");

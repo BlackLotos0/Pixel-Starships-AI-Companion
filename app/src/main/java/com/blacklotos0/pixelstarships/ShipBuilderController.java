@@ -477,6 +477,15 @@ JSONObject currentSnapshot() {
                         cooling.setHint("Cooling ticks (0 если нет)"); cooling.setText(existingRoom.has("cooldown_ticks") ? String.valueOf(existingRoom.optInt("cooldown_ticks")) : ""); settings.addView(cooling);
                         EditText initialReload = new EditText(activity); initialReload.setSingleLine(true); initialReload.setInputType(InputType.TYPE_CLASS_NUMBER);
                         initialReload.setHint("Остаток reload при старте (0 = готово)"); initialReload.setText(existingRoom.has("initial_reload_ticks") ? String.valueOf(existingRoom.optInt("initial_reload_ticks")) : ""); settings.addView(initialReload);
+                        final boolean androidFacility=com.blacklotos0.pixelstarships.core.EnergyManager.androidFacility(existingRoom.optString("name"));
+                        EditText androidCapacity=new EditText(activity),androidOccupied=new EditText(activity);
+                        if(androidFacility){
+                            androidCapacity.setSingleLine(true);androidCapacity.setInputType(InputType.TYPE_CLASS_NUMBER);
+                            androidCapacity.setHint("Вместимость Android Room (если известна)");
+                            androidCapacity.setText(existingRoom.has("android_capacity")?String.valueOf(existingRoom.optInt("android_capacity")):"");settings.addView(androidCapacity);
+                            androidOccupied.setSingleLine(true);androidOccupied.setInputType(InputType.TYPE_CLASS_NUMBER);
+                            androidOccupied.setHint("Занято мест в Android Room");androidOccupied.setText(existingRoom.has("android_occupied")?String.valueOf(existingRoom.optInt("android_occupied")):"");settings.addView(androidOccupied);
+                        }
                         EditText apDamage = new EditText(activity); apDamage.setSingleLine(true); apDamage.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
                         apDamage.setHint("AP Damage (armor bypass)"); apDamage.setText(existingRoom.has("ap_damage") ? String.valueOf(existingRoom.optDouble("ap_damage")) : ""); settings.addView(apDamage);
                         EditText shieldDamage = new EditText(activity); shieldDamage.setSingleLine(true); shieldDamage.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
@@ -503,8 +512,9 @@ JSONObject currentSnapshot() {
                         }
                         target.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, targetLabels));
                         target.setSelection(targetSelection); settings.addView(target);
+                        android.widget.ScrollView parameterScroll=new android.widget.ScrollView(activity);parameterScroll.addView(settings);
                         new AlertDialog.Builder(activity).setTitle("Боевые параметры: " + existingRoom.optString("name"))
-                                .setView(settings)
+                                .setView(parameterScroll)
                                 .setNegativeButton("Отмена", null)
                                 .setNeutralButton("Убрать отсек", (alert, which) -> {
                                     pushUndo.run(); JSONArray updated = new JSONArray();
@@ -535,6 +545,13 @@ JSONObject currentSnapshot() {
                                         if (!reloadValue.isEmpty() && Integer.parseInt(reloadValue) <= 0) throw new IllegalArgumentException("Reload ticks должен быть положительным.");
                                         if (!coolingValue.isEmpty() && Integer.parseInt(coolingValue) < 0) throw new IllegalArgumentException("Cooling ticks не может быть отрицательным.");
                                         if (!initialReloadValue.isEmpty() && (reloadValue.isEmpty() || Integer.parseInt(initialReloadValue) < 0 || Integer.parseInt(initialReloadValue) > Integer.parseInt(reloadValue))) throw new IllegalArgumentException("Initial reload должен быть от 0 до Reload ticks.");
+                                        String capacityValue=androidCapacity.getText().toString().trim(),occupiedValue=androidOccupied.getText().toString().trim();
+                                        if(androidFacility&&(!capacityValue.isEmpty()||!occupiedValue.isEmpty())){
+                                            if(capacityValue.isEmpty()||occupiedValue.isEmpty()||reloadValue.isEmpty()||initialReloadValue.isEmpty())
+                                                throw new IllegalArgumentException("Для симуляции андроидов задайте вместимость, занятые места, Reload и остаток Reload.");
+                                            new com.blacklotos0.pixelstarships.core.BattleShipModel.AndroidConfig(Integer.parseInt(capacityValue),Integer.parseInt(occupiedValue),
+                                                Integer.parseInt(reloadValue),Integer.parseInt(initialReloadValue));
+                                        }
                                         if (!travelValue.isEmpty() && Integer.parseInt(travelValue) < 0) throw new IllegalArgumentException("Время полёта не может быть отрицательным.");
                                         if (!hitValue.isEmpty() && (Double.parseDouble(hitValue.replace(',', '.')) < 0 || Double.parseDouble(hitValue.replace(',', '.')) > 1)) throw new IllegalArgumentException("Вероятность попадания должна быть от 0 до 1.");
                                         pushUndo.run();
@@ -550,6 +567,10 @@ JSONObject currentSnapshot() {
                                         if (reloadValue.isEmpty()) existingRoom.remove("reload_ticks"); else existingRoom.put("reload_ticks", Integer.parseInt(reloadValue));
                                         if (coolingValue.isEmpty()) existingRoom.remove("cooldown_ticks"); else existingRoom.put("cooldown_ticks", Integer.parseInt(coolingValue));
                                         if (initialReloadValue.isEmpty()) existingRoom.remove("initial_reload_ticks"); else existingRoom.put("initial_reload_ticks", Integer.parseInt(initialReloadValue));
+                                        if(androidFacility){
+                                            if(capacityValue.isEmpty())existingRoom.remove("android_capacity");else existingRoom.put("android_capacity",Integer.parseInt(capacityValue));
+                                            if(occupiedValue.isEmpty())existingRoom.remove("android_occupied");else existingRoom.put("android_occupied",Integer.parseInt(occupiedValue));
+                                        }
                                         if (travelValue.isEmpty()) existingRoom.remove("projectile_travel_ticks"); else existingRoom.put("projectile_travel_ticks", Integer.parseInt(travelValue));
                                         if (hitValue.isEmpty()) existingRoom.remove("hit_chance"); else existingRoom.put("hit_chance", Double.parseDouble(hitValue.replace(',', '.')));
                                         String targetId = targetIds.get(target.getSelectedItemPosition());

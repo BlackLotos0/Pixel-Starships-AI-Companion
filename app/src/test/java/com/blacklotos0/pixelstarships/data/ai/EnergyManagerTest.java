@@ -41,14 +41,23 @@ public class EnergyManagerTest {
             fail("Strict mode cannot exceed game's cap");
         }catch(IllegalArgumentException expected){}
     }
-    @Test public void reactorConstantAtFullHealthDamageUnknownOrExplicitHypothesis(){
+    @Test public void reactorConstantAtFullHealthRoundingAndUnknownHalfTie(){
         assertEquals(Integer.valueOf(10),EnergyManager.generation(10,10,10,false,EnergyManager.Mode.STRICT));
-        assertNull(EnergyManager.generation(10,5,10,false,EnergyManager.Mode.STRICT));
+        assertEquals(Integer.valueOf(5),EnergyManager.generation(10,5,10,false,EnergyManager.Mode.STRICT));
+        assertEquals(Integer.valueOf(7),EnergyManager.generation(10,74,100,false,EnergyManager.Mode.STRICT));
+        assertEquals(Integer.valueOf(8),EnergyManager.generation(10,76,100,false,EnergyManager.Mode.STRICT));
+        assertNull(EnergyManager.generation(10,75,100,false,EnergyManager.Mode.STRICT));
+        assertEquals(7,EnergyManager.generationRange(10,75,100,false).min);
+        assertEquals(8,EnergyManager.generationRange(10,75,100,false).max);
+        assertEquals(Integer.valueOf(8),EnergyManager.generation(10,75,100,false,EnergyManager.Mode.LINEAR_HYPOTHESIS));
         assertNull(EnergyManager.generation(10,-1,-1,false,EnergyManager.Mode.LINEAR_HYPOTHESIS));
         assertEquals(Integer.valueOf(0),EnergyManager.generation(10,0,10,true,EnergyManager.Mode.STRICT));
         List<BattleShipModel.Room> rooms=Arrays.asList(reactor(10,5,10),load("room",10,1,10));
         ShipBattleEngine.Result strict=run(rooms,3,0,EnergyManager.Mode.STRICT);
-        assertNull(last(strict).generation);assertNull(last(strict).allocated);assertEquals(3,strict.attackerMetrics.unknownBudgetTicks);
+        assertEquals(Long.valueOf(5),last(strict).generation);assertEquals(Long.valueOf(5),last(strict).allocated);assertEquals(0,strict.attackerMetrics.unknownBudgetTicks);
+        ShipBattleEngine.Result tie=run(Arrays.asList(reactor(10,75,100),load("load",10,1,10)),1,0,EnergyManager.Mode.STRICT);
+        assertNull(last(tie).generation);assertEquals(Long.valueOf(7),last(tie).generationMin);
+        assertEquals(Long.valueOf(8),last(tie).generationMax);assertNull(last(tie).allocated);
         ShipBattleEngine.Result hypothetical=run(rooms,3,0,EnergyManager.Mode.LINEAR_HYPOTHESIS);
         assertEquals(Long.valueOf(5),last(hypothetical).generation);assertEquals(Long.valueOf(5),last(hypothetical).allocated);
         assertEquals(Long.valueOf(5),last(hypothetical).deficit);assertEquals(3,hypothetical.attackerMetrics.deficitTicks);
@@ -64,7 +73,7 @@ public class EnergyManagerTest {
         BattleShipModel b=ship("B",Arrays.asList(bGen,bRoom));
         ShipBattleEngine.Result strict=new ShipBattleEngine().simulate(a,b,2,40,EnergyManager.Mode.STRICT,false,false);
         assertEquals(Long.valueOf(10),strict.attackerMetrics.energyTimeline.get(0).generation);
-        assertNull(last(strict).generation);assertNull(last(strict).allocated);
+        assertEquals(Long.valueOf(5),last(strict).generation);assertNull(last(strict).allocated);
         ShipBattleEngine.Result linear=new ShipBattleEngine().simulate(a,b,2,0,EnergyManager.Mode.LINEAR_HYPOTHESIS,false,false);
         assertEquals(Long.valueOf(5),last(linear).generation);
         assertEquals(Long.valueOf(5),last(linear).deficit);
@@ -306,6 +315,23 @@ public class EnergyManagerTest {
         assertEquals("C373",BoardingAiRules.candidate(BoardingAiRules.Role.ANTI_BOARDER_CREW,conditions,actions,researched).getString("condition_code"));
         try{BoardingAiRules.candidate(BoardingAiRules.Role.WATCH_TELEPORT,conditions,actions,Collections.emptySet());fail("Locked research");}
         catch(IllegalArgumentException expected){}
+    }
+    @Test public void androidReadyWaitsForSpaceAndSpawnsImmediatelyWhenSpaceOpens(){
+        EnergyManager.AndroidStep wait=EnergyManager.androidTick(2,2,4,0.0,1,1,EnergyManager.Mode.STRICT);
+        assertFalse(wait.spawned);assertTrue(wait.waitingForSpace);assertEquals(0.0,wait.remaining,0.0001);
+        EnergyManager.AndroidStep freed=EnergyManager.androidTick(2,1,4,wait.remaining,1,1,EnergyManager.Mode.STRICT);
+        assertTrue(freed.spawned);assertEquals(2,freed.occupied);assertEquals(4.0,freed.remaining,0.0001);
+        EnergyManager.AndroidStep charge=EnergyManager.androidTick(2,0,4,1.0,1,1,EnergyManager.Mode.STRICT);
+        assertTrue(charge.spawned);assertEquals(1,charge.occupied);
+        assertNull(EnergyManager.androidTick(2,0,4,2.0,1,2,EnergyManager.Mode.STRICT).remaining);
+        BattleShipModel.Room facility=new BattleShipModel.Room("android","Android Room","Support",1,0,0,1,1,1,1,null,10,10,1,0,0.0,"",
+            null,Collections.emptyList(),new BattleShipModel.AndroidConfig(1,0,2,1));
+        ShipBattleEngine.Result result=run(Arrays.asList(reactor(1,10,10),facility),6,100,EnergyManager.Mode.STRICT);
+        ShipBattleEngine.RoomMetrics r=result.attackerMetrics.rooms.get(1);
+        assertEquals(1,r.androidSpawned);assertEquals(Integer.valueOf(1),r.androidOccupied);
+        assertEquals(0.0,r.androidReloadRemaining,0.0001);
+        assertTrue(result.events.stream().anyMatch(e->e.type==ShipBattleEngine.EventType.ANDROID_SPAWNED));
+        assertTrue(result.events.stream().anyMatch(e->e.type==ShipBattleEngine.EventType.ANDROID_WAITING_SPACE));
     }
     @Test public void advisorSavesCoolingAndReadyBeforeSpreadingChargingCuts(){
         List<EnergyManager.Request> req=Arrays.asList(

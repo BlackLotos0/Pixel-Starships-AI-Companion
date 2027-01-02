@@ -9,18 +9,33 @@ public final class EnergyManager {
     public enum Mode {
         /** Historical capped fixtures; not used by the Android battle form. */
         LEGACY_NOMINAL,
-        /** Known nominal generation only at explicit full health; partial reload unknown. */
+        /** Owner-observed proportional generation and nearest rounding; exact .5 tie and partial reload unknown. */
         STRICT,
-        /** Explicit what-if: floor(nominal * HP/maxHP), reload progress proportional to power. */
+        /** Explicit what-if: round half up and reload progress proportional to power. */
         LINEAR_HYPOTHESIS
+    }
+    /** Owner's proportional output / nearest-integer observation. Half-tie behaviour is unconfirmed. */
+    public static final class GenerationRange {
+        public final int min,max;
+        GenerationRange(int min,int max){this.min=min;this.max=max;}
+    }
+    public static GenerationRange generationRange(int nominal,double hp,double maxHp,boolean destroyed){
+        if(nominal<0)throw new IllegalArgumentException("Negative nominal power");
+        if(destroyed||hp==0||nominal==0)return new GenerationRange(0,0);
+        if(!Double.isFinite(hp)||!Double.isFinite(maxHp)||hp<0||maxHp<=0||hp>maxHp)return null;
+        double exact=nominal*(hp/maxHp);int floor=(int)Math.floor(exact);
+        double fraction=exact-floor;
+        if(Math.abs(fraction-.5)<1e-9)return new GenerationRange(floor,floor+1);
+        int rounded=fraction>.5?floor+1:floor;
+        return new GenerationRange(rounded,rounded);
     }
     public static Integer generation(int nominal,double hp,double maxHp,boolean destroyed,Mode mode){
         if(nominal<0)throw new IllegalArgumentException("Negative nominal power");
         if(destroyed||hp==0||nominal==0)return 0;
         if(mode==Mode.LEGACY_NOMINAL)return nominal;
-        if(!Double.isFinite(hp)||!Double.isFinite(maxHp)||hp<0||maxHp<=0||hp>maxHp)return null;
-        if(hp==maxHp)return nominal;
-        if(mode==Mode.LINEAR_HYPOTHESIS)return (int)Math.floor(nominal*(hp/maxHp));
+        GenerationRange range=generationRange(nominal,hp,maxHp,destroyed);
+        if(range==null)return null;
+        if(range.min==range.max||mode==Mode.LINEAR_HYPOTHESIS)return range.max;
         return null;
     }
     /** Full-power remaining ticks. Null = unmeasured partial-power reload rate. */
@@ -35,13 +50,36 @@ public final class EnergyManager {
         return next<1e-9?0.0:next;
     }
 
+    /** Explicit capacity and timer. No generated parameters or invented movement. */
+    public static final class AndroidStep {
+        public final Double remaining;
+        public final int occupied;
+        public final boolean spawned,waitingForSpace;
+        AndroidStep(Double remaining,int occupied,boolean spawned,boolean waiting){
+            this.remaining=remaining;this.occupied=occupied;this.spawned=spawned;waitingForSpace=waiting;
+        }
+    }
+    public static AndroidStep androidTick(int capacity,int occupied,int reloadTicks,Double remaining,
+                                         int allocated,int maximum,Mode mode){
+        if(capacity<1||occupied<0||occupied>capacity||reloadTicks<1)throw new IllegalArgumentException("Invalid Android room state");
+        if(allocated==0)return new AndroidStep((double)reloadTicks,occupied,false,false);
+        if(remaining==null||allocated<0)return new AndroidStep(null,occupied,false,false);
+        if(remaining>0)remaining=advanceReload(remaining,allocated,maximum,mode);
+        if(remaining==null)return new AndroidStep(null,occupied,false,false);
+        if(remaining>0)return new AndroidStep(remaining,occupied,false,false);
+        if(occupied>=capacity)return new AndroidStep(0.0,occupied,false,true);
+        return new AndroidStep((double)reloadTicks,occupied+1,true,false);
+    }
     /** Bounded UI time sample; null means not determined, never an inferred zero. */
     public static final class Sample {
         public final int tick;
-        public final Long generation,demand,plannedDemand,allocated,free,deficit,plannedDeficit;
+        public final Long generation,generationMin,generationMax,demand,plannedDemand,allocated,free,deficit,plannedDeficit;
         public Sample(int tick,Long generation,Long demand,Long allocated){this(tick,generation,demand,demand,allocated);}
         public Sample(int tick,Long generation,Long demand,Long plannedDemand,Long allocated){
-            this.tick=tick;this.generation=generation;this.demand=demand;this.plannedDemand=plannedDemand;this.allocated=allocated;
+            this(tick,generation,generation,generation,demand,plannedDemand,allocated);
+        }
+        public Sample(int tick,Long generation,Long generationMin,Long generationMax,Long demand,Long plannedDemand,Long allocated){
+            this.tick=tick;this.generation=generation;this.generationMin=generationMin;this.generationMax=generationMax;this.demand=demand;this.plannedDemand=plannedDemand;this.allocated=allocated;
             free=generation!=null&&allocated!=null?Math.max(0L,generation-allocated):null;
             deficit=generation!=null&&demand!=null?Math.max(0L,demand-generation):null;
             plannedDeficit=generation!=null&&plannedDemand!=null?Math.max(0L,plannedDemand-generation):null;
