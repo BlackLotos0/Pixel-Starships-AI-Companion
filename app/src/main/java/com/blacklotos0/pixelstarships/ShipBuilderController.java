@@ -537,6 +537,39 @@ JSONObject currentSnapshot() {
                         JSONArray prevStats=existingRoom.optJSONArray("repair_stats");StringBuilder prev=new StringBuilder();
                         if(prevStats!=null)for(int ri=0;ri<prevStats.length();ri++){if(ri>0)prev.append(";");prev.append(prevStats.optDouble(ri));}
                         repairStats.setText(prev.toString());settings.addView(repairStats);
+                        final JSONArray[] selectedCrew={existingRoom.optJSONArray(CrewRoomPlacement.KEY)};
+                        Button chooseCrew=new Button(activity);
+                        Runnable updateCrewLabel=()->{
+                            boolean assigned=selectedCrew[0]!=null;
+                            chooseCrew.setText(assigned?"Назначенный экипаж: "+selectedCrew[0].length()+" — изменить":"Выбрать индивидуальный экипаж");
+                            repairStats.setEnabled(!assigned);
+                        };
+                        updateCrewLabel.run();settings.addView(chooseCrew);
+                        chooseCrew.setOnClickListener(view->{
+                            try{
+                                com.blacklotos0.pixelstarships.data.ai.CrewAiStore roster=new com.blacklotos0.pixelstarships.data.ai.CrewAiStore(new com.blacklotos0.pixelstarships.data.ai.CrewAiStore.Backend(){
+                                    public String read(String p){return preferences.getString(PROFILE_PREFERENCES,preferences.profileKey(p,"individual_crew_ai"),"");}
+                                    public void write(String p,String document){throw new UnsupportedOperationException();}
+                                });
+                                List<com.blacklotos0.pixelstarships.data.ai.CrewAiStore.Member> candidates=new ArrayList<>();
+                                java.util.Set<String> occupied=CrewRoomPlacement.occupiedElsewhere(placements[0],existingIndex);
+                                for(com.blacklotos0.pixelstarships.data.ai.CrewAiStore.Member member:roster.list(activeProfile()))
+                                    if(!occupied.contains(member.instanceId))candidates.add(member);
+                                if(candidates.isEmpty()){new AlertDialog.Builder(activity).setMessage("Нет свободных экземпляров. Добавьте экипаж в каталоге или освободите его в другом отсеке.").setNegativeButton("Закрыть",null).setNeutralButton("Ручной Repair",(d,w)->{selectedCrew[0]=null;updateCrewLabel.run();}).setPositiveButton("Очистить назначение",(d,w)->{selectedCrew[0]=new JSONArray();updateCrewLabel.run();}).show();return;}
+                                java.util.Set<String> oldIds=new java.util.HashSet<>();
+                                if(selectedCrew[0]!=null)for(int q=0;q<selectedCrew[0].length();q++){JSONObject m=selectedCrew[0].optJSONObject(q);if(m!=null)oldIds.add(m.optString("instance_id"));}
+                                String[] labels=new String[candidates.size()];boolean[] chosen=new boolean[candidates.size()];
+                                for(int q=0;q<candidates.size();q++){com.blacklotos0.pixelstarships.data.ai.CrewAiStore.Member m=candidates.get(q);labels[q]=m.alias+" • Repair "+(m.repairStat==null?"?":m.repairStat);chosen[q]=oldIds.contains(m.instanceId);}
+                                new AlertDialog.Builder(activity).setTitle("Экипаж в отсеке на старте")
+                                    .setMultiChoiceItems(labels,chosen,(d,w,c)->chosen[w]=c)
+                                    .setNegativeButton("Отмена",null).setNeutralButton("Ручной Repair",(d,w)->{selectedCrew[0]=null;updateCrewLabel.run();})
+                                    .setPositiveButton("Применить",(d,w)->{
+                                        try{JSONArray output=new JSONArray();for(int q=0;q<chosen.length;q++)if(chosen[q])output.put(CrewRoomPlacement.snapshot(candidates.get(q)));
+                                            selectedCrew[0]=output;updateCrewLabel.run();}
+                                        catch(Exception error){builderStatus.setText("Экипаж не изменён: "+error.getMessage());}
+                                    }).show();
+                            }catch(Exception error){builderStatus.setText("Не удалось открыть экипаж: "+error.getMessage());}
+                        });
                         EditText repairCoef=new EditText(activity);repairCoef.setSingleLine(true);repairCoef.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
                         repairCoef.setHint("HP/тик на 1 Repair (если измерено)");
                         repairCoef.setText(existingRoom.has("repair_hp_per_tick_per_stat")?String.valueOf(existingRoom.optDouble("repair_hp_per_tick_per_stat")):"");settings.addView(repairCoef);
@@ -637,8 +670,11 @@ JSONObject currentSnapshot() {
                                         }
                                         String repairText=repairStats.getText().toString().trim(),coefText=repairCoef.getText().toString().trim();
                                         JSONArray statsJson=null;Double coef=null;
-                                        if(!coefText.isEmpty()&&repairText.isEmpty())throw new IllegalArgumentException("Сначала задайте показатели Repair присутствующего экипажа.");
-                                        if(!repairText.isEmpty()){
+                                        if(selectedCrew[0]!=null){
+                                            if(!coefText.isEmpty())coef=Double.parseDouble(coefText.replace(',','.'));
+                                            if(coef!=null&&(!Double.isFinite(coef)||coef<0))throw new IllegalArgumentException("Коэффициент ремонта должен быть неотрицательным числом.");
+                                        }else if(!coefText.isEmpty()&&repairText.isEmpty())throw new IllegalArgumentException("Сначала задайте показатели Repair присутствующего экипажа.");
+                                        if(selectedCrew[0]==null&&!repairText.isEmpty()){
                                             String[] items=repairText.split(";",-1);double[] stats=new double[items.length];statsJson=new JSONArray();
                                             for(int j=0;j<items.length;j++){stats[j]=Double.parseDouble(items[j].trim().replace(',','.'));statsJson.put(stats[j]);}
                                             coef=coefText.isEmpty()?null:Double.parseDouble(coefText.replace(',','.'));
@@ -675,6 +711,7 @@ JSONObject currentSnapshot() {
                                             if(engineContributionValue==null)existingRoom.remove("engine_evasion_pct");else existingRoom.put("engine_evasion_pct",engineContributionValue);
                                             if(engineRecoveryValue==null)existingRoom.remove("engine_recovery_pct");else existingRoom.put("engine_recovery_pct",engineRecoveryValue);
                                         }
+                                        if(selectedCrew[0]==null)existingRoom.remove(CrewRoomPlacement.KEY);else existingRoom.put(CrewRoomPlacement.KEY,selectedCrew[0]);
                                         if(statsJson==null)existingRoom.remove("repair_stats");else existingRoom.put("repair_stats",statsJson);
                                         if(coef==null)existingRoom.remove("repair_hp_per_tick_per_stat");else existingRoom.put("repair_hp_per_tick_per_stat",coef);
                                         if (travelValue.isEmpty()) existingRoom.remove("projectile_travel_ticks"); else existingRoom.put("projectile_travel_ticks", Integer.parseInt(travelValue));

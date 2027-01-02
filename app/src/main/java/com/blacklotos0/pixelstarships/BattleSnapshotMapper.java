@@ -48,6 +48,7 @@ final class BattleSnapshotMapper {
         if (placements==null) placements=new JSONArray();
         String layoutId=snapshot.optString("layout_id","");
         Map<String,Integer> instanceCounts=RoomIdentity.counts(placements);
+        Map<String,Integer> crewCounts=CrewRoomPlacement.counts(placements);
         boolean[] boundAi=new boolean[aiScript==null?0:aiScript.length()];
         for (int i=0;i<placements.length();i++) {
             JSONObject item=placements.optJSONObject(i); if (item==null) continue;
@@ -151,12 +152,13 @@ final class BattleSnapshotMapper {
                 catch(IllegalArgumentException invalid) { limitations.add(name+": некорректная AI row #"+(ai+1)); }
             }
             JSONArray repairStats=item.optJSONArray("repair_stats");
-            if(repairStats!=null){
+            if(item.has(CrewRoomPlacement.KEY)||repairStats!=null){
                 try{
-                    double[] stats=new double[repairStats.length()];for(int rs=0;rs<stats.length;rs++)stats[rs]=repairStats.optDouble(rs,Double.NaN);
+                    double[] stats=CrewRoomPlacement.stats(item,crewCounts);
+                    if(stats==null){stats=new double[repairStats.length()];for(int rs=0;rs<stats.length;rs++)stats[rs]=repairStats.optDouble(rs,Double.NaN);}
                     Double coef=item.has("repair_hp_per_tick_per_stat")?item.optDouble("repair_hp_per_tick_per_stat",Double.NaN):null;
                     repair=new BattleShipModel.RepairConfig(stats,coef);
-                }catch(IllegalArgumentException bad){limitations.add(name+": repair parameters invalid; not modeled.");}
+                }catch(IllegalArgumentException bad){limitations.add(name+": repair not modeled — "+bad.getMessage());}
             }
             try {
                 rooms.add(new BattleShipModel.Room(id,name,item.optString("type",""),level,x,y,

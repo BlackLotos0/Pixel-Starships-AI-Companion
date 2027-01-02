@@ -77,6 +77,9 @@ final class CrewAiWorkbench {
             draft.add(row);render.run();
         });
         button(root,"Сохранить порядок",()->{requireProfile(p);JSONArray output=new JSONArray();for(JSONObject row:draft)output.put(row);store.replaceRows(p,member.instanceId,output,conditions.get(),actions.get(),research.get());dialog.dismiss();show(selected);});
+        button(root,"Repair: "+(member.repairStat==null?"не задан":member.repairStat)+" — изменить",()->name("Фактический Repair (пусто = неизвестно)",member.repairStat==null?"":String.valueOf(member.repairStat),value->{
+            requireProfile(p);String raw=value.trim().replace(',','.');store.setRepairStat(p,member.instanceId,raw.isEmpty()?null:Double.parseDouble(raw));dialog.dismiss();show(selected);
+        }));
         button(root,"Переименовать экземпляр",()->name("Имя экземпляра",member.alias,alias->{requireProfile(p);store.rename(p,member.instanceId,alias);dialog.dismiss();show(selected);}));
         button(root,"Удалить экземпляр",()->new AlertDialog.Builder(activity).setTitle("Удалить "+member.alias+"?").setMessage("Будут удалены локальные строки ИИ этого экземпляра.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->run(()->{requireProfile(p);store.remove(p,member.instanceId);dialog.dismiss();show(selected);})).show());
         render.run();dialog.show();

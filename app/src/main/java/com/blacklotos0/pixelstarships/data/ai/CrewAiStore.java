@@ -27,6 +27,7 @@ public final class CrewAiStore {
     }
     public static final class Member {
         public final String instanceId, designId, characterName, alias;
+        public final Double repairStat;
         private final JSONArray rows;
         private Member(JSONObject o)throws JSONException{
             instanceId=o.getString("instance_id");
@@ -34,6 +35,7 @@ public final class CrewAiStore {
             designId=checked(o.getString("design_id"),80);
             characterName=checked(o.getString("character_name"),180);
             alias=checked(o.getString("alias"),80);
+            repairStat=o.has("repair_stat")?checkedRepair(o.opt("repair_stat")):null;
             rows=new JSONArray(o.getJSONArray("rows").toString());
             if(rows.length()>AiScenarioTools.MAX_IMPORT_ROWS)throw new IllegalArgumentException("Слишком много строк экипажа");
         }
@@ -89,6 +91,17 @@ public final class CrewAiStore {
                 .put("design_id",checked(designId,80)).put("character_name",checked(name,180))
                 .put("alias",cleanAlias).put("rows",new JSONArray());
         members.put(row);Member result=new Member(row);save(profile,members);return result;
+    }
+    private static Double checkedRepair(Object value){
+        if(!(value instanceof Number))throw new IllegalArgumentException("Repair должен быть числом.");
+        double stat=((Number)value).doubleValue();
+        if(!Double.isFinite(stat)||stat<0||stat>100000)throw new IllegalArgumentException("Недопустимое значение Repair.");
+        return stat;
+    }
+    public synchronized void setRepairStat(String profile,String id,Double value)throws JSONException{
+        JSONArray members=load(profile);JSONObject row=members.getJSONObject(locate(members,id));
+        if(value==null)row.remove("repair_stat");else row.put("repair_stat",checkedRepair(value));
+        save(profile,members);
     }
     public synchronized void rename(String profile,String id,String alias)throws JSONException{
         JSONArray members=load(profile);int i=locate(members,id);String clean=checked(alias,80);
