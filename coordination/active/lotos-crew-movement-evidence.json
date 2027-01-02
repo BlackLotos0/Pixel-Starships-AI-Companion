@@ -1,7 +1,7 @@
 {
   "id": "lotos-crew-movement-evidence",
   "title": "User-observed crew movement and physical room capacity",
-  "goal": "Record new game-reported crew movement observations as data. Implement confirmed room physical capacity width, separate per-side occupancy, rejection of overcapacity initial assigned roster, and exact Android facility capacity as geometry. Keep unverified movement rates/target selection unknown; no changes to main. Builder edits limited to crew selection capacity and Android input hunks.",
+  "goal": "Record new game-reported crew movement observations as data. Implement confirmed room physical capacity width, separate per-side occupancy, rejection of overcapacity initial assigned roster, and exact Android facility capacity as geometry. Keep unverified movement rates/target selection unknown; no changes to main. Builder edits limited to crew selection capacity and Android input hunks. Implement explicit per-room measured applicable stat sum for reload multiplier, only occupied stationary crew; cooling unchanged; add bounded pure movement primitives and Rush overflow helper, without claiming full gameplay simulation.",
   "paths": [
     "coordination/active/lotos-crew-movement-evidence.json",
     "app/src/main/assets/crew-movement-evidence.json",
@@ -9,7 +9,12 @@
     "app/src/main/java/com/blacklotos0/pixelstarships/BattleSnapshotMapper.java",
     "app/src/main/java/com/blacklotos0/pixelstarships/ShipBuilderController.java",
     "app/src/test/java/com/blacklotos0/pixelstarships/CrewRoomPlacementTest.java",
-    "coordination/reports/lotos-crew-movement-evidence.md"
+    "coordination/reports/lotos-crew-movement-evidence.md",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/EnergyManager.java",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/BattleShipModel.java",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/ShipBattleEngine.java",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/CrewMovementModel.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/CrewMovementModelTest.java"
   ],
   "exclusive_actions": [],
   "status": "active"
