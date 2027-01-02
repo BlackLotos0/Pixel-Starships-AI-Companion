@@ -1,0 +1,12 @@
+{
+  "id": "lotos-ai-evolution-core",
+  "title": "Bounded multiobjective evolutionary AI search",
+  "goal": "Two new pure Java core files on detached PR40 head d62b262: deterministic ordered distinct-row evolutionary search within explicit evaluation budget, Pareto front of fully known objectives and separate unknown diagnostics. No game mechanics inferred, no self-learning/no app branch push; handoff to parent.",
+  "paths": [
+    "coordination/active/lotos-ai-evolution-core.json",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/AiEvolutionSearch.java",
+    "core/src/test/java/com/blacklotos0/pixelstarships/core/AiEvolutionSearchTest.java"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
