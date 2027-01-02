@@ -13,5 +13,5 @@
     ".github/scripts/android-functional-smoke.py"
   ],
   "exclusive_actions": [],
-  "status": "active"
+  "status": "completed"
 }
