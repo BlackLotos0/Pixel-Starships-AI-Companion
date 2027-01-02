@@ -142,9 +142,14 @@ def multi_room_battle_smoke():
     for label in ("A / K Blaster Lv1 (1,0) | AI: 2", "A / Photon Phaser Lv2 (2,0) | AI: 1",
                   "B / K Blaster Lv1 (1,0) | AI: 2"):
         assert label in report, "Missing per-room report: "+label
+    assert "Без общего лимита 50 Power" in report and "Последний тик: генерация" in report, "New energy summary not shown"
+    tap("График энергии")
+    see("График энергобюджета")
+    charts=[n for n in hierarchy().iter("node") if n.get("content-desc")=="График генерации, запроса и выделенной мощности" and rect(n)]
+    assert charts,"Energy chart not visible"
     tap("Закрыть")
     check_process(new_pid)
-    print("Multi-room battle functional smoke passed: two independently scripted rooms on A and one on B.",flush=True)
+    print("Multi-room battle functional smoke passed: two independently scripted rooms on A and one on B, energy budget and graph.",flush=True)
 
 
 def main():

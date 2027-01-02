@@ -1,0 +1,121 @@
+package com.blacklotos0.pixelstarships.data.ai;
+
+import com.blacklotos0.pixelstarships.core.*;
+import java.util.*;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public class EnergyManagerTest {
+    private static BattleShipModel.Room room(String id,int power,int priority,Integer generator,int hp,int maxHp,int maxPower,BattleShipModel.Weapon weapon,List<BattleShipModel.AiRow> rows){
+        return new BattleShipModel.Room(id,id,"Other",1,0,0,1,1,power,priority,generator,hp,maxHp,maxPower,0,0.0,weapon==null?"":"target",weapon,rows);
+    }
+    private static BattleShipModel ship(String id,List<BattleShipModel.Room> rooms){
+        return new BattleShipModel(id,id,rooms,new BattleShipModel.BattleFlags(false,false,false,false,false),100.0,new BattleShipModel.ShieldState(0.0));
+    }
+    private static BattleShipModel.Room reactor(int power,int hp,int maxHp){
+        return room("generator",-1,1,power,hp,maxHp,-1,null,Collections.emptyList());
+    }
+    private static BattleShipModel.Room load(String id,int power,int priority,int maxPower){
+        return room(id,power,priority,null,10,10,maxPower,null,Collections.emptyList());
+    }
+    private static ShipBattleEngine.Result run(List<BattleShipModel.Room> rooms,int ticks,int retain,EnergyManager.Mode mode){
+        return new ShipBattleEngine().simulate(ship("A",rooms),ship("B",Collections.singletonList(room("target",0,1,1,10,10,0,null,Collections.emptyList()))),ticks,retain,mode);
+    }
+    private static EnergyManager.Sample last(ShipBattleEngine.Result result){
+        List<EnergyManager.Sample> samples=result.attackerMetrics.energyTimeline;return samples.get(samples.size()-1);
+    }
+    @Test public void noArtificialFiftyPowerCap(){
+        List<BattleShipModel.Room> rooms=new ArrayList<>();rooms.add(reactor(60,10,10));
+        for(int i=0;i<12;i++)rooms.add(load("room"+i,5,i+1,5));
+        ShipBattleEngine.Result r=run(rooms,4,0,EnergyManager.Mode.STRICT);
+        assertEquals(Long.valueOf(240),r.attackerMetrics.allocatedPowerTicks);
+        assertEquals(Long.valueOf(60),last(r).generation);
+        assertEquals(Long.valueOf(60),last(r).demand);
+        assertEquals(Long.valueOf(60),last(r).allocated);
+        assertEquals(0,r.attackerMetrics.deficitTicks);
+    }
+    @Test public void reactorConstantAtFullHealthDamageUnknownOrExplicitHypothesis(){
+        assertEquals(Integer.valueOf(10),EnergyManager.generation(10,10,10,false,EnergyManager.Mode.STRICT));
+        assertNull(EnergyManager.generation(10,5,10,false,EnergyManager.Mode.STRICT));
+        assertNull(EnergyManager.generation(10,-1,-1,false,EnergyManager.Mode.LINEAR_HYPOTHESIS));
+        assertEquals(Integer.valueOf(0),EnergyManager.generation(10,0,10,true,EnergyManager.Mode.STRICT));
+        List<BattleShipModel.Room> rooms=Arrays.asList(reactor(10,5,10),load("room",10,1,10));
+        ShipBattleEngine.Result strict=run(rooms,3,0,EnergyManager.Mode.STRICT);
+        assertNull(last(strict).generation);assertNull(last(strict).allocated);assertEquals(3,strict.attackerMetrics.unknownBudgetTicks);
+        ShipBattleEngine.Result hypothetical=run(rooms,3,0,EnergyManager.Mode.LINEAR_HYPOTHESIS);
+        assertEquals(Long.valueOf(5),last(hypothetical).generation);assertEquals(Long.valueOf(5),last(hypothetical).allocated);
+        assertEquals(Long.valueOf(5),last(hypothetical).deficit);assertEquals(3,hypothetical.attackerMetrics.deficitTicks);
+        assertTrue(hypothetical.partial); // explicitly unverified formula
+    }
+    @Test public void changingReactorHealthIsReevaluatedOnNextTick(){
+        BattleShipModel.Room source=reactor(10,10,10);
+        BattleShipModel a=ship("A",Arrays.asList(source,load("consumer",10,1,10)));
+        BattleShipModel.Weapon fictional=new BattleShipModel.Weapon(100,0,5.0,0,1.0,"fictional",0);
+        BattleShipModel.Room bGen=room("b-gen",-1,1,1,10,10,-1,null,Collections.emptyList());
+        BattleShipModel.Room bRoom=new BattleShipModel.Room("test","Test","Other",1,1,0,1,1,1,1,null,10,10,1,0,0.0,
+            "generator",fictional,Collections.emptyList());
+        BattleShipModel b=ship("B",Arrays.asList(bGen,bRoom));
+        ShipBattleEngine.Result strict=new ShipBattleEngine().simulate(a,b,2,40,EnergyManager.Mode.STRICT);
+        assertEquals(Long.valueOf(10),strict.attackerMetrics.energyTimeline.get(0).generation);
+        assertNull(last(strict).generation);assertNull(last(strict).allocated);
+        ShipBattleEngine.Result linear=new ShipBattleEngine().simulate(a,b,2,0,EnergyManager.Mode.LINEAR_HYPOTHESIS);
+        assertEquals(Long.valueOf(5),last(linear).generation);
+        assertEquals(Long.valueOf(5),last(linear).deficit);
+        assertNull(last(linear).allocated); // automatic loss selection unverified, no fake priority theft
+    }
+    @Test public void partialPowerDoesNotInventReloadTiming(){
+        assertNull(EnergyManager.advanceReload(3,1,6,EnergyManager.Mode.STRICT));
+        assertEquals(2.0,EnergyManager.advanceReload(3,6,6,EnergyManager.Mode.STRICT),0.00001);
+        assertEquals(2.5,EnergyManager.advanceReload(3,3,6,EnergyManager.Mode.LINEAR_HYPOTHESIS),0.00001);
+        BattleShipModel.Weapon cycle=new BattleShipModel.Weapon(3,0,0.0,0,1.0,"fictional",3,0.0,null,false);
+        ShipBattleEngine.Result strict=run(Arrays.asList(reactor(6,10,10),room("cycle",1,1,null,10,10,6,cycle,Collections.emptyList())),20,0,EnergyManager.Mode.STRICT);
+        assertEquals(0,strict.attackerMetrics.firedCount);assertTrue(strict.partial);
+        ShipBattleEngine.Result linear=run(Arrays.asList(reactor(6,10,10),room("cycle",1,1,null,10,10,6,cycle,Collections.emptyList())),20,100,EnergyManager.Mode.LINEAR_HYPOTHESIS);
+        assertEquals(1,linear.attackerMetrics.firedCount);
+        ShipBattleEngine.Result full=run(Arrays.asList(reactor(6,10,10),room("cycle",6,1,null,10,10,6,cycle,Collections.emptyList())),20,0,EnergyManager.Mode.STRICT);
+        assertEquals(5,full.attackerMetrics.firedCount);
+    }
+    @Test public void readyAtOnePowerAndCoolingDoesNotAdvanceReload(){
+        BattleShipModel.Weapon cycle=new BattleShipModel.Weapon(2,2,0.0,0,1.0,"fictional",0,0.0,null,false);
+        List<BattleShipModel.AiRow> rows=Arrays.asList(new BattleShipModel.AiRow(0,1,"C001","A037"),
+            new BattleShipModel.AiRow(1,1,"C143","A036"),
+            new BattleShipModel.AiRow(2,1,"C143","A036"),
+            new BattleShipModel.AiRow(3,1,"C001","A035"));
+        ShipBattleEngine.Result r=run(Arrays.asList(reactor(2,10,10),room("cycle",1,1,null,10,10,2,cycle,rows)),4,100,EnergyManager.Mode.STRICT);
+        assertEquals(1,r.attackerMetrics.firedCount);
+        assertTrue(r.events.stream().anyMatch(e->e.tick==0&&e.type==ShipBattleEngine.EventType.WEAPON_FIRED));
+        assertEquals(Long.valueOf(3),r.attackerMetrics.allocatedPowerTicks); // 1,0,0,2
+    }
+    @Test public void laterHighPriorityRequestDoesNotStealPreviouslyAllocatedEnergy(){
+        List<BattleShipModel.AiRow> rows=Arrays.asList(new BattleShipModel.AiRow(0,1,"C001","A036"),new BattleShipModel.AiRow(1,1,"C001","A035"));
+        ShipBattleEngine.Result r=run(Arrays.asList(reactor(2,10,10),room("high",0,1,null,10,10,2,null,rows),load("low",2,50,2)),2,0,EnergyManager.Mode.STRICT);
+        assertEquals(Long.valueOf(4),r.attackerMetrics.allocatedPowerTicks);
+        assertEquals(Integer.valueOf(0),r.attackerMetrics.rooms.get(1).allocatedPower);
+        assertEquals(Integer.valueOf(2),r.attackerMetrics.rooms.get(2).allocatedPower);
+        assertEquals(1,r.attackerMetrics.deficitTicks);
+    }
+    @Test public void tiesRemainAmbiguousAndTelemetryBoundedIndependentlyOfLog(){
+        List<BattleShipModel.Room> rooms=Arrays.asList(reactor(4,10,10),load("one",3,1,3),load("two",3,1,3));
+        ShipBattleEngine.Result r=run(rooms,1000,0,EnergyManager.Mode.STRICT);
+        assertTrue(r.events.isEmpty());assertNull(last(r).allocated);assertEquals(Long.valueOf(4),last(r).generation);
+        assertEquals(Long.valueOf(2),last(r).deficit);assertEquals(1000,r.attackerMetrics.deficitTicks);
+        assertTrue(r.attackerMetrics.energyTimeline.size()<=65);assertEquals(999,last(r).tick);
+        assertNull(r.attackerMetrics.rooms.get(1).allocatedPower);
+    }
+    @Test public void advisorSavesCoolingAndReadyBeforeSpreadingChargingCuts(){
+        List<EnergyManager.Request> req=Arrays.asList(
+            new EnergyManager.Request("shield",3,1,EnergyManager.State.UNKNOWN,true),
+            new EnergyManager.Request("hangar",4,50,EnergyManager.State.READY,true),
+            new EnergyManager.Request("cool",3,3,EnergyManager.State.COOLING,false),
+            new EnergyManager.Request("ready",3,4,EnergyManager.State.READY,false),
+            new EnergyManager.Request("low1",4,40,EnergyManager.State.CHARGING,false),
+            new EnergyManager.Request("low2",4,40,EnergyManager.State.CHARGING,false));
+        EnergyManager.Advice plan=EnergyManager.recommend(req,9);
+        assertEquals(Integer.valueOf(0),plan.reducedRequests.get("cool"));
+        assertEquals(Integer.valueOf(1),plan.reducedRequests.get("ready"));
+        assertEquals(Integer.valueOf(2),plan.reducedRequests.get("low1"));
+        assertEquals(Integer.valueOf(2),plan.reducedRequests.get("low2"));
+        assertFalse(plan.reducedRequests.containsKey("hangar"));assertEquals(0,plan.uncoveredDeficit);
+        assertEquals(89,EnergyManager.recommend(req,100).uncoveredDeficit);
+    }
+}

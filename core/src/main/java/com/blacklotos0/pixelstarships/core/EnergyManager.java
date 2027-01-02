@@ -1,0 +1,113 @@
+package com.blacklotos0.pixelstarships.core;
+
+import java.util.*;
+
+/** PSS1 energy policy. Unknown game formulas are never promoted to measured values. */
+public final class EnergyManager {
+    public enum Mode {
+        /** Historical capped fixtures; not used by the Android battle form. */
+        LEGACY_NOMINAL,
+        /** Known nominal generation only at explicit full health; partial reload unknown. */
+        STRICT,
+        /** Explicit what-if: floor(nominal * HP/maxHP), reload progress proportional to power. */
+        LINEAR_HYPOTHESIS
+    }
+    public static Integer generation(int nominal,double hp,double maxHp,boolean destroyed,Mode mode){
+        if(nominal<0)throw new IllegalArgumentException("Negative nominal power");
+        if(destroyed||hp==0||nominal==0)return 0;
+        if(mode==Mode.LEGACY_NOMINAL)return nominal;
+        if(!Double.isFinite(hp)||!Double.isFinite(maxHp)||hp<0||maxHp<=0||hp>maxHp)return null;
+        if(hp==maxHp)return nominal;
+        if(mode==Mode.LINEAR_HYPOTHESIS)return (int)Math.floor(nominal*(hp/maxHp));
+        return null;
+    }
+    /** Full-power remaining ticks. Null = unmeasured partial-power reload rate. */
+    public static Double advanceReload(double remaining,int allocated,int maximum,Mode mode){
+        if(!Double.isFinite(remaining)||remaining<0||allocated<0)return null;
+        if(remaining==0||allocated==0)return remaining;
+        if(mode==Mode.LEGACY_NOMINAL)return Math.max(0,remaining-1);
+        if(maximum<1||allocated>maximum)return null;
+        if(allocated==maximum)return Math.max(0,remaining-1);
+        if(mode==Mode.STRICT)return null;
+        double next=remaining-(double)allocated/maximum;
+        return next<1e-9?0.0:next;
+    }
+
+    /** Bounded UI time sample; null means not determined, never an inferred zero. */
+    public static final class Sample {
+        public final int tick;
+        public final Long generation,demand,allocated,free,deficit;
+        public Sample(int tick,Long generation,Long demand,Long allocated){
+            this.tick=tick;this.generation=generation;this.demand=demand;this.allocated=allocated;
+            free=generation!=null&&allocated!=null?Math.max(0L,generation-allocated):null;
+            deficit=generation!=null&&demand!=null?Math.max(0L,demand-generation):null;
+        }
+    }
+    public enum State { COOLING, READY, CHARGING, UNKNOWN }
+    public static final class Request {
+        public final String label;
+        public final int power,priority;
+        public final State state;
+        public final boolean protectedSystem;
+        public Request(String label,int power,int priority,State state,boolean protectedSystem){
+            this.label=Objects.requireNonNull(label);this.state=Objects.requireNonNull(state);
+            if(power<0||priority<1||priority>50)throw new IllegalArgumentException("Exact request and priority required");
+            this.power=power;this.priority=priority;this.protectedSystem=protectedSystem;
+        }
+    }
+    public static final class Advice {
+        public final Map<String,Integer> reducedRequests;
+        public final long uncoveredDeficit;
+        Advice(Map<String,Integer> result,long uncovered){
+            reducedRequests=Collections.unmodifiableMap(new LinkedHashMap<>(result));uncoveredDeficit=uncovered;
+        }
+    }
+    /**
+     * Advisory planning, NOT an observed game allocation algorithm. Never auto-apply.
+     * Cooling then ready, then charging rooms at lower priorities, one unit per room per pass.
+     * Preserve >=1 during charging, exclude protected systems/unknown states and protect highest
+     * priority from emergency cuts. Lexical order within a tie is only for reproducible advice.
+     */
+    public static Advice recommend(List<Request> requests,long deficit){
+        if(deficit<0)throw new IllegalArgumentException("Negative deficit");
+        List<Request> sorted=new ArrayList<>(requests);sorted.sort(Comparator.comparingInt((Request r)->r.priority).reversed().thenComparing(r->r.label));
+        Map<String,Integer> power=new LinkedHashMap<>();
+        int highest=51;
+        for(Request r:sorted){
+            if(power.put(r.label,r.power)!=null)throw new IllegalArgumentException("Duplicate room label");
+            if(r.power>0)highest=Math.min(highest,r.priority);
+        }
+        long rest=deficit;
+        for(State state:new State[]{State.COOLING,State.READY})for(Request r:sorted){
+            if(rest==0)break;
+            if(r.protectedSystem||r.state!=state)continue;
+            int floor=state==State.COOLING?0:1;
+            int cut=(int)Math.min(rest,Math.max(0,power.get(r.label)-floor));
+            power.put(r.label,power.get(r.label)-cut);rest-=cut;
+        }
+        for(int priority=50;priority>highest&&rest>0;priority--){
+            // Batch identical full passes across a priority group; runtime is bounded by
+            // room count, even if a malformed/synthetic request has a very large value.
+            while(rest>0){
+                List<Request> eligible=new ArrayList<>();int min=Integer.MAX_VALUE;
+                for(Request r:sorted)if(r.priority==priority&&!r.protectedSystem&&r.state==State.CHARGING&&power.get(r.label)>1){
+                    eligible.add(r);min=Math.min(min,power.get(r.label)-1);
+                }
+                if(eligible.isEmpty())break;
+                long passes=Math.min((long)min,rest/eligible.size());
+                if(passes>0){
+                    for(Request r:eligible)power.put(r.label,power.get(r.label)-(int)passes);
+                    rest-=passes*eligible.size();
+                }else{
+                    for(Request r:eligible){
+                        if(rest==0)break;power.put(r.label,power.get(r.label)-1);rest--;
+                    }
+                }
+            }
+        }
+        Map<String,Integer> reduced=new LinkedHashMap<>();
+        for(Request r:sorted)if(power.get(r.label)<r.power)reduced.put(r.label,power.get(r.label));
+        return new Advice(reduced,rest);
+    }
+    private EnergyManager(){}
+}
