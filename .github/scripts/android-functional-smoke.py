@@ -108,7 +108,7 @@ def multi_room_battle_smoke():
     def room(name, level, x, power, priority, kind):
         return dict(id=name, name=name, level=level, x=x, y=0, width=1, height=1,
                     power=power, priority=priority, hp=10, max_hp=10, type=kind)
-    a = dict(name="CI Alpha", rooms=[room("Small Reactor", 1, 0, 0, 1, "Reactor"),
+    a = dict(name="CI Alpha",columns=5,rows=2,mask="1111111111",rooms=[room("Small Reactor", 1, 0, 0, 1, "Reactor"),
              room("K Blaster", 1, 1, 0, 1, "Other"), room("Photon Phaser", 2, 2, 0, 2, "Other")])
     b = dict(name="CI Beta", rooms=[room("Small Reactor", 1, 0, 0, 1, "Reactor"),
              room("K Blaster", 1, 1, 0, 1, "Other")])
@@ -130,6 +130,11 @@ def multi_room_battle_smoke():
     new_pid=adb("shell","pidof",PACKAGE)
     assert new_pid,"Companion fixture startup failed"
     tap("Экипаж")
+    tap("Маршруты экипажа и время реакции",swipes=24)
+    see("Маршруты экипажа и время реакции")
+    tap("Рассчитать маршруты и время",swipes=5)
+    see("Доступно по геометрии: 3/3",prefix=True,swipes=4)
+    tap("Закрыть")
     tap("Назначить AI каждому отсеку и запустить",swipes=32)
     see("AI отдельных отсеков")
     see("Ваш корабль: CI Alpha: K Blaster Lv1 (1,0)",description=True,swipes=5)
@@ -176,21 +181,28 @@ def room_drop_smoke():
     see("Мои корабли")
     density=int(re.findall(r"(?:Physical|Override) density: (\d+)",adb("shell","wm","density"))[-1])
     expected=340*density/160
-    box=None
-    for _ in range(10):
-        root=hierarchy()
-        grids=find(root,"Сетка корабля",description=True)
-        if grids:
-            candidate=rect(grids[0])
-            if candidate[3]-candidate[1]>=expected-5:
-                box=candidate;break
-        boxes=[rect(n) for n in root.iter("node") if n.get("package")==PACKAGE and n.get("scrollable")=="true" and rect(n)]
-        assert boxes,"No builder scroll container"
-        x1,y1,x2,y2=max(boxes,key=lambda b:(b[2]-b[0])*(b[3]-b[1]))
-        x=x1+max(2,int(density/160)*3)
-        adb("shell","input","swipe",str(x),str(y1+(y2-y1)*4//5),str(x),str(y1+(y2-y1)//3),"350")
-        time.sleep(.3)
-    assert box,"Full ship grid was not visible"
+    def full_grid():
+        # Adapt when scrolling overshoots or exposes only the top/bottom of the grid.
+        for _ in range(24):
+            root=hierarchy()
+            boxes=[rect(n) for n in root.iter("node") if n.get("package")==PACKAGE and n.get("scrollable")=="true" and rect(n)]
+            assert boxes,"No builder scroll container"
+            x1,y1,x2,y2=max(boxes,key=lambda b:(b[2]-b[0])*(b[3]-b[1]))
+            grids=find(root,"Сетка корабля",description=True)
+            if grids:
+                candidate=rect(grids[0])
+                if candidate[3]-candidate[1]>=expected-5:return candidate
+                toward_top=candidate[1]<=y1+5
+            else:
+                # Undo and saved-layout buttons are below the grid.
+                toward_top=bool(find(root,"Отменить") or find(root,"Загрузить сохранённый макет"))
+            edge=x1+max(2,int(density/160)*3)
+            center=(y1+y2)//2;delta=max(40,(y2-y1)//5)
+            start,end=(center-delta//2,center+delta//2) if toward_top else (center+delta//2,center-delta//2)
+            adb("shell","input","swipe",str(edge),str(start),str(edge),str(end),"450")
+            time.sleep(.3)
+        raise AssertionError("Full ship grid was not visible")
+    box=full_grid()
     x1,y1,x2,y2=box
     cx=(x1+x2)//2;cy=(y1+y2)//2;cell=min(x2-x1,y2-y1)/5
     # Center room -> nonplayable left-hand cell; release is in view but beyond hull mask.
@@ -236,14 +248,7 @@ def room_drop_smoke():
     tap("Инвентарь снятых отсеков: 1")
     see("Снятые отсеки")
     tap("Tactical Nuke Launcher Lv1",prefix=True)
-    box=None
-    for _ in range(10):
-        root=hierarchy();grids=find(root,"Сетка корабля",description=True)
-        if grids:
-            candidate=rect(grids[0])
-            if candidate[3]-candidate[1]>=expected-5:box=candidate;break
-        edge_scroll(root,False)
-    assert box,"Full grid was not visible for reinstallation"
+    box=full_grid()
     x1,y1,x2,y2=box
     cx=(x1+x2)//2;cy=(y1+y2)//2;cell=min(x2-x1,y2-y1)/5
     adb("shell","input","tap",str(round(cx+cell)),str(cy))

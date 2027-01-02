@@ -91,6 +91,7 @@ final class SimulatorController {
 
     void addBattleControls(LinearLayout page) {
         host.addHeading(page, "Боевая симуляция двух макетов");
+        host.addButton(page,"Маршруты экипажа и время реакции").setOnClickListener(view->CrewRouteDialog.show(host,shipSnapshotSupplier==null?null:shipSnapshotSupplier.get()));
         TextView description = new TextView(host);
         description.setText("Первый корабль — текущий активный макет. Второй — отдельный сохранённый макет этого профиля.");
         page.addView(description);
