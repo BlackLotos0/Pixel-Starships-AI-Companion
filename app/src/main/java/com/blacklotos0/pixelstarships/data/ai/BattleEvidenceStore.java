@@ -10,15 +10,21 @@ public final class BattleEvidenceStore {
     public static final String MODEL="crew-model-v1";
     public static String scriptVersion(JSONArray rows)throws JSONException{
         if(rows==null||rows.length()==0||rows.length()>200)throw new IllegalArgumentException("No exact script");
-        JSONArray exact=new JSONArray();
+        JSONArray exact=new JSONArray();boolean bound=false;
+        for(int i=0;i<rows.length();i++)if(RoomIdentity.hasBinding(rows.optJSONObject(i)))bound=true;
         for(int i=0;i<rows.length();i++){
             JSONObject r=rows.optJSONObject(i);
             if(r==null)throw new IllegalArgumentException("Invalid script row");
             String c=r.optString("condition_code","").trim(),a=r.optString("action_code","").trim();
             if(c.isEmpty()||a.isEmpty())throw new IllegalArgumentException("Unidentified row");
-            exact.put(new JSONArray().put(c).put(a).put(r.optString("room_name","")).put(r.optInt("room_level",0)));
+            JSONArray row=new JSONArray().put(c).put(a).put(r.optString("room_name","")).put(r.optInt("room_level",0));
+            if(bound){
+                if(RoomIdentity.hasBinding(r)&&!RoomIdentity.validBinding(r))throw new IllegalArgumentException("Invalid room binding");
+                row.put(r.optString("room_layout_id","")).put(r.optString("room_instance_id",""));
+            }
+            exact.put(row);
         }
-        return "script-v1:"+hash(exact.toString());
+        return (bound?"script-v2:":"script-v1:")+hash(exact.toString());
     }
     public static ConfirmedBattleEvidence.Context context(String profile,JSONArray rows,Map<String,Integer> ratings,
                                                          int a,int d,int ea,int ed)throws JSONException{

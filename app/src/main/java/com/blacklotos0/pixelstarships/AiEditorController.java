@@ -20,6 +20,8 @@ import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
 import com.blacklotos0.pixelstarships.data.ai.AiCatalogRepository;
 import com.blacklotos0.pixelstarships.data.ai.AiScenarioTools;
 import com.blacklotos0.pixelstarships.data.ai.ShipAiPlanner;
+import com.blacklotos0.pixelstarships.data.ai.RoomIdentity;
+import com.blacklotos0.pixelstarships.data.ai.BattleEvidenceStore;
 import com.blacklotos0.pixelstarships.data.ai.ShipAiCoordination;
 import com.blacklotos0.pixelstarships.core.CrossRoomAiAudit;
 
@@ -60,7 +62,7 @@ final class AiEditorController {
     private final Set<String> availableResearch = new HashSet<>();
     private final Set<String> researchOptions = new java.util.TreeSet<>();
     private boolean researchFilterActive;
-    private String selectedRoomContext = "";
+    private String selectedRoomContext = "",selectedLayoutId="",selectedRoomInstanceId="";
     private int selectedRoomLevel = 0;
     private JSONArray currentScript = new JSONArray();
     private AiRuleCatalog catalog = new AiRuleCatalog(Collections.emptyList());
@@ -170,10 +172,15 @@ final class AiEditorController {
         catch (JSONException error) { return new JSONArray(); }
     }
 
-    String currentScriptKey() {
-        return "default".equals(activeScenarioId)
-                ? StrategyAnalyzer.scenarioKey(getRules())
-                : StrategyAnalyzer.namedScenarioKey(activeProfile(), activeScenarioId, getRules());
+    String currentScriptKey() {return exactScenarioKey(activeProfile(),activeScenarioId,currentScript);}
+    private String exactScenarioKey(String profile,String id,JSONArray rows){
+        String base="default".equals(id)?StrategyAnalyzer.scenarioKey(rulesFromScript(rows)):
+                StrategyAnalyzer.namedScenarioKey(profile,id,rulesFromScript(rows));
+        for(int i=0;i<rows.length();i++)if(RoomIdentity.hasBinding(rows.optJSONObject(i))){
+            try{return base+"|"+BattleEvidenceStore.scriptVersion(rows);}
+            catch(Exception invalid){return base+"|invalid-instance-context";}
+        }
+        return base;
     }
 
     private AutoCompleteTextView addAutocomplete(LinearLayout page, String label) {
@@ -285,19 +292,22 @@ final class AiEditorController {
         catch (JSONException error) {
             currentScript = new JSONArray(); status.accept("Не удалось прочитать сценарий ИИ профиля «" + profile + "»: " + error.getMessage());
         }
-        selectedRoomContext = "";
+        selectedRoomContext = "";selectedLayoutId="";selectedRoomInstanceId="";
         selectedRoomLevel = 0;
         if (currentScript.length() > 0) {
             JSONObject first = currentScript.optJSONObject(0);
             String candidateRoom = first == null ? "" : first.optString("room_name", "").trim();
             int candidateLevel = first == null ? 0 : first.optInt("room_level", 0);
-            boolean sameContext = !candidateRoom.isEmpty() && candidateLevel > 0;
+            boolean sameContext = !candidateRoom.isEmpty() && candidateLevel > 0 &&
+                    (!RoomIdentity.hasBinding(first)||RoomIdentity.validBinding(first));
             for (int i = 1; sameContext && i < currentScript.length(); i++) {
                 JSONObject row = currentScript.optJSONObject(i);
                 sameContext = row != null && candidateRoom.equalsIgnoreCase(row.optString("room_name", "").trim())
-                        && candidateLevel == row.optInt("room_level", 0);
+                        && candidateLevel == row.optInt("room_level", 0) && RoomIdentity.bindingKey(first).equals(RoomIdentity.bindingKey(row));
             }
-            if (sameContext) { selectedRoomContext = candidateRoom; selectedRoomLevel = candidateLevel; }
+            if (sameContext) { selectedRoomContext = candidateRoom; selectedRoomLevel = candidateLevel;
+                if(RoomIdentity.validBinding(first)){selectedLayoutId=first.optString("room_layout_id");selectedRoomInstanceId=first.optString("room_instance_id");}
+            }
         }
     }
 
@@ -336,6 +346,7 @@ final class AiEditorController {
 
     private void applySelectedTemplate() {
         if (catalogLoadError != null) { status.accept(catalogLoadError); return; }
+        if(!selectedRoomInstanceId.isEmpty()){status.accept("Создайте отдельный сценарий перед добавлением группового шаблона.");return;}
         int position = templateSelector == null ? -1 : templateSelector.getSelectedItemPosition();
         if (position < 0 || position >= templates.size()) return;
         AiTemplate template = templates.get(position);
@@ -420,7 +431,7 @@ final class AiEditorController {
 
     private String candidateKey(JSONObject row){
         return row.optString("condition_code")+"|"+row.optString("action_code")+"|"+
-                row.optString("room_name","")+"|"+row.optInt("room_level",0);
+                row.optString("room_name","")+"|"+row.optInt("room_level",0)+"|"+RoomIdentity.bindingKey(row);
     }
 
     private void chooseOptimizerPool(){
@@ -451,15 +462,17 @@ final class AiEditorController {
         android.widget.ScrollView scroll=new android.widget.ScrollView(activity);
         LinearLayout page=new LinearLayout(activity);page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(14),dp(8),dp(14),dp(8));scroll.addView(page);
-        TextView hint=new TextView(activity);hint.setText(context.budget()+"\nВыберите реальный отсек. Одинаковые названия и уровни пока объединены: результаты не различают экземпляры. Совместимость команд не доказана.");
+        TextView hint=new TextView(activity);hint.setText(context.budget()+"\nВыберите отдельный отсек по клетке или явно группу одинаковых отсеков. Для старых макетов откройте конструктор и сохраните макет, чтобы получить отдельные экземпляры. Совместимость команд не доказана.");
         page.addView(hint);
-        String[] labels=new String[context.rooms.size()];for(int n=0;n<labels.length;n++)labels[n]=context.rooms.get(n).label();
+        List<ShipAiPlanner.RoomGroup> selectable=new ArrayList<>(context.individualRooms);selectable.addAll(context.rooms);
+        String[] labels=new String[selectable.size()];for(int n=0;n<labels.length;n++)labels[n]=
+            (selectable.get(n).instanceId.isEmpty()?"Группа: ":"Отдельный: ")+selectable.get(n).label();
         Spinner room=goalSpinner(page,"Отсек из текущего макета",labels);
         Spinner purpose=goalSpinner(page,"Цель перебора",new String[]{"Управление мощностью","Проверка мощности при изменении щитов","Выбор цели (гипотеза)","Спецспособность (гипотеза)"});
         new AlertDialog.Builder(activity).setTitle("Подбор ИИ по кораблю").setView(scroll).setNegativeButton("Отмена",null)
             .setPositiveButton("Подготовить варианты",(d,w)->{
                 try{
-                    ShipAiPlanner.RoomGroup group=context.rooms.get(room.getSelectedItemPosition());
+                    ShipAiPlanner.RoomGroup group=selectable.get(room.getSelectedItemPosition());
                     JSONArray proposed=ShipAiPlanner.propose(group,ShipAiPlanner.Purpose.values()[purpose.getSelectedItemPosition()],conditionEntries,actionEntries,
                             researchFilterActive?availableResearchSnapshot():null);
                     if(proposed.length()==0){status.accept("Нет подходящих каталожных кандидатов для выбранного отсека/цели. Выберите другую цель или проверьте исследования.");return;}
@@ -842,9 +855,9 @@ final class AiEditorController {
                 scenarios.add(new Scenario(id,title));
                 persistScenarioList();
                 activeScenarioId=id;
-                currentScript=savedRows;selectedRoomContext="";selectedRoomLevel=0;
+                currentScript=savedRows;selectedRoomContext="";selectedRoomLevel=0;selectedLayoutId="";selectedRoomInstanceId="";
                 preferences.putString(PROFILE_PREFERENCES,preferences.profileKey(profile,"active_ai_scenario"),id);
-                refreshScenarioSelector();renderAiScript();dialog.dismiss();
+                loadAiScript();refreshScenarioSelector();renderAiScript();dialog.dismiss();
                 status.accept("Создан отдельный сценарий «"+title+"».");
                 if(onCreated!=null)onCreated.run();
             }catch(Exception error){name.setError("Не удалось сохранить: "+error.getMessage());}
@@ -1022,19 +1035,9 @@ final class AiEditorController {
         Map<String, String> result = new LinkedHashMap<>();
         String profile = activeProfile();
         for (Scenario scenario : scenarios) {
-            String key;
-            if ("default".equals(scenario.id)) {
-                String raw = preferences.getString(PROFILE_PREFERENCES,
-                        preferences.profileKey(profile, "ai_script"), "[]");
-                JSONArray script;
-                try { script = new JSONArray(raw); } catch (JSONException error) { script = new JSONArray(); }
-                key = StrategyAnalyzer.scenarioKey(rulesFromScript(script));
-            } else {
-                key = StrategyAnalyzer.namedScenarioKey(profile, scenario.id, rulesFromScript(
-                        readScenarioScript(profile, scenario.id)));
-                result.put(StrategyAnalyzer.legacyNamedScenarioKey(profile, scenario.id),
-                        scenario.name + " (версия неизвестна)");
-            }
+            String key=exactScenarioKey(profile,scenario.id,readScenarioScript(profile,scenario.id));
+            if(!"default".equals(scenario.id))result.put(StrategyAnalyzer.legacyNamedScenarioKey(profile,scenario.id),
+                        scenario.name+" (версия неизвестна)");
             result.put(key, scenario.name);
         }
         return result;
@@ -1042,7 +1045,7 @@ final class AiEditorController {
 
     private JSONArray readScenarioScript(String profile, String scenarioId) {
         String raw = preferences.getString(PROFILE_PREFERENCES,
-                preferences.profileKey(profile, "ai_scenario_" + scenarioId), "[]");
+                preferences.profileKey(profile,"default".equals(scenarioId)?"ai_script":"ai_scenario_"+scenarioId), "[]");
         try { return new JSONArray(raw); } catch (JSONException error) { return new JSONArray(); }
     }
 
@@ -1160,6 +1163,8 @@ final class AiEditorController {
         JSONObject command = new JSONObject();
         command.put("room_name", selectedRoomContext);
         if (selectedRoomLevel > 0) command.put("room_level", selectedRoomLevel);
+        if(RoomIdentity.valid(selectedLayoutId)&&RoomIdentity.valid(selectedRoomInstanceId))
+            command.put("room_layout_id",selectedLayoutId).put("room_instance_id",selectedRoomInstanceId);
         command.put("condition_code", condition.optString("id"));
         command.put("condition_name", condition.optString("name_en"));
         command.put("condition_name_ru", condition.optString("name_ru"));

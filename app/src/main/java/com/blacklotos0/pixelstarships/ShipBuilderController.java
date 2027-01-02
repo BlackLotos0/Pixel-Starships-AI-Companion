@@ -1,5 +1,7 @@
 package com.blacklotos0.pixelstarships;
 
+import com.blacklotos0.pixelstarships.data.ai.RoomIdentity;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.provider.MediaStore;
@@ -239,6 +241,7 @@ JSONObject currentSnapshot() {
                 );
 
                 JSONArray[] placements = {new JSONArray()};
+                final String[] layoutId={RoomIdentity.newId()},originName={""},originProfile={""};
                 ArrayDeque<String> undoStack = new ArrayDeque<>();
                 ArrayDeque<String> redoStack = new ArrayDeque<>();
                 Runnable pushUndo = () -> {
@@ -287,7 +290,9 @@ JSONObject currentSnapshot() {
                     if (applyingSnapshot[0] || updatingGrid[0]) return;
                     try {
                         String draftProfile = normalizedProfile(profile.getText().toString());
+                        RoomIdentity.ensureUniqueIds(placements[0]);
                         JSONObject draft = new JSONObject();
+                        draft.put("layout_id",layoutId[0]).put("origin_saved_name",originName[0]).put("origin_saved_profile",originProfile[0]);
                         draft.put("name", shipName.getText().toString());
                         draft.put("hull_key", selectedHull[0] == null ? "custom" : selectedHull[0].optString("id", "custom"));
                         draft.put("hull_name", selectedHull[0] == null ? "" : selectedHull[0].optString("name"));
@@ -318,6 +323,11 @@ JSONObject currentSnapshot() {
                     columns.setText(String.valueOf(restoredDraft.optInt("columns", 10)));
                     rows.setText(String.valueOf(restoredDraft.optInt("rows", 8)));
                     placements[0] = copyArray(restoredDraft.optJSONArray("rooms"));
+                    String existingLayout=restoredDraft.optString("layout_id","");
+                    if(RoomIdentity.valid(existingLayout))layoutId[0]=existingLayout;
+                    originName[0]=restoredDraft.optString("origin_saved_name","");
+                    originProfile[0]=restoredDraft.optString("origin_saved_profile","");
+                    try{RoomIdentity.ensureUniqueIds(placements[0]);}catch(JSONException invalid){builderStatus.setText("Не удалось восстановить идентичность отсеков.");}
                 }
                 final JSONObject draftToRestore = restoredDraft;
                 Button energyBalanceButton = host.addButton(content, "Рассчитать энергобаланс корабля");
@@ -583,6 +593,7 @@ JSONObject currentSnapshot() {
                     JSONObject placement = new JSONObject();
                     try {
                         placement.put("id", design.optString("id"));
+                        placement.put("instance_id",RoomIdentity.newId());
                         placement.put("name", design.optString("name", "Отсек"));
                         placement.put("type", design.optString("type", ""));
                         int selectedLevel = parseLevelSelection(roomLevelSpinner.getSelectedItem());
@@ -681,7 +692,7 @@ JSONObject currentSnapshot() {
                     }
                     preferences.putString(PROFILE_PREFERENCES, "active_profile", profileName);
                     preferences.putString(PROFILE_PREFERENCES, preferences.profileKey(profileName, "active_ship_name"), ship);
-                    pushUndo.run();
+                    undoStack.clear();redoStack.clear();
                     applyingSnapshot[0] = true;
                     try {
                         restoredGeometry[0] = saved;
@@ -692,6 +703,10 @@ JSONObject currentSnapshot() {
                         columns.setText(String.valueOf(saved.optInt("columns", 10)));
                         rows.setText(String.valueOf(saved.optInt("rows", 8)));
                         placements[0] = copyArray(saved.optJSONArray("rooms"));
+                        String existingLayout=saved.optString("layout_id","");
+                        layoutId[0]=RoomIdentity.valid(existingLayout)?existingLayout:RoomIdentity.newId();
+                        originName[0]=saved.optString("name","");originProfile[0]=profileName;
+                        try{RoomIdentity.ensureUniqueIds(placements[0]);}catch(JSONException invalid){builderStatus.setText("Не удалось восстановить идентичность отсеков.");}
                         resolveLegacyPlacementDimensions(placements[0], roomItems);
                     } finally { applyingSnapshot[0] = false; }
                     updateGrid.run();
@@ -733,6 +748,10 @@ JSONObject currentSnapshot() {
                     int hullId = hull == null ? -1 : hull.optInt("id", -1);
                     JSONObject saved = new JSONObject();
                     try {
+                        RoomIdentity.ensureUniqueIds(placements[0]);
+                        boolean newScope=!originName[0].isEmpty()&&(!originName[0].equals(name)||!originProfile[0].equals(profileName));
+                        String savedLayout=newScope?RoomIdentity.newId():layoutId[0];
+                        saved.put("layout_id",savedLayout);
                         saved.put("name", name);
                         saved.put("hull_id", hullId);
                         saved.put("hull_key", hull == null ? "custom" : hull.optString("id", "custom"));
@@ -753,10 +772,13 @@ JSONObject currentSnapshot() {
                         }
                         updated.put(saved);
                         saveShipsForProfile(profileName, updated);
+                        layoutId[0]=savedLayout;originName[0]=name;originProfile[0]=profileName;
+                        if(newScope){undoStack.clear();redoStack.clear();}
                         preferences.putString(PROFILE_PREFERENCES, preferences.profileKey(profileName, "active_ship_name"), name);
                         activeDraftSnapshot = new JSONObject(saved.toString());
                         activeDraftProfile = profileName;
                         preferences.putString(PROFILE_PREFERENCES, "active_profile", profileName);
+                        saveDraft.run();
                         updateSavedShips.run();
                         onProfileChanged.run();
                         builderStatus.setText("Макет «" + name + "» сохранён только в профиле «"

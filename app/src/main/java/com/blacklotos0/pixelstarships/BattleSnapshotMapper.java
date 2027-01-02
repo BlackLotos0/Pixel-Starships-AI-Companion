@@ -1,5 +1,7 @@
 package com.blacklotos0.pixelstarships;
 
+import com.blacklotos0.pixelstarships.data.ai.RoomIdentity;
+
 import android.content.Context;
 import com.blacklotos0.pixelstarships.core.BattleShipModel;
 import org.json.JSONArray;
@@ -41,6 +43,9 @@ final class BattleSnapshotMapper {
         if (snapshot==null) return new Result(null,java.util.Collections.singletonList("Ship snapshot отсутствует."));
         JSONArray placements=snapshot.optJSONArray("rooms");
         if (placements==null) placements=new JSONArray();
+        String layoutId=snapshot.optString("layout_id","");
+        Map<String,Integer> instanceCounts=RoomIdentity.counts(placements);
+        boolean[] boundAi=new boolean[aiScript==null?0:aiScript.length()];
         for (int i=0;i<placements.length();i++) {
             JSONObject item=placements.optJSONObject(i); if (item==null) continue;
             String name=item.optString("name","").trim(); int level=item.optInt("level",0);
@@ -92,9 +97,9 @@ final class BattleSnapshotMapper {
             List<BattleShipModel.AiRow> roomAi=new ArrayList<>();
             if (aiScript!=null) for (int ai=0;ai<aiScript.length();ai++) {
                 JSONObject row=aiScript.optJSONObject(ai); if(row==null)continue;
-                String aiRoom=row.optString("room_name","").trim(); int aiLevel=row.optInt("room_level",0);
-                if (!aiRoom.equalsIgnoreCase(name) || (aiLevel>0 && level>0 && aiLevel!=level)) continue;
-                try { roomAi.add(new BattleShipModel.AiRow(ai,aiLevel,row.optString("condition_code",""),row.optString("action_code",""))); }
+                int aiLevel=row.optInt("room_level",0);
+                if(!RoomIdentity.matches(row,item,layoutId,instanceCounts))continue;
+                try { roomAi.add(new BattleShipModel.AiRow(ai,aiLevel,row.optString("condition_code",""),row.optString("action_code","")));boundAi[ai]=true; }
                 catch(IllegalArgumentException invalid) { limitations.add(name+": некорректная AI row #"+(ai+1)); }
             }
             try {
@@ -103,6 +108,7 @@ final class BattleSnapshotMapper {
                         armorData.blocks,armorData.protectionPerBlock,item.optString("target_room_id",""),weapon,roomAi));
             } catch (IllegalArgumentException error) { limitations.add(name+": "+error.getMessage()); }
         }
+        for(int i=0;i<boundAi.length;i++)if(!boundAi[i])limitations.add("AI row #"+(i+1)+": нет точного совпадения установленного отсека и уровня/экземпляра.");
         if (rooms.isEmpty()) limitations.add("В макете нет пригодных для симуляции отсеков.");
         return new Result(new BattleShipModel(shipId,snapshot.optString("name","Ship"),rooms,flags,hullHp,shield),limitations);
     }

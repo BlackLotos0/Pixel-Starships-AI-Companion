@@ -34,25 +34,43 @@ public final class ShipAiCoordination {
                                  Map<String,JSONObject> actions,Set<String> researched,CrossRoomAiAudit.Phase phase,boolean assumeValidity)throws JSONException{
         if(sources==null||sources.isEmpty()||sources.size()>MAX_SOURCES||phase.ticks>MAX_TICKS)throw new IllegalArgumentException("1–12 сценариев, 1–100 тиков");
         ShipAiPlanner.Context context=ShipAiPlanner.inspect(ship,energy);
-        if(context.rooms.isEmpty()||context.rooms.size()>MAX_ROOM_GROUPS)throw new IllegalArgumentException("1–64 известных групп отсеков");
+        int totalKnown=0;for(ShipAiPlanner.RoomGroup group:context.rooms)totalKnown+=group.instances;
+        boolean individual=totalKnown==context.individualRooms.size()&&totalKnown>0;
+        List<ShipAiPlanner.RoomGroup> units=individual?context.individualRooms:context.rooms;
+        if(units.isEmpty()||units.size()>MAX_ROOM_GROUPS)throw new IllegalArgumentException("1–64 известных отсеков/групп");
         Map<String,List<Alternative>> choices=new LinkedHashMap<>();List<String> warnings=new ArrayList<>();
-        for(ShipAiPlanner.RoomGroup group:context.rooms)choices.put(CrossRoomAiAudit.key(group.name,group.level),new ArrayList<>());
+        if(!individual)warnings.add("У макета нет полной индивидуальной идентичности. Используются только групповые сценарии.");
+        for(ShipAiPlanner.RoomGroup group:units)choices.put(unitKey(group),new ArrayList<>());
         for(Map.Entry<String,JSONArray> source:sources.entrySet()){
             JSONArray raw=source.getValue();if(raw==null||raw.length()==0)continue;
             JSONArray verified;
             try{verified=AiScenarioTools.prepareImport(raw.toString(),conditions,actions,researched);}
             catch(Exception invalid){warnings.add(source.getKey()+": сценарий не прошёл проверку каталога/исследований.");continue;}
-            Map<String,List<CrossRoomAiAudit.Row>> grouped=new LinkedHashMap<>();boolean unbound=false;
+            Map<String,List<CrossRoomAiAudit.Row>> grouped=new LinkedHashMap<>();Map<String,Boolean> bindingScope=new HashMap<>();
+            boolean unbound=false,legacySpread=false;
             for(int i=0;i<raw.length();i++){
                 JSONObject original=raw.getJSONObject(i),row=verified.getJSONObject(i);
                 String name=original.optString("room_name","");int level=original.optInt("room_level",0);
-                String key;
-                try{key=CrossRoomAiAudit.key(name,level);}catch(IllegalArgumentException missing){unbound=true;continue;}
-                if(!choices.containsKey(key)){unbound=true;continue;}
-                grouped.computeIfAbsent(key,k->new ArrayList<>()).add(new CrossRoomAiAudit.Row(
-                    row.getString("condition_code"),row.getString("condition_name"),row.getString("action_code"),row.getString("action_name"),
-                    assumeValidity?AiSchedulePreview.Validity.VALID:AiSchedulePreview.Validity.UNKNOWN));
+                boolean bound=RoomIdentity.hasBinding(original);
+                if(bound&&(!individual||!RoomIdentity.validBinding(original))){unbound=true;continue;}
+                List<String> matches=new ArrayList<>();
+                for(ShipAiPlanner.RoomGroup unit:units){
+                    if(!unit.name.equalsIgnoreCase(name.trim())||unit.level!=level)continue;
+                    if(bound&&(!unit.layoutId.equals(original.optString("room_layout_id"))||
+                            !unit.instanceId.equals(original.optString("room_instance_id"))))continue;
+                    matches.add(unitKey(unit));
+                }
+                if(matches.isEmpty()){unbound=true;continue;}
+                if(!bound&&matches.size()>1)legacySpread=true;
+                for(String key:matches){
+                    Boolean previous=bindingScope.putIfAbsent(key,bound);
+                    if(previous!=null&&previous!=bound){unbound=true;continue;}
+                    grouped.computeIfAbsent(key,k->new ArrayList<>()).add(new CrossRoomAiAudit.Row(
+                        row.getString("condition_code"),row.getString("condition_name"),row.getString("action_code"),row.getString("action_name"),
+                        assumeValidity?AiSchedulePreview.Validity.VALID:AiSchedulePreview.Validity.UNKNOWN));
+                }
             }
+            if(legacySpread)warnings.add(source.getKey()+": групповой сценарий применён к каждому совпадающему экземпляру.");
             if(unbound){warnings.add(source.getKey()+": есть строки без точной привязки к установленному отсеку.");continue;}
             for(Map.Entry<String,List<CrossRoomAiAudit.Row>> binding:grouped.entrySet()){
                 Set<String> unique=new HashSet<>();int power=0;
@@ -73,12 +91,13 @@ public final class ShipAiCoordination {
         while(more&&count<MAX_VARIANTS){
             if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
             List<CrossRoomAiAudit.RoomGroup> rooms=new ArrayList<>();List<String> labels=new ArrayList<>();
-            for(int i=0;i<context.rooms.size();i++){
-                ShipAiPlanner.RoomGroup g=context.rooms.get(i);Alternative alt=lists.get(i).get(indexes[i]);
+            for(int i=0;i<units.size();i++){
+                ShipAiPlanner.RoomGroup g=units.get(i);Alternative alt=lists.get(i).get(indexes[i]);
                 CrossRoomAiAudit.Role role="generator".equals(g.energyRole)?CrossRoomAiAudit.Role.GENERATOR:
                     "consumer".equals(g.energyRole)?CrossRoomAiAudit.Role.CONSUMER:CrossRoomAiAudit.Role.UNKNOWN;
                 Integer initial=role==CrossRoomAiAudit.Role.CONSUMER?initialPower(ship,g):null;
-                rooms.add(new CrossRoomAiAudit.RoomGroup(g.name,g.level,g.instances,role,g.maxPower,initial,alt.rows));
+                String modelName=individual?g.name+" @"+g.x+","+g.y+" (#"+(i+1)+")":g.name;
+                rooms.add(new CrossRoomAiAudit.RoomGroup(modelName,g.level,g.instances,role,g.maxPower,initial,alt.rows));
                 if(!alt.rows.isEmpty())labels.add(g.label()+" ← "+alt.label);
             }
             if(context.unknownContext>0)rooms.add(new CrossRoomAiAudit.RoomGroup("Неидентифицированные размещения [UNKNOWN]",1,
@@ -94,12 +113,14 @@ public final class ShipAiCoordination {
         }
         return new Report(top,warnings,count,more);
     }
+    private static String unitKey(ShipAiPlanner.RoomGroup group){return group.instanceId.isEmpty()?CrossRoomAiAudit.key(group.name,group.level):group.layoutId+"|"+group.instanceId;}
     private static Integer initialPower(JSONObject ship,ShipAiPlanner.RoomGroup group){
         JSONArray placements=ship.optJSONArray("rooms");Integer value=null;int matched=0;
         if(placements==null)return null;
         for(int i=0;i<placements.length();i++){
             JSONObject r=placements.optJSONObject(i);
             if(r==null||!group.name.equalsIgnoreCase(r.optString("name","").trim())||group.level!=r.optInt("level",0))continue;
+            if(!group.instanceId.isEmpty()&&!group.instanceId.equals(r.optString("instance_id","")))continue;
             Object raw=r.opt("power");
             if(!(raw instanceof Number))return null;
             int power=((Number)raw).intValue();if(((Number)raw).doubleValue()!=power||power<0||(group.maxPower!=null&&power>group.maxPower))return null;

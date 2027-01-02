@@ -9,22 +9,26 @@ import java.util.*;
 public final class ShipAiPlanner {
     public enum Purpose { POWER, SHIELDS, TARGET, SPECIAL }
     public static final class RoomGroup {
-        public final String name,type,energyRole,source;
-        public final int level,instances;
+        public final String name,type,energyRole,source,layoutId,instanceId;
+        public final int level,instances,x,y;
         public final Integer maxPower;
         private RoomGroup(String name,String type,int level,int instances,Energy energy){
-            this.name=name;this.type=type;this.level=level;this.instances=instances;
+            this(name,type,level,instances,energy,"","",-1,-1);
+        }
+        private RoomGroup(String name,String type,int level,int instances,Energy energy,String layoutId,String instanceId,int x,int y){
+            this.name=name;this.type=type;this.level=level;this.instances=instances;this.layoutId=layoutId;this.instanceId=instanceId;this.x=x;this.y=y;
             this.maxPower=energy==null?null:energy.power;this.energyRole=energy==null?"":energy.role;
             this.source=energy==null?"":energy.source;
         }
-        public String label(){return name+" Lv"+level+" • "+(type.isEmpty()?"тип неизвестен":type)+" ×"+instances+
+        public String label(){return name+" Lv"+level+" • "+(type.isEmpty()?"тип неизвестен":type)+
+                (instanceId.isEmpty()?" ×"+instances:" • клетка "+x+","+y)+
                 (maxPower==null?" • энергия ?":" • "+("generator".equals(energyRole)?"генерация ":"макс. потребление ")+maxPower);}
     }
     public static final class Context {
-        public final List<RoomGroup> rooms;
+        public final List<RoomGroup> rooms,individualRooms;
         public final int knownGeneration,knownDemand,unknownEnergy,unknownContext;
-        private Context(List<RoomGroup> rooms,int g,int d,int unknown,int unknownContext){
-            this.rooms=Collections.unmodifiableList(rooms);knownGeneration=g;knownDemand=d;unknownEnergy=unknown;this.unknownContext=unknownContext;
+        private Context(List<RoomGroup> rooms,List<RoomGroup> individualRooms,int g,int d,int unknown,int unknownContext){
+            this.rooms=Collections.unmodifiableList(rooms);this.individualRooms=Collections.unmodifiableList(individualRooms);knownGeneration=g;knownDemand=d;unknownEnergy=unknown;this.unknownContext=unknownContext;
         }
         public String budget(){return "Известная генерация: "+knownGeneration+" • макс. потребление: "+knownDemand+
             " • отсеки без точных данных: "+unknownEnergy+". "+(unknownEnergy>0?
@@ -53,7 +57,9 @@ public final class ShipAiPlanner {
             }
         }
         JSONArray placed=ship==null?null:ship.optJSONArray("rooms");
-        Map<String,RoomGroup> byGroup=new LinkedHashMap<>();int g=0,d=0,u=0,invalid=0;
+        Map<String,RoomGroup> byGroup=new LinkedHashMap<>();List<RoomGroup> individual=new ArrayList<>();
+        String layout=ship==null?"":ship.optString("layout_id","");Map<String,Integer> counts=RoomIdentity.counts(placed);
+        int g=0,d=0,u=0,invalid=0;
         if(placed!=null)for(int i=0;i<placed.length();i++){
             JSONObject r=placed.optJSONObject(i);
             String name=r==null?"":r.optString("name","").trim();int level=r==null?0:r.optInt("level",0);
@@ -64,8 +70,11 @@ public final class ShipAiPlanner {
             String type=r.optString("type","").trim();
             if(old!=null&&!old.type.equals(type))type="";
             byGroup.put(k,new RoomGroup(old==null?name:old.name,type,level,old==null?1:old.instances+1,e));
+            String instance=r.optString("instance_id","");
+            if(RoomIdentity.valid(layout)&&RoomIdentity.valid(instance)&&counts.getOrDefault(instance,0)==1)
+                individual.add(new RoomGroup(name,r.optString("type",""),level,1,e,layout,instance,r.optInt("x",-1),r.optInt("y",-1)));
         }
-        return new Context(new ArrayList<>(byGroup.values()),g,d,u,invalid);
+        return new Context(new ArrayList<>(byGroup.values()),individual,g,d,u,invalid);
     }
     private static final String[][] POWER_CONDITIONS={
         {"C001","None"},{"C326","Your Ship has no Active Shields"},{"C327","Your Ship has Active Shields"},
@@ -105,6 +114,7 @@ public final class ShipAiPlanner {
         combinations:for(String[] c:conditionSet)for(String[] a:actionSet){
             JSONObject row=new JSONObject().put("condition_code",c[0]).put("condition_name",c[1])
                 .put("action_code",a[0]).put("action_name",a[1]).put("room_name",room.name).put("room_level",room.level);
+            if(!room.instanceId.isEmpty())row.put("room_layout_id",room.layoutId).put("room_instance_id",room.instanceId);
             raw.put(row);
             if(raw.length()>=AiScenarioTools.MAX_IMPORT_ROWS)break combinations;
         }

@@ -92,14 +92,18 @@ public final class AiScenarioTools {
         }
     }
     private static boolean sameRoom(JSONObject a,JSONObject b){
-        return a.optString("room_name","").equals(b.optString("room_name",""))&&a.optInt("room_level",0)==b.optInt("room_level",0);
+        return a.optString("room_name","").equals(b.optString("room_name",""))&&a.optInt("room_level",0)==b.optInt("room_level",0)&&RoomIdentity.bindingKey(a).equals(RoomIdentity.bindingKey(b));
     }
     private static void setupRoom(JSONObject row,JSONObject context)throws JSONException{
         row.put("room_name",context.optString("room_name",""));
         if(context.optInt("room_level",0)>0)row.put("room_level",context.optInt("room_level"));
+        if(RoomIdentity.hasBinding(context)){
+            if(!RoomIdentity.validBinding(context))throw new IllegalArgumentException("Invalid room instance binding");
+            row.put("room_layout_id",context.optString("room_layout_id")).put("room_instance_id",context.optString("room_instance_id"));
+        }
     }
     private static String candidateKey(JSONObject c,JSONObject a){
-        return c.optString("condition_code")+"|"+a.optString("action_code")+"|"+c.optString("room_name","")+"|"+c.optInt("room_level",0);
+        return c.optString("condition_code")+"|"+a.optString("action_code")+"|"+c.optString("room_name","")+"|"+c.optInt("room_level",0)+"|"+RoomIdentity.bindingKey(c);
     }
     private static void copyPairPart(JSONObject destination,JSONObject verified,String kind)throws JSONException{
         for(String field:new String[]{"_code","_name","_name_ru","_research","_semantics_verified"}){
@@ -146,13 +150,13 @@ public final class AiScenarioTools {
         String c=row.optString("condition_code","").trim(),a=row.optString("action_code","").trim();
         if(c.isEmpty()||a.isEmpty())return null;
         return c.toUpperCase(Locale.ROOT)+"|"+a.toUpperCase(Locale.ROOT)+"|"+
-                row.optString("room_name","")+"|"+row.optInt("room_level",0);
+                row.optString("room_name","")+"|"+row.optInt("room_level",0)+"|"+RoomIdentity.bindingKey(row);
     }
     public static String label(JSONObject row){
         if(row==null)return "[повреждённая строка]";
         return row.optString("condition_name_ru",row.optString("condition_name","Условие неизвестно"))
                 +" → "+row.optString("action_name_ru",row.optString("action_name","Действие неизвестно"))
-                +(row.optString("room_name","").isEmpty()?"":" ["+row.optString("room_name")+" Lv"+row.optInt("room_level",0)+"]");
+                +(row.optString("room_name","").isEmpty()?"":" ["+row.optString("room_name")+" Lv"+row.optInt("room_level",0)+(RoomIdentity.validBinding(row)?" • отдельный отсек":"")+"]");
     }
     private static boolean equal(String left,String right){return left!=null&&left.equals(right);}
     /** LCS keeps rows in original order; moved/ambiguous repeats appear as removal+addition, not a fake semantic match. */

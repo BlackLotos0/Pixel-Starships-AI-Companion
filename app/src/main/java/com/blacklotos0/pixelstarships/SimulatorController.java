@@ -1,5 +1,7 @@
 package com.blacklotos0.pixelstarships;
 
+import com.blacklotos0.pixelstarships.data.ai.RoomIdentity;
+
 import android.widget.EditText;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -632,16 +634,15 @@ final class SimulatorController {
         }
     }
 
-    private static boolean hasInstalledRoom(JSONObject shipSnapshot, String roomName, int roomLevel) {
-        if (shipSnapshot == null || roomName == null || roomName.trim().isEmpty()) return false;
-        JSONArray rooms = shipSnapshot.optJSONArray("rooms");
-        if (rooms == null) return false;
-        for (int i = 0; i < rooms.length(); i++) {
-            JSONObject room = rooms.optJSONObject(i);
-            if (room != null && roomName.trim().equalsIgnoreCase(room.optString("name", "").trim())
-                    && roomLevel > 0 && room.optInt("level", 0) == roomLevel) return true;
+    private static JSONObject installedRoom(JSONObject shipSnapshot,JSONObject row){
+        if(shipSnapshot==null||row==null)return null;
+        JSONArray rooms=shipSnapshot.optJSONArray("rooms");if(rooms==null)return null;
+        java.util.Map<String,Integer> counts=RoomIdentity.counts(rooms);
+        for(int i=0;i<rooms.length();i++){
+            JSONObject room=rooms.optJSONObject(i);
+            if(RoomIdentity.matches(row,room,shipSnapshot.optString("layout_id",""),counts))return room;
         }
-        return false;
+        return null;
     }
 
     private static boolean verified(String value) {
@@ -677,12 +678,15 @@ private void simulate() {
                 String conditionResearch = row.optString("condition_research", "").trim();
                 String actionResearch = row.optString("action_research", "").trim();
                 String roomName = row.optString("room_name", row.optString("roomName", "")).trim();
+                JSONObject installed=installedRoom(shipSnapshot,row);
+                if(RoomIdentity.hasBinding(row))roomName+=installed==null?" (экземпляр недоступен)":
+                        " (клетка "+installed.optInt("x",-1)+","+installed.optInt("y",-1)+")";
                 aiRows.add(new AiScriptAudit.Row(row.optString("condition_code"), row.optString("action_code"),
                         roomName, verified(row.optString("condition_semantics_verified")),
                         verified(row.optString("action_semantics_verified")),
                         AiScriptAudit.researchAvailable(conditionResearch, availableResearch)
                                 && AiScriptAudit.researchAvailable(actionResearch, availableResearch),
-                        hasInstalledRoom(shipSnapshot, roomName, row.optInt("room_level", 0))));
+                        installed!=null));
             }
             AiScriptAudit.Result aiAudit = AiScriptAudit.analyze(aiRows);
             com.blacklotos0.pixelstarships.core.CrewLearningModel learningModel = learningModelSupplier == null
