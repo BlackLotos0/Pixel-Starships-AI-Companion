@@ -22,6 +22,7 @@ public final class CoreSelfTest {
         ConfirmedBattleEvidenceTest.main(args);
         AiEvolutionSearchTest.main(args);
         ResearchLabTest.main(args);
+        ShipBattleMetricsTest.main(args);
         calculatesOnlyVerifiedEnergyLevels();
         analyzesCatalogCodesWithoutNumericIds();
         gatesAiExecutionOnVerifiedSemantics();

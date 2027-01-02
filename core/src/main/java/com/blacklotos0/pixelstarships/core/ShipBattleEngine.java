@@ -24,20 +24,86 @@ public final class ShipBattleEngine {
         public final int ticksRun; public final String winnerShipId; public final boolean durationExpired;
         public final List<Event> events; public final List<String> limitations; public final boolean draw;
         public final long totalEvents;
-        Result(int ticks,String winner,boolean durationExpired,boolean draw,List<Event> events,List<String> limitations,long totalEvents) {
+        /** Internal modeled values and emitted event counts, not actual game outcomes. */
+        public final ShipMetrics attackerMetrics,defenderMetrics;
+        /** True if missing input, unsupported/unknown events or other modeled-state limitations were observed. */
+        public final boolean partial;
+        Result(int ticks,String winner,boolean durationExpired,boolean draw,List<Event> events,List<String> limitations,long totalEvents,
+               ShipMetrics attackerMetrics,ShipMetrics defenderMetrics,boolean partial) {
             this.totalEvents=totalEvents;
+            this.attackerMetrics=attackerMetrics;this.defenderMetrics=defenderMetrics;this.partial=partial;
             this.ticksRun=ticks; this.winnerShipId=winner; this.durationExpired=durationExpired; this.draw=draw;
             this.events=Collections.unmodifiableList(new ArrayList<>(events));
             this.limitations=Collections.unmodifiableList(new ArrayList<>(limitations));
+        }
+    }
+    /** Observation-only summary; a known numeric value is the modeled state, even when partial=true. */
+    public static final class ShipMetrics {
+        public final String shipId;
+        /** Null if the input/remaining value is unknown or nonfinite. Room HP sums exclude passive armor. */
+        public final Double remainingHullHp,remainingShieldHp,remainingRoomHp;
+        public final int modeledRoomCount,unknownRoomHpCount;
+        /** Exact emitted counts attributed to event.shipId, independent of retained event limit. */
+        public final long firedCount,hitCount,powerStarvedCount,unknownEventCount,weaponReadyCount;
+        /** Counts modeled allocated power after the allocation phase, summed over observed ticks. */
+        public final Long allocatedPowerTicks;
+        public final long knownAllocatedPowerTicks;
+        public final int energyKnownTicks,energyTotalTicks;
+        public final boolean partial;
+        private ShipMetrics(RuntimeShip ship,MetricCounter counter,boolean incompleteBattle){
+            shipId=ship.source.id;
+            remainingHullHp=knownHp(ship.hullHp);remainingShieldHp=knownHp(ship.shieldHp);
+            int rooms=0,unknownRooms=0;double roomSum=0;
+            for(RuntimeRoom room:ship.rooms.values()){
+                if(isArmorRoom(room.source))continue;
+                rooms++;Double hp=knownHp(room.hp);
+                if(hp==null)unknownRooms++;else roomSum+=hp;
+            }
+            modeledRoomCount=rooms;unknownRoomHpCount=unknownRooms;
+            remainingRoomHp=rooms>0&&unknownRooms==0?knownHp(roomSum):null;
+            firedCount=counter.count(EventType.WEAPON_FIRED);hitCount=counter.count(EventType.PROJECTILE_HIT);
+            powerStarvedCount=counter.count(EventType.POWER_STARVED);weaponReadyCount=counter.count(EventType.WEAPON_READY);
+            unknownEventCount=counter.unknownCount();
+            knownAllocatedPowerTicks=counter.knownAllocatedPowerTicks;
+            energyKnownTicks=counter.energyKnownTicks;energyTotalTicks=counter.energyTotalTicks;
+            allocatedPowerTicks=energyKnownTicks==energyTotalTicks?knownAllocatedPowerTicks:null;
+            partial=incompleteBattle||remainingHullHp==null||remainingShieldHp==null||remainingRoomHp==null||
+                    allocatedPowerTicks==null;
+        }
+        private static Double knownHp(double value){return Double.isFinite(value)&&value>=0?value:null;}
+    }
+    private static final class MetricCounter {
+        final long[] eventCounts=new long[EventType.values().length];
+        long knownAllocatedPowerTicks,lastEnergyUncertain;
+        int energyKnownTicks,energyTotalTicks;
+        long count(EventType type){return eventCounts[type.ordinal()];}
+        long unknownCount(){return count(EventType.AI_ROW_UNKNOWN)+count(EventType.AI_ROW_UNSUPPORTED)+
+            count(EventType.ENERGY_UNCERTAIN)+count(EventType.UNSUPPORTED_MECHANIC);}
+        /** ENERGY_UNCERTAIN may be emitted for equal-priority contention even if the engine flag stays true. */
+        void sampleEnergy(RuntimeShip ship){
+            energyTotalTicks++;
+            long uncertain=count(EventType.ENERGY_UNCERTAIN);
+            if(ship.energyStateKnown&&uncertain==lastEnergyUncertain){
+                for(RuntimeRoom room:ship.rooms.values())knownAllocatedPowerTicks+=room.allocated;
+                energyKnownTicks++;
+            }
+            lastEnergyUncertain=uncertain;
         }
     }
     /** Append-only diagnostic log; the engine never consumes earlier events. */
     private static final class EventLog extends ArrayList<Event> {
         final int limit;
         long total;
-        EventLog(int limit) { this.limit=limit; }
+        final String attackerId,defenderId;
+        final MetricCounter attackerMetrics=new MetricCounter(),defenderMetrics=new MetricCounter();
+        EventLog(int limit,String attackerId,String defenderId) {
+            this.limit=limit;this.attackerId=attackerId;this.defenderId=defenderId;
+        }
         @Override public boolean add(Event event) {
             total++;
+            MetricCounter counter=attackerId.equals(event.shipId)?attackerMetrics:
+                    defenderId.equals(event.shipId)?defenderMetrics:null;
+            if(counter!=null)counter.eventCounts[event.type.ordinal()]++;
             if (size()<limit) super.add(event);
             return true;
         }
@@ -77,7 +143,7 @@ public final class ShipBattleEngine {
         if (durationTicks<1 || durationTicks>40*60*30) throw new IllegalArgumentException("Battle duration must be between 1 tick and 30 minutes");
         if (energyCap<1) throw new IllegalArgumentException("Energy cap must be positive");
         RuntimeShip a=new RuntimeShip(attacker), d=new RuntimeShip(defender);
-        EventLog events=new EventLog(eventLimit); List<String> limitations=new ArrayList<>();
+        EventLog events=new EventLog(eventLimit,attacker.id,defender.id); List<String> limitations=new ArrayList<>();
         boolean[] unknown={false};
         List<PendingProjectile> projectiles=new ArrayList<>();
         Random hitRandom=new Random((attacker.id+"|"+defender.id).hashCode());
@@ -87,6 +153,7 @@ public final class ShipBattleEngine {
             resolveProjectiles(projectiles,a,d,tick,events,hitRandom);
             executeAiRows(a,d,tick,events,unknown); executeAiRows(d,a,tick,events,unknown);
             allocateEnergy(a,energyCap,tick,events,unknown); allocateEnergy(d,energyCap,tick,events,unknown);
+            events.attackerMetrics.sampleEnergy(a);events.defenderMetrics.sampleEnergy(d);
             fireReadyWeapons(a,d,tick,events,unknown,projectiles); fireReadyWeapons(d,a,tick,events,unknown,projectiles);
             resolveProjectiles(projectiles,a,d,tick,events,hitRandom);
             if(a.hullHp>=0 && d.hullHp>=0 && (a.hullHp<=0 || d.hullHp<=0)) {
@@ -94,13 +161,23 @@ public final class ShipBattleEngine {
                 String winner=aDead?(dDead?null:d.source.id):(dDead?a.source.id:null);
                 boolean draw=aDead && dDead;
                 events.add(new Event(tick,"","","",EventType.BATTLE_FINISHED,draw?"Both hulls destroyed.":"Winner: "+winner));
-                return new Result(tick+1,winner,false,draw,events,limitations,events.total);
+                return finish(tick+1,winner,false,draw,events,limitations,unknown[0],a,d);
             }
         }
         if (unknown[0]) limitations.add("Часть боевых механик пропущена: для них отсутствуют подтверждённые значения.");
-        limitations.add("Условие победы не рассчитывается: отсутствует подтверждённая модель Hull HP и завершения боя.");
+        if(a.hullHp<0||d.hullHp<0||!Double.isFinite(a.hullHp)||!Double.isFinite(d.hullHp))
+            limitations.add("Условие победы не рассчитывается: отсутствуют точные значения Hull HP обоих кораблей.");
         events.add(new Event(durationTicks,"","","",EventType.BATTLE_FINISHED,"Достигнут лимит времени симуляции; победитель не определён."));
-        return new Result(durationTicks,null,true,false,events,limitations,events.total);
+        return finish(durationTicks,null,true,false,events,limitations,unknown[0],a,d);
+    }
+
+    private static Result finish(int ticks,String winner,boolean durationExpired,boolean draw,EventLog events,
+                                 List<String> limitations,boolean unknown,RuntimeShip a,RuntimeShip d){
+        boolean incomplete=unknown||!limitations.isEmpty()||events.attackerMetrics.unknownCount()>0||
+                events.defenderMetrics.unknownCount()>0;
+        ShipMetrics left=new ShipMetrics(a,events.attackerMetrics,incomplete);
+        ShipMetrics right=new ShipMetrics(d,events.defenderMetrics,incomplete);
+        return new Result(ticks,winner,durationExpired,draw,events,limitations,events.total,left,right,left.partial||right.partial);
     }
 
     private static void validateShipData(RuntimeShip ship,List<String> limitations) {

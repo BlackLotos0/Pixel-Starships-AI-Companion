@@ -1095,6 +1095,12 @@ final class AiEditorController {
         return result;
     }
 
+    Map<String,JSONArray> scenarioSnapshots(){
+        Map<String,JSONArray> result=new LinkedHashMap<>();String p=activeProfile();
+        for(Scenario scenario:scenarios){JSONArray rows=readScenarioScript(p,scenario.id);if(rows.length()>0)result.put(scenario.name,rows);}
+        return result;
+    }
+
     private JSONArray readScenarioScript(String profile, String scenarioId) {
         String raw = preferences.getString(PROFILE_PREFERENCES,
                 preferences.profileKey(profile,"default".equals(scenarioId)?"ai_script":"ai_scenario_"+scenarioId), "[]");

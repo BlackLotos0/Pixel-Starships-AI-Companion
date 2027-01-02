@@ -253,6 +253,7 @@ public final class MainActivity extends Activity {
             if (resultView != null) resultView.setText(message);
         }, () -> aiEditor.currentScriptKey(), () -> shipBuilderController.currentSnapshot(), () -> aiEditor.currentScriptSnapshot(), () -> aiEditor.availableResearchSnapshot(),
                 () -> historyController.getLearningModelSafe(), () -> shipBuilderController.availableShipSnapshots());
+        simulatorController.setScenarioSnapshotsSupplier(aiEditor::scenarioSnapshots);
 
         aiPage.addView(aiEditor.createView());
         historyController.addScenarioComparison(aiPage, aiEditor::scenarioDescriptors);

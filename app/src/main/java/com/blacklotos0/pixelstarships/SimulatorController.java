@@ -52,7 +52,9 @@ final class SimulatorController {
     private final java.util.concurrent.ExecutorService shipBattleExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
     private java.util.concurrent.Future<?> shipBattleTask;
     private long shipBattleGeneration;
-    private Button shipBattleButton;
+    private Button shipBattleButton,modelComparisonButton;
+    private Supplier<java.util.Map<String,JSONArray>> scenarioSnapshotsSupplier;
+    void setScenarioSnapshotsSupplier(Supplier<java.util.Map<String,JSONArray>> supplier){scenarioSnapshotsSupplier=supplier;}
     private boolean closed;
     private java.util.concurrent.Future<?> crewBattleTask;
     private long crewGeneration;
@@ -109,6 +111,8 @@ final class SimulatorController {
         shipBattleButton = host.addButton(page, "Запустить симуляцию двух кораблей");
         refreshOpponentShips();
         shipBattleButton.setOnClickListener(view -> runShipBattle());
+        modelComparisonButton=host.addButton(page,"Сравнить сценарии по модели боя");
+        modelComparisonButton.setOnClickListener(view->selectModelVariants());
     }
 
     private Spinner addBattleStateSpinner(LinearLayout page,String label,String[] options) {
@@ -154,6 +158,7 @@ final class SimulatorController {
         if (shipBattleTask != null) shipBattleTask.cancel(true);
         shipBattleTask = null;
         if (shipBattleButton != null) shipBattleButton.setEnabled(!closed);
+        if(modelComparisonButton!=null)modelComparisonButton.setEnabled(!closed);
         crewGeneration++;
         if(crewBattleTask!=null)crewBattleTask.cancel(true);
         crewBattleTask=null;
@@ -181,6 +186,107 @@ final class SimulatorController {
         opponentShipSpinner.setAdapter(new ArrayAdapter<>(host, android.R.layout.simple_spinner_dropdown_item, labels));
         int selected = opponentIndex(selectedName);
         if (selected >= 0) opponentShipSpinner.setSelection(selected);
+    }
+
+    private void selectModelVariants(){
+        if(closed||shipBattleTask!=null)return;
+        java.util.Map<String,JSONArray> source=scenarioSnapshotsSupplier==null?Collections.emptyMap():scenarioSnapshotsSupplier.get();
+        if(source.size()<2){resultSink.accept("Создайте минимум два сохранённых варианта ИИ для сравнения.");return;}
+        String[] names=source.keySet().toArray(new String[0]);boolean[] selected=new boolean[names.length];
+        new android.app.AlertDialog.Builder(host).setTitle("Выберите 2–8 сценариев")
+            .setMultiChoiceItems(names,selected,(d,n,checked)->selected[n]=checked).setNegativeButton("Отмена",null)
+            .setPositiveButton("Продолжить",(d,w)->{
+                java.util.Map<String,JSONArray> variants=new java.util.LinkedHashMap<>();
+                for(int i=0;i<names.length;i++)if(selected[i])variants.put(names[i],source.get(names[i]));
+                if(variants.size()<2||variants.size()>8){resultSink.accept("Нужно 2–8 вариантов.");return;}
+                EditText duration=new EditText(host);duration.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);duration.setText("200");
+                android.app.AlertDialog confirm=new android.app.AlertDialog.Builder(host).setTitle("Длительность проверки (1–500 тиков)")
+                    .setMessage("Оба макета и введённые боевые параметры одинаковы для всех сценариев. Неизвестные данные не заменяются оценкой. Результаты относятся только к модели.").setView(duration)
+                    .setNegativeButton("Отмена",null).setPositiveButton("Сравнить",null).create();
+                confirm.setOnShowListener(ignored->confirm.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+                    int ticks;try{ticks=Integer.parseInt(duration.getText().toString());if(ticks<1||ticks>500)throw new NumberFormatException();}
+                    catch(NumberFormatException error){duration.setError("1–500");return;}
+                    confirm.dismiss();compareModelVariants(variants,ticks);
+                }));confirm.show();
+            }).show();
+    }
+    private static final class ModeledOption{
+        final String name;final com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result run;final int mappingWarnings;
+        ModeledOption(String name,com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result run,int warnings){this.name=name;this.run=run;this.mappingWarnings=warnings;}
+        double[] knownObjectives(){
+            com.blacklotos0.pixelstarships.core.ShipBattleEngine.ShipMetrics own=run.attackerMetrics,enemy=run.defenderMetrics;
+            if(run.partial||mappingWarnings>0||own.remainingHullHp==null||enemy.remainingHullHp==null||
+                own.remainingRoomHp==null||enemy.remainingRoomHp==null||own.remainingShieldHp==null||enemy.remainingShieldHp==null||own.allocatedPowerTicks==null)return null;
+            double ticks=Math.max(1,run.ticksRun);
+            return new double[]{own.remainingHullHp,-enemy.remainingHullHp,own.remainingShieldHp,-enemy.remainingShieldHp,
+                own.remainingRoomHp,-enemy.remainingRoomHp,-(own.allocatedPowerTicks/ticks),-(own.powerStarvedCount/ticks),own.firedCount/ticks};
+        }
+    }
+    private static boolean dominated(ModeledOption option,List<ModeledOption> all){
+        double[] x=option.knownObjectives();if(x==null)return false;
+        for(ModeledOption other:all){if(other==option)continue;double[] y=other.knownObjectives();if(y==null)continue;
+            boolean noWorse=true,strict=false;for(int i=0;i<x.length;i++){if(y[i]<x[i])noWorse=false;if(y[i]>x[i])strict=true;}
+            if(noWorse&&strict)return true;
+        }
+        return false;
+    }
+    private static String metric(Number v){return v==null?"UNKNOWN":String.format(java.util.Locale.ROOT,"%.2f",v.doubleValue());}
+    private void compareModelVariants(java.util.Map<String,JSONArray> variants,int ticks){
+        if(closed||shipBattleTask!=null)return;
+        try{
+            String requested=selectedOpponentName();JSONObject own=shipSnapshotSupplier==null?null:shipSnapshotSupplier.get();
+            if(own==null)throw new IllegalArgumentException("Нет первого макета.");
+            refreshOpponentShips();int selected=requested==null?opponentShipSpinner.getSelectedItemPosition():opponentIndex(requested);
+            if(selected<0||selected>=opponentShips.size())throw new IllegalArgumentException("Выберите второй сохранённый макет.");
+            JSONObject ownSnapshot=new JSONObject(own.toString()),enemySnapshot=new JSONObject(opponentShips.get(selected).toString());
+            boolean armor=armorFormulaInput!=null&&armorFormulaInput.getSelectedItemPosition()==1;
+            Double os=battlePercent(ownShieldPercentInput),es=battlePercent(enemyShieldPercentInput);
+            Double osh=optionalNonNegativeNumber(ownShieldHpInput),esh=optionalNonNegativeNumber(enemyShieldHpInput);
+            Boolean osa=osh!=null?osh>0:(os==null?battleTriState(ownShieldStateInput):os>0);
+            Boolean esa=esh!=null?esh>0:(es==null?battleTriState(enemyShieldStateInput):es>0);
+            Boolean oc=battleTriState(ownCloakStateInput),ec=battleTriState(enemyCloakStateInput);
+            com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags of=new com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags(
+                battleTriState(specialPowerStateInput),osa,oc,esa,ec,os,es,armor,battleTriState(ownHasCloakInput),battleTriState(enemyHasCloakInput));
+            com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags ef=new com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags(
+                null,esa,ec,osa,oc,es,os,armor,battleTriState(enemyHasCloakInput),battleTriState(ownHasCloakInput));
+            Double oh=optionalPositiveNumber(ownHullHpInput),eh=optionalPositiveNumber(enemyHullHpInput);
+            String profile=activeProfile();long generation=++shipBattleGeneration;
+            shipBattleButton.setEnabled(false);modelComparisonButton.setEnabled(false);resultSink.accept("Сравниваю сценарии в одинаковой модели боя…");
+            shipBattleTask=shipBattleExecutor.submit(()->{
+                String text;
+                try{
+                    BattleSnapshotMapper mapper=new BattleSnapshotMapper(host.getApplicationContext());
+                    BattleSnapshotMapper.Result enemy=mapper.map(enemySnapshot,"ship-B",null,ef,eh,new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(esh));
+                    List<ModeledOption> results=new ArrayList<>();
+                    for(java.util.Map.Entry<String,JSONArray> e:variants.entrySet()){
+                        if(Thread.currentThread().isInterrupted())return;
+                        BattleSnapshotMapper.Result first=mapper.map(ownSnapshot,"ship-A",e.getValue(),of,oh,new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(osh));
+                        com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result run=new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship,enemy.ship,ticks,50,0);
+                        results.add(new ModeledOption(e.getKey(),run,first.limitations.size()+enemy.limitations.size()));
+                    }
+                    StringBuilder report=new StringBuilder("Одинаковые исходные макеты и модельные условия, до "+ticks+" тиков на сценарий.\n"
+                        +"Неизвестные/неполные данные не участвуют в Парето-рейтинге. Работа экипажа, реальная перезарядка и физика боя не доказаны.\n");
+                    for(ModeledOption option:results){
+                        com.blacklotos0.pixelstarships.core.ShipBattleEngine.ShipMetrics a=option.run.attackerMetrics,b=option.run.defenderMetrics;
+                        report.append("\n").append(option.name).append(option.knownObjectives()==null?" [неполный контекст]":dominated(option,results)?" [есть не хуже по всем и лучше по части метрик]":" [Парето среди полных]").append("\n")
+                            .append("Тиков ").append(option.run.ticksRun).append("; свой/чужой Hull HP ").append(metric(a.remainingHullHp)).append(" / ").append(metric(b.remainingHullHp))
+                            .append("; Shield HP ").append(metric(a.remainingShieldHp)).append(" / ").append(metric(b.remainingShieldHp))
+                            .append("; модельное снижение Hull HP противника ").append(metric(eh==null||b.remainingHullHp==null?null:eh-b.remainingHullHp))
+                            .append("\nHP отсеков ").append(metric(a.remainingRoomHp)).append(" / ").append(metric(b.remainingRoomHp))
+                            .append("; выстрелов ").append(a.firedCount).append("; попаданий ").append(a.hitCount)
+                            .append("\nРаспределённая мощность × тики ").append(metric(a.allocatedPowerTicks)).append("; дефицит событий ").append(a.powerStarvedCount)
+                            .append("; неизвестных событий ").append(a.unknownEventCount+b.unknownEventCount).append("; замечаний к макету ").append(option.mappingWarnings).append("\n");
+                    }
+                    text=report.toString();
+                }catch(java.util.concurrent.CancellationException stopped){return;}
+                catch(Exception failure){text="Ошибка сравнения: "+failure.getMessage();}
+                final String output=text;host.runOnUiThread(()->{
+                    if(closed||generation!=shipBattleGeneration||host.isFinishing()||host.isDestroyed())return;
+                    shipBattleTask=null;shipBattleButton.setEnabled(true);modelComparisonButton.setEnabled(true);
+                    if(profile.equals(activeProfile()))new android.app.AlertDialog.Builder(host).setTitle("Модельные метрики сценариев").setMessage(output).setPositiveButton("Закрыть",null).show();
+                });
+            });
+        }catch(Exception failure){shipBattleTask=null;shipBattleButton.setEnabled(true);modelComparisonButton.setEnabled(true);resultSink.accept(failure.getMessage());}
     }
 
     private void runShipBattle() {
@@ -226,7 +332,7 @@ final class SimulatorController {
             final String profile = activeProfile();
             final long generation = ++shipBattleGeneration;
             final android.content.Context context = host.getApplicationContext();
-            shipBattleButton.setEnabled(false);
+            shipBattleButton.setEnabled(false);if(modelComparisonButton!=null)modelComparisonButton.setEnabled(false);
             resultSink.accept("Выполняю симуляцию двух кораблей в фоновом потоке…");
             shipBattleTask = shipBattleExecutor.submit(() -> {
                 String message;
@@ -267,7 +373,7 @@ final class SimulatorController {
                 host.runOnUiThread(() -> {
                     if (closed || generation != shipBattleGeneration || host.isFinishing() || host.isDestroyed()) return;
                     shipBattleTask = null;
-                    shipBattleButton.setEnabled(true);
+                    shipBattleButton.setEnabled(true);if(modelComparisonButton!=null)modelComparisonButton.setEnabled(true);
                     if (profile.equals(activeProfile())) resultSink.accept(result);
                 });
             });

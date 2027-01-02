@@ -1,0 +1,6 @@
+# Multiobjective comparison using supplied battle model
+The existing fictional PSS1 model now collects exact modeled per-ship aggregate HP (null if unknown), emitted event counts even if event retention is zero, known/allocation power-ticks only when energy remained resolved, and explicit partial status. No new game physics or verified behavior inferred. Counts of readiness are not exposed as real reload estimates (the model does not emit a ready event yet). Timeout message differentiates known hull from missing hull.
+
+New crew-tab battle control compares 2–8 offered saved scripts over identical active/opponent snapshots, same user-supplied flags/HP and at most 500 ticks. Model shows own/enemy hull, shield and remaining known room HP, modeled hull loss, firing/hits, allocated power-ticks, starvation and unresolved evidence. Pareto comparison considers only fully known model vectors without mapping limitations; incomplete states excluded, not guessed. Rate objectives normalized by modeled duration. Reports model only: no real game outcome, cooldown or crew-workload claim, no auto-save or changes to scripts.
+
+All CoreSelfTest including new ShipBattleMetricsTest (cap independence, unknown preservation and modeled power metrics), 58 app JUnit, API35 Java compile and Recovery/BattleContext passed locally. Android CI pending.
