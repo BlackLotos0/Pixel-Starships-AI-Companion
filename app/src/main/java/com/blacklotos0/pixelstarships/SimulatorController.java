@@ -2,6 +2,7 @@ package com.blacklotos0.pixelstarships;
 
 import com.blacklotos0.pixelstarships.data.ai.RoomIdentity;
 import com.blacklotos0.pixelstarships.data.ai.BattleAiAssignments;
+import com.blacklotos0.pixelstarships.data.ai.RoomAiSimulationSearch;
 
 import android.widget.EditText;
 import android.widget.Button;
@@ -63,7 +64,10 @@ final class SimulatorController {
     private final java.util.concurrent.ExecutorService shipBattleExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
     private java.util.concurrent.Future<?> shipBattleTask;
     private long shipBattleGeneration;
-    private Button shipBattleButton,modelComparisonButton;
+    private Button shipBattleButton,modelComparisonButton,roomSearchButton;
+    private AiEditorController roomSearchEditor;
+    void setRoomSearchEditor(AiEditorController editor){roomSearchEditor=editor;}
+    private android.app.AlertDialog roomSearchProgress;
     private Supplier<java.util.Map<String,JSONArray>> scenarioSnapshotsSupplier;
     void setScenarioSnapshotsSupplier(Supplier<java.util.Map<String,JSONArray>> supplier){scenarioSnapshotsSupplier=supplier;}
     private boolean closed;
@@ -164,6 +168,8 @@ final class SimulatorController {
         multiRoom.setOnClickListener(view->chooseBattleAssignments());
         modelComparisonButton=host.addButton(page,"Сравнить сценарии по модели боя");
         modelComparisonButton.setOnClickListener(view->selectModelVariants());
+        roomSearchButton=host.addButton(page,"100 симуляций ИИ отсека");
+        roomSearchButton.setOnClickListener(view->selectRoomSearch());
     }
 
     private Spinner addBattleStateSpinner(LinearLayout page,String label,String[] options) {
@@ -214,6 +220,8 @@ final class SimulatorController {
         shipBattleTask = null;
         if (shipBattleButton != null) shipBattleButton.setEnabled(!closed);
         if(modelComparisonButton!=null)modelComparisonButton.setEnabled(!closed);
+        if(roomSearchButton!=null)roomSearchButton.setEnabled(!closed);
+        if(roomSearchProgress!=null){roomSearchProgress.dismiss();roomSearchProgress=null;}
         crewGeneration++;
         if(crewBattleTask!=null)crewBattleTask.cancel(true);
         crewBattleTask=null;
@@ -243,6 +251,38 @@ final class SimulatorController {
         if (selected >= 0) opponentShipSpinner.setSelection(selected);
     }
 
+    void selectRoomSearch(){
+        if(closed||shipBattleTask!=null||roomSearchEditor==null)return;
+        JSONObject ship=shipSnapshotSupplier==null?null:shipSnapshotSupplier.get();
+        JSONArray base=roomSearchEditor.currentScriptSnapshot();
+        List<RoomAiSimulationSearch.Scope> scopes=RoomAiSimulationSearch.scopes(ship,base);
+        if(scopes.isEmpty()){new android.app.AlertDialog.Builder(host).setTitle("Нет подходящих отсеков").setMessage("Откройте сценарий с ИИ установленного отсека и сохраните макет корабля.").setPositiveButton("Закрыть",null).show();return;}
+        String profile=activeProfile();
+        String key=CrewTransferSnapshot.signature(ship);
+        String[] labels=new String[scopes.size()];for(int i=0;i<labels.length;i++)labels[i]=scopes.get(i).label;
+        new android.app.AlertDialog.Builder(host).setTitle("100 симуляций: выберите отсек").setItems(labels,(d,index)->{
+            try{
+                if(!profile.equals(activeProfile())||!key.equals(CrewTransferSnapshot.signature(shipSnapshotSupplier.get()))){
+                    resultSink.accept("Макет или профиль изменился.");return;
+                }
+                RoomAiSimulationSearch.Prepared prepared=RoomAiSimulationSearch.prepare(base,scopes.get(index),
+                    roomSearchEditor.scenarioSnapshots(),roomSearchEditor.conditionEntriesSnapshot(),
+                    roomSearchEditor.actionEntriesSnapshot(),roomSearchEditor.selectedResearchFilter());
+                EditText duration=new EditText(host);duration.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+                duration.setText("200");
+                android.app.AlertDialog confirm=new android.app.AlertDialog.Builder(host).setTitle("Поиск ИИ: "+prepared.variants.size()+" из 100 вариантов")
+                    .setMessage("Пул: "+prepared.poolSize+" пар; отклонено "+prepared.skipped+(prepared.clipped?" (пул ограничен)":"")+
+                        ". Другие отсеки неизменны. Разные сценарии, общий соперник и условия. Длительность 1–500 тиков. При малом пуле повторные одинаковые прогоны не считаются новыми.")
+                    .setView(duration).setNegativeButton("Отмена",null).setPositiveButton("Запустить поиск",null).create();
+                confirm.setOnShowListener(ignored->confirm.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+                    int ticks;try{ticks=Integer.parseInt(duration.getText().toString());if(ticks<1||ticks>500)throw new NumberFormatException();}
+                    catch(NumberFormatException error){duration.setError("1–500");return;}
+                    if(!profile.equals(activeProfile())||!key.equals(CrewTransferSnapshot.signature(shipSnapshotSupplier.get()))){confirm.dismiss();resultSink.accept("Макет или профиль изменился.");return;}
+                    confirm.dismiss();compareModelVariants(prepared.variants,ticks,scopes.get(index).label);
+                }));confirm.show();
+            }catch(Exception failure){resultSink.accept("Ошибка подготовки поиска: "+failure.getMessage());}
+        }).setNegativeButton("Отмена",null).show();
+    }
     private void selectModelVariants(){
         if(closed||shipBattleTask!=null)return;
         java.util.Map<String,JSONArray> source=scenarioSnapshotsSupplier==null?Collections.emptyMap():scenarioSnapshotsSupplier.get();
@@ -325,7 +365,8 @@ final class SimulatorController {
         return label+(uncapped?" Песочница: без актуального игрового лимита 50 Power.":" Лимит игры: 50 Power.");
     }
     private static String metric(Number v){return v==null?"UNKNOWN":String.format(java.util.Locale.ROOT,"%.2f",v.doubleValue());}
-    private void compareModelVariants(java.util.Map<String,JSONArray> variants,int ticks){
+    private void compareModelVariants(java.util.Map<String,JSONArray> variants,int ticks){compareModelVariants(variants,ticks,null);}
+    private void compareModelVariants(java.util.Map<String,JSONArray> variants,int ticks,String searchScope){
         if(closed||shipBattleTask!=null)return;
         try{
             String requested=selectedOpponentName();JSONObject own=shipSnapshotSupplier==null?null:shipSnapshotSupplier.get();
@@ -352,18 +393,29 @@ final class SimulatorController {
             ShipBattleEngine.MissileEvasion evasion=missileEvasion();
             EnergyManager.BoardingObservation ownBoarding=boardingObservation(ownBoardingInput,ownBoardingRoomInput,ownSnapshot),enemyBoarding=boardingObservation(enemyBoardingInput,enemyBoardingRoomInput,enemySnapshot);
             String profile=activeProfile();long generation=++shipBattleGeneration;
-            shipBattleButton.setEnabled(false);modelComparisonButton.setEnabled(false);resultSink.accept("Сравниваю сценарии в одинаковой модели боя…");
+            shipBattleButton.setEnabled(false);modelComparisonButton.setEnabled(false);
+            if(roomSearchButton!=null)roomSearchButton.setEnabled(false);
+            resultSink.accept("Сравниваю сценарии в одинаковой модели боя…");
+            if(searchScope!=null){
+                roomSearchProgress=new android.app.AlertDialog.Builder(host).setTitle("Симуляции ИИ отсека")
+                    .setMessage("0 / "+variants.size()).setNegativeButton("Отмена",(d,w)->cancelShipBattle()).create();
+                roomSearchProgress.setOnCancelListener(d->cancelShipBattle());roomSearchProgress.show();
+            }
             shipBattleTask=shipBattleExecutor.submit(()->{
                 String text;
+                List<ModeledOption> results=new ArrayList<>();
                 try{
                     BattleSnapshotMapper mapper=new BattleSnapshotMapper(host.getApplicationContext());
                     BattleSnapshotMapper.Result enemy=mapper.map(enemySnapshot,"ship-B",null,ef,eh,new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(esh,esm),enemyDodge);
-                    List<ModeledOption> results=new ArrayList<>();
                     for(java.util.Map.Entry<String,JSONArray> e:variants.entrySet()){
                         if(Thread.currentThread().isInterrupted())return;
                         BattleSnapshotMapper.Result first=mapper.map(ownSnapshot,"ship-A",e.getValue(),of,oh,new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(osh,osm),ownDodge);
                         com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result run=new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulateWithCrewTransfers(first.ship,enemy.ship,ticks,0,mode,uncapped,planner,ownStrategy,enemyStrategy,evasion,ownBoarding,enemyBoarding,transfers,Collections.emptyList());
                         results.add(new ModeledOption(e.getKey(),run,first.limitations.size()+enemy.limitations.size()));
+                        int done=results.size();
+                        if(searchScope!=null&&(done%5==0||done==variants.size()))host.runOnUiThread(()->{
+                            if(generation==shipBattleGeneration&&roomSearchProgress!=null)roomSearchProgress.setMessage(done+" / "+variants.size());
+                        });
                     }
                     StringBuilder report=new StringBuilder("Одинаковые исходные макеты и модельные условия, до "+ticks+" тиков на сценарий.\n"
                         +"Неизвестные/неполные данные не участвуют в Парето-рейтинге. Работа экипажа, реальная перезарядка и физика боя не доказаны.\n").append(energyModeLabel(mode,uncapped)).append(planner?"\nAI-координатор: включён (модель стратегии).\n":"\nAI-координатор: выключен.\n");
@@ -385,10 +437,75 @@ final class SimulatorController {
                 final String output=text;host.runOnUiThread(()->{
                     if(closed||generation!=shipBattleGeneration||host.isFinishing()||host.isDestroyed())return;
                     shipBattleTask=null;shipBattleButton.setEnabled(true);modelComparisonButton.setEnabled(true);
-                    if(profile.equals(activeProfile()))new android.app.AlertDialog.Builder(host).setTitle("Модельные метрики сценариев").setMessage(output).setPositiveButton("Закрыть",null).show();
+                    if(roomSearchButton!=null)roomSearchButton.setEnabled(true);
+                    if(roomSearchProgress!=null){roomSearchProgress.dismiss();roomSearchProgress=null;}
+                    if(profile.equals(activeProfile())){
+                        if(searchScope!=null&&results.size()==variants.size())
+                            showRoomSearchResults(searchScope,profile,results,variants,null);
+                        else new android.app.AlertDialog.Builder(host).setTitle("Модельные метрики сценариев").setMessage(output).setPositiveButton("Закрыть",null).show();
+                    }
                 });
             });
-        }catch(Exception failure){shipBattleTask=null;shipBattleButton.setEnabled(true);modelComparisonButton.setEnabled(true);resultSink.accept(failure.getMessage());}
+        }catch(Exception failure){shipBattleTask=null;shipBattleButton.setEnabled(true);modelComparisonButton.setEnabled(true);
+            if(roomSearchButton!=null)roomSearchButton.setEnabled(true);
+            if(roomSearchProgress!=null){roomSearchProgress.dismiss();roomSearchProgress=null;}
+            resultSink.accept(failure.getMessage());
+            if(searchScope!=null)new android.app.AlertDialog.Builder(host).setTitle("Не удалось начать симуляции").setMessage(failure.getMessage()).setPositiveButton("Закрыть",null).show();}
+    }
+    private static int compareMetric(Double a,Double b,boolean larger){
+        if(a==null)return b==null?0:1;if(b==null)return -1;
+        return larger?Double.compare(b,a):Double.compare(a,b);
+    }
+    private static int compareRoomOptions(ModeledOption a,ModeledOption b,Set<ModeledOption> pareto){
+        boolean completeA=a.knownObjectives()!=null,completeB=b.knownObjectives()!=null;
+        int c=Boolean.compare(completeB,completeA);if(c!=0)return c;
+        if(completeA){c=Boolean.compare(pareto.contains(b),pareto.contains(a));if(c!=0)return c;}
+        else{
+            c=Integer.compare(a.mappingWarnings,b.mappingWarnings);if(c!=0)return c;
+            c=Long.compare(a.run.attackerMetrics.unknownEventCount+a.run.defenderMetrics.unknownEventCount,
+                b.run.attackerMetrics.unknownEventCount+b.run.defenderMetrics.unknownEventCount);if(c!=0)return c;
+        }
+        ShipBattleEngine.ShipMetrics x=a.run.attackerMetrics,y=b.run.attackerMetrics,u=a.run.defenderMetrics,v=b.run.defenderMetrics;
+        c=compareMetric(x.remainingHullHp,y.remainingHullHp,true);if(c!=0)return c;
+        c=compareMetric(u.remainingHullHp,v.remainingHullHp,false);if(c!=0)return c;
+        c=compareMetric(x.remainingRoomHp,y.remainingRoomHp,true);if(c!=0)return c;
+        c=compareMetric(u.remainingRoomHp,v.remainingRoomHp,false);if(c!=0)return c;
+        c=compareMetric(x.remainingShieldHp,y.remainingShieldHp,true);if(c!=0)return c;
+        c=Long.compare(x.deficitTicks,y.deficitTicks);if(c!=0)return c;
+        return Long.compare(x.powerStarvedCount,y.powerStarvedCount);
+    }
+    private void showRoomSearchResults(String scope,String profile,List<ModeledOption> results,java.util.Map<String,JSONArray> variants,boolean[] previous){
+        Set<ModeledOption> pareto=new HashSet<>();for(ModeledOption o:results)if(o.knownObjectives()!=null&&!dominated(o,results))pareto.add(o);
+        List<ModeledOption> ranked=new ArrayList<>(results);ranked.sort((a,b)->compareRoomOptions(a,b,pareto));
+        int n=Math.min(RoomAiSimulationSearch.SHORTLIST,ranked.size());
+        String[] labels=new String[n];boolean[] marked=previous==null?new boolean[n]:previous.clone();
+        for(int i=0;i<n;i++){
+            ModeledOption o=ranked.get(i);
+            ShipBattleEngine.ShipMetrics a=o.run.attackerMetrics,b=o.run.defenderMetrics;
+            labels[i]=(i+1)+". "+o.name+" • "+(o.knownObjectives()==null?"неполный контекст":pareto.contains(o)?"Парето":"полный контекст")+
+                "\nHull "+metric(a.remainingHullHp)+" / "+metric(b.remainingHullHp)+" • дефицит "+a.deficitTicks+" • строк "+variants.get(o.name).length()+" • неизвестно "+(a.unknownEventCount+b.unknownEventCount);
+        }
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(host).setTitle("Готово: "+results.size()+" / 100 симуляций")
+            .setMultiChoiceItems(labels,marked,(d,i,checked)->marked[i]=checked)
+            .setNeutralButton("Подробнее",(d,w)->{
+                StringBuilder details=new StringBuilder("Отсек: "+scope+"\nПолные варианты: "+results.stream().filter(o->o.knownObjectives()!=null).count()+
+                    ". Неполные — предварительные, не доказательство победы. Рейтинг: полнота, Парето, свой Hull, чужой Hull, HP отсеков, щит и дефицит.\n");
+                for(int i=0;i<n;i++){
+                    ModeledOption o=ranked.get(i);details.append("\n").append(labels[i]).append("\n");
+                    JSONArray script=variants.get(o.name);for(int j=0;j<script.length();j++)details.append(j+1).append(". ").append(com.blacklotos0.pixelstarships.data.ai.AiScenarioTools.label(script.optJSONObject(j))).append("\n");
+                }
+                new android.app.AlertDialog.Builder(host).setTitle("Лучшие модельные варианты").setMessage(details.toString())
+                    .setPositiveButton("Назад",(back,k)->showRoomSearchResults(scope,profile,results,variants,marked)).show();
+            }).setNegativeButton("Закрыть",null).setPositiveButton("Сохранить выбранные",null)
+            .create();
+        dialog.setOnShowListener(ignored->dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!profile.equals(activeProfile())){dialog.dismiss();resultSink.accept("Профиль изменился.");return;}
+            java.util.Map<String,JSONArray> choices=new java.util.LinkedHashMap<>();
+            for(int i=0;i<n;i++)if(marked[i])choices.put(scope+" — "+ranked.get(i).name,variants.get(ranked.get(i).name));
+            if(choices.isEmpty()){android.widget.Toast.makeText(host,"Выберите хотя бы один вариант",android.widget.Toast.LENGTH_SHORT).show();return;}
+            try{roomSearchEditor.saveSearchSelections(choices);dialog.dismiss();android.widget.Toast.makeText(host,"Сохранено: "+choices.size(),android.widget.Toast.LENGTH_LONG).show();}
+            catch(Exception error){resultSink.accept("Не удалось сохранить варианты: "+error.getMessage());}
+        }));dialog.show();
     }
 
     private void runShipBattle() { openBattle(false); }

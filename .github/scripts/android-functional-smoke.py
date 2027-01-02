@@ -120,10 +120,14 @@ def multi_room_battle_smoke():
         return dict(room_name=name, room_level=level, condition_code="C001", condition_name="None",
                     action_code=code, action_name="Set Maximum Power" if code=="A035" else "Set Zero Power")
     script = [row("K Blaster", 1, "A035"), row("K Blaster", 1, "A036"), row("Photon Phaser", 2, "A035")]
+    extra = [dict(row("K Blaster",1,"A035"),condition_code="C601",condition_name="Enemy Ship no Active Shields"),
+             dict(row("K Blaster",1,"A036"),condition_code="C602",condition_name="Enemy Ship has Shields")]
     prefs=ET.Element("map")
     for key,value in {"active_profile":"CI Fixture", "profile:ci fixture:active_ship_name":"CI Alpha",
                       "profile:ci fixture:ships":json.dumps([a,b]),
-                      "profile:ci fixture:ai_script":json.dumps(script)}.items():
+                      "profile:ci fixture:ai_script":json.dumps(script),
+                      "profile:ci fixture:ai_scenarios":json.dumps([dict(id="fixture-extra",name="Дополнительные пары")]),
+                      "profile:ci fixture:ai_scenario_fixture-extra":json.dumps(extra)}.items():
         ET.SubElement(prefs,"string",name=key).text=value
     adb("shell", "am", "force-stop", PACKAGE)
     subprocess.run(["adb","-s",SERIAL,"shell","-T","run-as",PACKAGE,"sh","-c",
@@ -172,6 +176,25 @@ def multi_room_battle_smoke():
     tap("Закрыть")
     check_process(new_pid)
     print("Multi-room battle functional smoke passed: two independently scripted rooms on A and one on B, energy budget and graph.",flush=True)
+    tap("100 симуляций ИИ отсека",swipes=8)
+    see("100 симуляций: выберите отсек")
+    tap("K Blaster Lv1 • группа")
+    see("Поиск ИИ: 100 из 100 вариантов")
+    tap("Запустить поиск")
+    see("Готово: 100 / 100 симуляций",swipes=0)
+    tap("1. Вариант",prefix=True)
+    tap("2. Вариант",prefix=True)
+    tap("Сохранить выбранные")
+    time.sleep(.5)
+    xml=ET.fromstring(adb("shell","run-as",PACKAGE,"cat","shared_prefs/user_ship_profiles.xml"))
+    settings={x.get("name"):x.text for x in xml if x.tag=="string"}
+    assert json.loads(settings["profile:ci fixture:ai_script"])==script,"100-run search overwrote source"
+    saved=json.loads(settings["profile:ci fixture:ai_scenarios"])
+    assert len(saved)==3,"Two selected candidate scenarios were not saved separately"
+    assert all(len(json.loads(settings["profile:ci fixture:ai_scenario_"+x["id"]]))<=50 for x in saved),"Saved candidate exceeds limit"
+    check_process(new_pid)
+    print("100-run room AI search functional smoke passed: 100 completed distinct model runs and two selected scenarios saved; source unchanged.",flush=True)
+
 
 
 def room_drop_smoke():

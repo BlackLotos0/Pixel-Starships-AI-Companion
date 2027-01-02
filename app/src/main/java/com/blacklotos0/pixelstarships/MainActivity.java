@@ -254,8 +254,10 @@ public final class MainActivity extends Activity {
         }, () -> aiEditor.currentScriptKey(), () -> shipBuilderController.currentSnapshot(), () -> aiEditor.currentScriptSnapshot(), () -> aiEditor.availableResearchSnapshot(),
                 () -> historyController.getLearningModelSafe(), () -> shipBuilderController.availableShipSnapshots());
         simulatorController.setScenarioSnapshotsSupplier(aiEditor::scenarioSnapshots);
+        simulatorController.setRoomSearchEditor(aiEditor);
 
         aiPage.addView(aiEditor.createView());
+        addButton(aiPage, "100 симуляций ИИ отсека").setOnClickListener(v->simulatorController.selectRoomSearch());
         historyController.addScenarioComparison(aiPage, aiEditor::scenarioDescriptors);
         diagnoseButton = addButton(aiPage, "Проверить сценарий ИИ");
         aiReportView.setTextIsSelectable(true);

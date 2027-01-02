@@ -1152,6 +1152,28 @@ final class AiEditorController {
         }catch(Exception error){status.accept("Импорт не выполнен: "+error.getMessage());}
     }
 
+    /** Save selected modeled variants under new names/IDs without changing the original or active selection. */
+    void saveSearchSelections(Map<String,JSONArray> choices)throws JSONException{
+        if(choices==null||choices.isEmpty()||choices.size()>10)throw new IllegalArgumentException("Выберите 1–10 вариантов.");
+        String profile=activeProfile();Set<String> used=new HashSet<>();
+        for(Scenario existing:scenarios)used.add(existing.name.toLowerCase(java.util.Locale.ROOT));
+        Map<String,JSONArray> prepared=new LinkedHashMap<>();
+        for(Map.Entry<String,JSONArray> entry:choices.entrySet()){
+            JSONArray rows=entry.getValue();
+            if(rows==null||rows.length()<1||rows.length()>AiScenarioTools.MAX_IMPORT_ROWS)throw new IllegalArgumentException("Неверный размер сценария.");
+            String root=entry.getKey(),name=root;int suffix=2;
+            while(!used.add(name.toLowerCase(java.util.Locale.ROOT)))name=root+" ("+(suffix++)+")";
+            prepared.put(name,new JSONArray(rows.toString()));
+        }
+        for(Map.Entry<String,JSONArray> entry:prepared.entrySet()){
+            String id=UUID.randomUUID().toString();
+            preferences.putString(PROFILE_PREFERENCES,preferences.profileKey(profile,"ai_scenario_"+id),entry.getValue().toString());
+            scenarios.add(new Scenario(id,entry.getKey()));
+        }
+        persistScenarioList();refreshScenarioSelector();
+        status.accept("Сохранено отдельных вариантов: "+prepared.size()+". Исходный сценарий не изменён.");
+    }
+
     private void promptSaveNewScenario(String proposedName,JSONArray rows,Runnable onCreated){
         final String profile=activeProfile();
         if(rows.length()>AiScenarioTools.MAX_IMPORT_ROWS){status.accept("Сценарий превышает 50 строк. Сократите его перед копированием.");return;}

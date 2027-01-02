@@ -149,10 +149,17 @@ final class BattleSnapshotMapper {
             if(armorData.blocks>0 && armorData.protectionPerBlock==null)
                 limitations.add(name+": adjacent Armor blocks found, but per-block protection is unknown (only Lv16=22 is user-confirmed).");
             List<BattleShipModel.AiRow> roomAi=new ArrayList<>();
+            boolean exactBinding=false;
+            if(aiScript!=null)for(int ai=0;ai<aiScript.length();ai++){
+                JSONObject row=aiScript.optJSONObject(ai);
+                if(RoomIdentity.hasBinding(row)&&RoomIdentity.matches(row,item,layoutId,instanceCounts)
+                        &&!row.optString("condition_code").trim().isEmpty()&&!row.optString("action_code").trim().isEmpty())exactBinding=true;
+            }
             if (aiScript!=null) for (int ai=0;ai<aiScript.length();ai++) {
                 JSONObject row=aiScript.optJSONObject(ai); if(row==null)continue;
                 int aiLevel=row.optInt("room_level",0);
                 if(!RoomIdentity.matches(row,item,layoutId,instanceCounts))continue;
+                if(exactBinding&&!RoomIdentity.hasBinding(row)){boundAi[ai]=true;continue;}
                 try { roomAi.add(new BattleShipModel.AiRow(ai,aiLevel,row.optString("condition_code",""),row.optString("action_code","")));boundAi[ai]=true; }
                 catch(IllegalArgumentException invalid) { limitations.add(name+": некорректная AI row #"+(ai+1)); }
             }
