@@ -330,24 +330,35 @@ final class SimulatorController {
                 preferences.profileKey(activeProfile(), "crew_roster"), array.toString());
     }
 
+    void promptCatalogCrew(String name){
+        if(name==null||name.trim().isEmpty())return;
+        EditText rating=new EditText(host);rating.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        rating.setHint("Ваша оценка для симулятора (0–100)");
+        for(CrewCandidate member:savedRoster)if(member.getName().equalsIgnoreCase(name))rating.setText(String.valueOf(member.getRating()));
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(host).setTitle("Добавить в мой экипаж: "+name)
+                .setMessage("Оценку для упрощённого симулятора задаёте вы; это не рейтинг Pixel Prestige. Пока ростер объединяет одинаковые имена.")
+                .setView(rating).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{int value=Integer.parseInt(rating.getText().toString());storeCrewCandidate(new CrewCandidate(name,value));dialog.dismiss();}
+            catch(Exception error){rating.setError("Введите значение 0–100");}
+        }));dialog.show();
+    }
+    private void storeCrewCandidate(CrewCandidate incoming){
+        for(int i=0;i<savedRoster.size();i++){
+            if(savedRoster.get(i).getName().equalsIgnoreCase(incoming.getName())){
+                boolean selected=selectedRosterNames.contains(incoming.getName().toLowerCase(Locale.ROOT));
+                savedRoster.set(i,incoming);persistRoster();if(selected)syncSelectedRosterInput();renderRoster();historyController.onCrewRosterChanged();
+                newCrewMemberInput.setText("");resultSink.accept("Оценка члена экипажа обновлена.");return;
+            }
+        }
+        savedRoster.add(incoming);persistRoster();renderRoster();historyController.onCrewRosterChanged();newCrewMemberInput.setText("");
+        resultSink.accept("Член экипажа добавлен в профиль «"+activeProfile()+"».");
+    }
     private void addCrewMember() {
         try {
             List<CrewCandidate> parsed = parseCandidates(newCrewMemberInput.getText().toString());
             if (parsed.size() != 1) { resultSink.accept("Добавляйте по одному члену экипажа за раз."); return; }
-            CrewCandidate incoming = parsed.get(0);
-            for (int i = 0; i < savedRoster.size(); i++) {
-                if (savedRoster.get(i).getName().equalsIgnoreCase(incoming.getName())) {
-                    boolean selected = selectedRosterNames.contains(incoming.getName().toLowerCase(Locale.ROOT));
-                    savedRoster.set(i, incoming); persistRoster();
-                    if (selected) syncSelectedRosterInput();
-                    renderRoster(); historyController.onCrewRosterChanged();
-                    newCrewMemberInput.setText("");
-                    resultSink.accept("Оценка члена экипажа обновлена."); return;
-                }
-            }
-            savedRoster.add(incoming);
-            persistRoster(); renderRoster(); historyController.onCrewRosterChanged(); newCrewMemberInput.setText("");
-            resultSink.accept("Член экипажа добавлен в профиль «" + activeProfile() + "».");
+            storeCrewCandidate(parsed.get(0));
         } catch (IllegalArgumentException error) { resultSink.accept(error.getMessage()); }
     }
 

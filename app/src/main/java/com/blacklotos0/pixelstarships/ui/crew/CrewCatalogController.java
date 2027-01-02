@@ -55,7 +55,8 @@ public final class CrewCatalogController implements AutoCloseable {
     private TextView comparisonView;
     private TextView portraitStatus;
     private LinearLayout portraitParts;
-    private Button compareButton;
+    private Button compareButton,addToRoster;
+    private final java.util.function.Consumer<CrewDesign> rosterSelection;
     private CrewListAdapter adapter;
     private CrewDesign currentSelection;
     private volatile boolean closed;
@@ -65,10 +66,12 @@ public final class CrewCatalogController implements AutoCloseable {
     private final List<String> rarityValues = new ArrayList<>();
     private final List<CollectionOption> collectionOptions = new ArrayList<>();
 
-    public CrewCatalogController(Context context, CrewCatalog catalog) {
+    public CrewCatalogController(Context context, CrewCatalog catalog) {this(context,catalog,null);}
+    public CrewCatalogController(Context context, CrewCatalog catalog,java.util.function.Consumer<CrewDesign> rosterSelection) {
         if (context == null || catalog == null) throw new IllegalArgumentException("Context and crew catalog are required");
         this.context = context;
         this.catalog = catalog;
+        this.rosterSelection = rosterSelection;
         this.repository = new CrewCatalogRepository(context);
         this.portraitLoader = new CrewPortraitLoader(context, catalog);
         this.syncService = new CrewCatalogSyncService(context, repository);
@@ -76,40 +79,43 @@ public final class CrewCatalogController implements AutoCloseable {
     }
 
     public View createView() {
+        android.widget.ScrollView scroll=new android.widget.ScrollView(context);
         LinearLayout root = new LinearLayout(context);
+        scroll.addView(root);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(0, dp(10), 0, dp(12));
 
-        TextView heading = new TextView(context);
-        heading.setText("Официальный каталог экипажа");
-        heading.setTextSize(20);
-        heading.setTypeface(null, Typeface.BOLD);
-        root.addView(heading);
-
         sourceView = text(catalogSummary());
         root.addView(sourceView);
-        syncStatus = text("Автопроверка обновлений запускается в фоне.");
-        root.addView(syncStatus);
-        updateButton = new Button(context);
-        updateButton.setText("Проверить обновления каталога");
-        updateButton.setOnClickListener(view -> checkForUpdates(false));
-        root.addView(updateButton, matchWrap());
-
         searchInput = new EditText(context);
         searchInput.setSingleLine(true);
         searchInput.setHint("Поиск по имени или описанию");
+        searchInput.setContentDescription("Поиск экипажа");
         root.addView(searchInput, matchWrap());
 
+        Button filterButton=new Button(context);filterButton.setText("Фильтры и обновление");
+        root.addView(filterButton,matchWrap());
+        LinearLayout filters=new LinearLayout(context);filters.setOrientation(LinearLayout.VERTICAL);
+        filters.setVisibility(View.GONE);root.addView(filters);
+        filterButton.setOnClickListener(v->filters.setVisibility(filters.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
+        syncStatus = text("Автопроверка обновлений запускается в фоне.");
+        filters.addView(syncStatus);
+        filters.addView(text("Снимок API: " + catalog.getMetadata().get("retrievedAt")));
+        updateButton = new Button(context);
+        updateButton.setText("Проверить обновления каталога");
+        updateButton.setOnClickListener(view -> checkForUpdates(false));
+        filters.addView(updateButton, matchWrap());
+        Button reference=new Button(context);reference.setText("Pixel Prestige — открыть список на сайте");
+        reference.setOnClickListener(v->{try{context.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse("https://pixel-prestige.com/crew-list.php")));}catch(Exception unavailable){syncStatus.setText("Не удалось открыть браузер. Офлайн-каталог остаётся доступен.");}});
+        filters.addView(reference,matchWrap());
         raritySpinner = spinner(rarityLabels());
         collectionSpinner = spinner(collectionLabels());
         statSpinner = spinner(statLabels());
-        statSpinner.setSelection(1); // Pilot is a useful initial sort; the user can choose any official stat.
-        root.addView(label("Редкость"));
-        root.addView(raritySpinner, matchWrap());
-        root.addView(label("Коллекция"));
-        root.addView(collectionSpinner, matchWrap());
-        root.addView(label("Сортировать по финальной характеристике"));
-        root.addView(statSpinner, matchWrap());
+        statSpinner.setSelection(1);
+        filters.addView(label("Редкость")); filters.addView(raritySpinner,matchWrap());
+        filters.addView(label("Коллекция")); filters.addView(collectionSpinner,matchWrap());
+        filters.addView(label("Сортировка по характеристике")); filters.addView(statSpinner,matchWrap());
 
         countView = text("");
         countView.setTypeface(null, Typeface.BOLD);
@@ -118,12 +124,20 @@ public final class CrewCatalogController implements AutoCloseable {
         ListView listView = new ListView(context);
         listView.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
         listView.setDividerHeight(dp(1));
-        listView.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(280)));
+        listView.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(250)));
+        listView.setOnTouchListener((v,event)->{
+            int action=event.getActionMasked();
+            if(action==android.view.MotionEvent.ACTION_DOWN||action==android.view.MotionEvent.ACTION_MOVE)v.getParent().requestDisallowInterceptTouchEvent(true);
+            else if(action==android.view.MotionEvent.ACTION_UP||action==android.view.MotionEvent.ACTION_CANCEL)v.getParent().requestDisallowInterceptTouchEvent(false);
+            return false;
+        });
         adapter = new CrewListAdapter();
         listView.setAdapter(adapter);
         root.addView(listView);
         listView.setOnItemClickListener((parent, view, position, id) -> selectCurrent(filtered.get(position)));
 
+        addToRoster=new Button(context);addToRoster.setText("Добавить выбранного в мой экипаж");addToRoster.setEnabled(false);
+        if(rosterSelection!=null){root.addView(addToRoster,matchWrap());addToRoster.setOnClickListener(v->{if(currentSelection!=null)rosterSelection.accept(currentSelection);});}
         compareButton = new Button(context);
         compareButton.setText("Добавить выбранного в сравнение");
         compareButton.setOnClickListener(view -> toggleComparisonSelection());
@@ -167,17 +181,11 @@ public final class CrewCatalogController implements AutoCloseable {
         refreshList();
         updateCompareButton();
         checkForUpdates(true);
-        return root;
+        return scroll;
     }
 
     private String catalogSummary() {
-        String versions = "Версии API: персонажи " + catalog.getMetadata().get("characterDesignVersion")
-                + ", коллекции " + catalog.getMetadata().get("collectionDesignVersion")
-                + ", спрайты " + catalog.getMetadata().get("spriteVersion")
-                + ", файлы " + catalog.getMetadata().get("fileVersion");
-        return "Снимок официального API: " + catalog.getCharacterCount() + " персонажей, "
-                + catalog.getCollectionCount() + " коллекций. Данные доступны офлайн. Каталог не фильтрует персонажей по доступности найма.\n"
-                + versions + "\nПолучено: " + catalog.getMetadata().get("retrievedAt");
+        return "Официальный офлайн-каталог: "+catalog.getCharacterCount()+" персонажей, "+catalog.getCollectionCount()+" коллекций. Не все доступны для найма.";
     }
 
     private void checkForUpdates(boolean automatic) {
@@ -356,6 +364,7 @@ public final class CrewCatalogController implements AutoCloseable {
     }
 
     private void updateCompareButton() {
+        if(addToRoster!=null)addToRoster.setEnabled(currentSelection!=null);
         if (compareButton == null) return;
         if (currentSelection == null) compareButton.setText("Добавить выбранного в сравнение");
         else if (indexOfSelected(currentSelection.getId()) >= 0) compareButton.setText("Убрать из сравнения: " + currentSelection.getDisplayName());

@@ -46,6 +46,8 @@ public final class MainActivity extends Activity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final ExecutorService trainingSyncExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService analyzerExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService crewCatalogExecutor = Executors.newSingleThreadExecutor();
+    private boolean crewCatalogLoading;
     private java.util.concurrent.Future<?> analysisTask;
     private long analysisGeneration;
     private Button diagnoseButton;
@@ -134,6 +136,7 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         cancelDiagnosis();
         analyzerExecutor.shutdownNow();
+        crewCatalogExecutor.shutdownNow();
         if (officialCrewCatalogController != null) officialCrewCatalogController.close();
         if (screenshotOcrController != null) screenshotOcrController.close();
         if (simulatorController != null) simulatorController.close();
@@ -280,6 +283,7 @@ public final class MainActivity extends Activity {
             diagnose(aiReportView,reportControls,aiScroll);
         });
 
+        addButton(crewPage, "Каталог экипажа — список персонажей").setOnClickListener(view -> openOfficialCrewCatalog());
         simulatorController.addCandidateField(crewPage);
         historyController.addCrewField(crewPage);
         simulatorController.addComparisonFields(crewPage);
@@ -300,8 +304,6 @@ public final class MainActivity extends Activity {
             });
         });
         historyController.addTrainingControls(crewPage);
-        addButton(crewPage, "Открыть официальный каталог экипажа").setOnClickListener(view -> openOfficialCrewCatalog());
-
         addText(shipPage, "Конструктор сохраняет корабли отдельно в профилях. Черновик восстанавливается автоматически.");
         Button shipBuilderButton = addButton(shipPage, "Открыть конструктор корабля");
         shipBuilderButton.setOnClickListener(view -> shipBuilderController.openShipBuilder());
@@ -515,14 +517,18 @@ public final class MainActivity extends Activity {
             dialog.show();
             return;
         }
+        if(crewCatalogLoading)return;
+        crewCatalogLoading=true;
         if (resultView != null) resultView.setText("Загружаю локальный каталог экипажа…");
-        executor.execute(() -> {
+        crewCatalogExecutor.execute(() -> {
             try {
                 CrewCatalog catalog = new CrewCatalogRepository(this).loadLocalOrBundled();
                 runOnUiThread(() -> {
+                    crewCatalogLoading=false;
                     officialCrewCatalog = catalog;
                     if (isFinishing() || isDestroyed()) return;
-                    officialCrewCatalogController = new CrewCatalogController(this, catalog);
+                    officialCrewCatalogController = new CrewCatalogController(this, catalog,
+                            selected -> simulatorController.promptCatalogCrew(selected.getNameEn()));
                     AlertDialog dialog = new AlertDialog.Builder(this)
                             .setTitle("Официальный каталог экипажа")
                             .setView(officialCrewCatalogController.createView())
@@ -532,6 +538,7 @@ public final class MainActivity extends Activity {
                 });
             } catch (Exception failure) {
                 runOnUiThread(() -> {
+                    crewCatalogLoading=false;
                     if (resultView != null) resultView.setText("Не удалось открыть каталог экипажа: " + failure.getMessage());
                 });
             }

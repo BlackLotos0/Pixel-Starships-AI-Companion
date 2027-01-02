@@ -106,6 +106,22 @@ def main():
     see("Конструктор ИИ")
     tap("Экипаж")
     see("Кандидаты экипажа (Имя=оценка 0–100)")
+    tap("Каталог экипажа — список персонажей")
+    see("Официальный каталог экипажа")
+    total=locate("Найдено:",prefix=True)
+    n=re.search(r"Найдено: (\d+) / (\d+)",total.get("text",""))
+    assert n and int(n.group(1))>=557 and n.group(1)==n.group(2),"Full catalogue not visible"
+    assert any(item.get("class")=="android.widget.ListView" and rect(item) and list(item) for item in hierarchy().iter("node")),"Crew list not visible"
+    tap("Поиск экипажа",description=True)
+    adb("shell","input","text","Helen")
+    time.sleep(1)
+    filtered=locate("Найдено:",prefix=True)
+    m=re.search(r"Найдено: (\d+) / (\d+)",filtered.get("text",""))
+    assert m and 0<int(m.group(1))<int(m.group(2)),"Crew search did not filter"
+    adb("shell","input","keyevent","4")
+    if find(hierarchy(),"Закрыть"):
+        tap("Закрыть")
+    see("Каталог экипажа — список персонажей")
     tap("Корабль")
     tap("Открыть конструктор корабля")
     see("Мои корабли")
