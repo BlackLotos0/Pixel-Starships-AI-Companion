@@ -71,14 +71,17 @@ public final class EnergyManager {
         public final String label;
         public final int power,priority;
         public final State state;
-        public final boolean protectedSystem,defensiveSystem;
+        public final boolean protectedSystem,defensiveSystem,strategicSystem;
         public Request(String label,int power,int priority,State state,boolean protectedSystem){
             this(label,power,priority,state,protectedSystem,false);
         }
         public Request(String label,int power,int priority,State state,boolean protectedSystem,boolean defensiveSystem){
+            this(label,power,priority,state,protectedSystem,defensiveSystem,false);
+        }
+        public Request(String label,int power,int priority,State state,boolean protectedSystem,boolean defensiveSystem,boolean strategicSystem){
             this.label=Objects.requireNonNull(label);this.state=Objects.requireNonNull(state);
             if(power<0||priority<1||priority>50)throw new IllegalArgumentException("Exact request and priority required");
-            this.power=power;this.priority=priority;this.defensiveSystem=defensiveSystem;this.protectedSystem=protectedSystem||defensiveSystem;
+            this.power=power;this.priority=priority;this.defensiveSystem=defensiveSystem;this.protectedSystem=protectedSystem||defensiveSystem;this.strategicSystem=strategicSystem;
         }
     }
     /** Default owner strategy: primary defence is shield, engine, anti-craft/missile and anti-teleport. */
@@ -89,6 +92,19 @@ public final class EnergyManager {
             n.contains("anti craft")||n.contains("anti missile")||n.contains("anti teleport")||
             n.contains("teleport repulsor")||n.contains("seeker defense")||n.contains("seeker defence")||
             n.contains("point defense")||n.contains("point defence")||n.contains("flak");
+    }
+    /** Explicit build strategy. PRIORITY keeps the supplied room ranks; no inferred build. */
+    public enum Strategy { PRIORITY, MISSILES, DRONES, DIRECT }
+    public static boolean strategicRoom(String label,Strategy strategy){
+        if(label==null||strategy==null||primaryDefence(label))return false;
+        String n=label.toLowerCase(Locale.ROOT).replace('-',' ');
+        switch(strategy){
+            case MISSILES:return n.contains("missile")||n.contains("rocket")||n.contains("torpedo");
+            case DRONES:return n.contains("hangar")||n.contains("starport")||n.contains("drone")||n.contains("craft");
+            case DIRECT:return n.contains("laser")||n.contains("cannon")||n.contains("phaser")||n.contains("railgun")||
+                n.contains("coilgun")||n.contains("bolter")||n.contains("blaster")||n.contains("beam")||n.contains("disruptor");
+            default:return false;
+        }
     }
     public static final class Advice {
         public final Map<String,Integer> reducedRequests;
@@ -129,7 +145,7 @@ public final class EnergyManager {
             // room count, even if a malformed/synthetic request has a very large value.
             while(rest>0){
                 List<Request> eligible=new ArrayList<>();int min=Integer.MAX_VALUE;
-                for(Request r:sorted)if(r.priority==priority&&!r.protectedSystem&&r.state==State.CHARGING&&power.get(r.label)>1){
+                for(Request r:sorted)if(r.priority==priority&&!r.protectedSystem&&!r.strategicSystem&&r.state==State.CHARGING&&power.get(r.label)>1){
                     eligible.add(r);min=Math.min(min,power.get(r.label)-1);
                 }
                 if(eligible.isEmpty())break;
@@ -161,14 +177,14 @@ public final class EnergyManager {
         Map<String,Integer> power=new LinkedHashMap<>();
         for(Request r:sorted)power.put(r.label,safe.reducedRequests.getOrDefault(r.label,r.power));
         Set<String> emergency=new LinkedHashSet<>();long rest=safe.uncoveredDeficit;
-        // Ordinary systems first, other protected systems next, core defence last.
+        // Ordinary systems first, other protected systems next, strategic rooms, core defence last.
         // Priority 1..50 orders cuts only within each strategy class.
-        for(int stage=0;stage<6&&rest>0;stage++){
+        for(int stage=0;stage<8&&rest>0;stage++){
             int group=stage/2,floor=stage%2==0?1:0;
             for(int priority=50;priority>=1&&rest>0;priority--){
                 while(rest>0){
                     List<Request> eligible=new ArrayList<>();int min=Integer.MAX_VALUE;
-                    for(Request r:sorted)if((r.defensiveSystem?2:r.protectedSystem?1:0)==group&&r.priority==priority&&power.get(r.label)>floor){
+                    for(Request r:sorted)if((r.defensiveSystem?3:r.strategicSystem?2:r.protectedSystem?1:0)==group&&r.priority==priority&&power.get(r.label)>floor){
                         eligible.add(r);min=Math.min(min,power.get(r.label)-floor);
                     }
                     if(eligible.isEmpty())break;

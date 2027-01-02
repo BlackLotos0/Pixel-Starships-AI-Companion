@@ -186,6 +186,24 @@ public class EnergyManagerTest {
         assertFalse(hard.reducedRequests.containsKey("shield"));
         assertFalse(hard.reducedRequests.containsKey("engine"));
     }
+    @Test public void offensiveStrategyChangesWhichRoomsStayPoweredAfterDefence(){
+        assertTrue(EnergyManager.strategicRoom("Missile Launcher",EnergyManager.Strategy.MISSILES));
+        assertTrue(EnergyManager.strategicRoom("Defense Hangar",EnergyManager.Strategy.DRONES));
+        assertFalse(EnergyManager.strategicRoom("Anti Craft Laser",EnergyManager.Strategy.DIRECT));
+        BattleShipModel left=ship("A",Arrays.asList(reactor(10,10,10),load("Shield Capacitor",5,10,5),
+            load("Missile Launcher",5,10,5),load("Defense Hangar",5,10,5)));
+        BattleShipModel right=ship("B",Collections.singletonList(reactor(1,10,10)));
+        ShipBattleEngine engine=new ShipBattleEngine();
+        ShipBattleEngine.Result missile=engine.simulate(left,right,1,0,EnergyManager.Mode.STRICT,false,true,EnergyManager.Strategy.MISSILES,EnergyManager.Strategy.PRIORITY);
+        ShipBattleEngine.Result drone=engine.simulate(left,right,1,0,EnergyManager.Mode.STRICT,false,true,EnergyManager.Strategy.DRONES,EnergyManager.Strategy.PRIORITY);
+        assertEquals(Long.valueOf(10),last(missile).allocated);assertEquals(Long.valueOf(10),last(drone).allocated);
+        assertEquals(Integer.valueOf(5),missile.attackerMetrics.rooms.get(1).plannedPower);
+        assertEquals(Integer.valueOf(5),drone.attackerMetrics.rooms.get(1).plannedPower);
+        assertEquals(Integer.valueOf(5),missile.attackerMetrics.rooms.get(2).plannedPower);
+        assertEquals(Integer.valueOf(0),missile.attackerMetrics.rooms.get(3).plannedPower);
+        assertEquals(Integer.valueOf(0),drone.attackerMetrics.rooms.get(2).plannedPower);
+        assertEquals(Integer.valueOf(5),drone.attackerMetrics.rooms.get(3).plannedPower);
+    }
     @Test public void advisorSavesCoolingAndReadyBeforeSpreadingChargingCuts(){
         List<EnergyManager.Request> req=Arrays.asList(
             new EnergyManager.Request("shield",3,1,EnergyManager.State.UNKNOWN,true),

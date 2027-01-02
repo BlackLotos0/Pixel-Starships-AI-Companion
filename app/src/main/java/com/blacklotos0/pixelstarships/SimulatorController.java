@@ -49,7 +49,7 @@ final class SimulatorController {
     private Spinner opponentShipSpinner;
     private EditText battleDurationInput;
     private Spinner specialPowerStateInput, ownShieldStateInput, ownCloakStateInput, enemyShieldStateInput, enemyCloakStateInput, armorFormulaInput;
-    private Spinner ownHasCloakInput, enemyHasCloakInput, energyModelInput, energyPlannerInput;
+    private Spinner ownHasCloakInput, enemyHasCloakInput, energyModelInput, energyPlannerInput, ownStrategyInput, enemyStrategyInput;
     private EditText ownShieldPercentInput, enemyShieldPercentInput, ownHullHpInput, enemyHullHpInput, ownShieldHpInput, enemyShieldHpInput;
     private final List<JSONObject> opponentShips = new ArrayList<>();
     private final java.util.concurrent.ExecutorService shipBattleExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -118,6 +118,9 @@ final class SimulatorController {
         energyPlannerInput=addBattleStateSpinner(page,"AI-координатор энергобюджета",new String[]{
             "Автоматически подгонять запросы к доступной энергии",
             "Отключить для сравнения исходных AI"});
+        String[] strategies={"По настроенным Priority","Ракетный билд","Дроновый билд","Прямой огонь"};
+        ownStrategyInput=addBattleStateSpinner(page,"Стратегия вашего корабля",strategies);
+        enemyStrategyInput=addBattleStateSpinner(page,"Стратегия противника",strategies);
         shipBattleButton = host.addButton(page, "Запустить симуляцию двух кораблей");
         refreshOpponentShips();
         shipBattleButton.setOnClickListener(view -> runShipBattle());
@@ -246,6 +249,13 @@ final class SimulatorController {
         return energyModelInput!=null&&energyModelInput.getSelectedItemPosition()>0?
             EnergyManager.Mode.LINEAR_HYPOTHESIS:EnergyManager.Mode.STRICT;
     }
+    private static EnergyManager.Strategy energyStrategy(Spinner input){
+        int index=input==null?0:input.getSelectedItemPosition();
+        return index>=0&&index<EnergyManager.Strategy.values().length?EnergyManager.Strategy.values()[index]:EnergyManager.Strategy.PRIORITY;
+    }
+    private static String strategyLabel(EnergyManager.Strategy strategy){
+        switch(strategy){case MISSILES:return "ракетный билд";case DRONES:return "дроновый билд";case DIRECT:return "прямой огонь";default:return "заданные Priority";}
+    }
     private boolean energyPlanner(){return energyPlannerInput==null||energyPlannerInput.getSelectedItemPosition()==0;}
     private boolean uncappedEnergyHypothesis(){return energyModelInput!=null&&energyModelInput.getSelectedItemPosition()==2;}
     private static String energyModeLabel(EnergyManager.Mode mode,boolean uncapped){
@@ -274,6 +284,7 @@ final class SimulatorController {
                 null,esa,ec,osa,oc,es,os,armor,battleTriState(enemyHasCloakInput),battleTriState(ownHasCloakInput));
             Double oh=optionalPositiveNumber(ownHullHpInput),eh=optionalPositiveNumber(enemyHullHpInput);
             EnergyManager.Mode mode=energyMode();boolean uncapped=uncappedEnergyHypothesis(),planner=energyPlanner();
+            EnergyManager.Strategy ownStrategy=energyStrategy(ownStrategyInput),enemyStrategy=energyStrategy(enemyStrategyInput);
             String profile=activeProfile();long generation=++shipBattleGeneration;
             shipBattleButton.setEnabled(false);modelComparisonButton.setEnabled(false);resultSink.accept("Сравниваю сценарии в одинаковой модели боя…");
             shipBattleTask=shipBattleExecutor.submit(()->{
@@ -285,7 +296,7 @@ final class SimulatorController {
                     for(java.util.Map.Entry<String,JSONArray> e:variants.entrySet()){
                         if(Thread.currentThread().isInterrupted())return;
                         BattleSnapshotMapper.Result first=mapper.map(ownSnapshot,"ship-A",e.getValue(),of,oh,new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(osh));
-                        com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result run=new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship,enemy.ship,ticks,0,mode,uncapped,planner);
+                        com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result run=new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship,enemy.ship,ticks,0,mode,uncapped,planner,ownStrategy,enemyStrategy);
                         results.add(new ModeledOption(e.getKey(),run,first.limitations.size()+enemy.limitations.size()));
                     }
                     StringBuilder report=new StringBuilder("Одинаковые исходные макеты и модельные условия, до "+ticks+" тиков на сценарий.\n"
@@ -415,6 +426,7 @@ final class SimulatorController {
                             useArmor,
                             battleTriState(enemyHasCloakInput), battleTriState(ownHasCloakInput));
             final EnergyManager.Mode mode=energyMode();final boolean uncapped=uncappedEnergyHypothesis(),planner=energyPlanner();
+            final EnergyManager.Strategy ownStrategy=energyStrategy(ownStrategyInput),enemyStrategy=energyStrategy(enemyStrategyInput);
             final String profile = activeProfile();
             final long generation = ++shipBattleGeneration;
             final android.content.Context context = host.getApplicationContext();
@@ -430,13 +442,14 @@ final class SimulatorController {
                     BattleSnapshotMapper.Result second = mapper.map(opponentSnapshot, "ship-B", enemyAi, enemyFlags, enemyHullHp,
                             new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(enemyShieldHp));
             com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result battle =
-                    new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship, second.ship, seconds * 40, 80, mode,uncapped,planner);
+                    new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship, second.ship, seconds * 40, 80, mode,uncapped,planner,ownStrategy,enemyStrategy);
             chartResult=battle;
             StringBuilder report = new StringBuilder("БОЙ ДВУХ КОРАБЛЕЙ\n")
                     .append("AI строк A: ").append(activeAi == null ? 0 : activeAi.length()).append("; AI строк B: ").append(enemyAi==null?0:enemyAi.length()).append("\n")
                     .append(assignments)
                     .append("Каждый отсек выполняет собственный цикл; энергия общая в пределах корабля. Это частичная модель, не игровой движок.\n")
                     .append(energyModeLabel(mode,uncapped)).append(planner?"\nAI-координатор: включён. Подгоняет запросы к известному бюджету, не изменяет сохранённые AI; результат — модель стратегии.":"\nAI-координатор: выключен.")
+                    .append("\nСтратегия A: ").append(strategyLabel(ownStrategy)).append("; B: ").append(strategyLabel(enemyStrategy))
                     .append("\nНачальная выделенная мощность в модели начинается с нуля.\n")
                     .append("Armor formula: ").append(useArmor
                             ? "community approximation enabled (not official)" : "disabled; armored System Damage may remain unresolved").append("\n")

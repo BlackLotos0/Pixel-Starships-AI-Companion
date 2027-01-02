@@ -87,14 +87,14 @@ public final class ShipBattleEngine {
         }
         private static Double knownHp(double value){return Double.isFinite(value)&&value>=0?value:null;}
     }
-    private static EnergyManager.Request energyRequest(RuntimeRoom room,String key){
+    private static EnergyManager.Request energyRequest(RuntimeRoom room,String key,EnergyManager.Strategy strategy){
         String name=room.source.name.toLowerCase(java.util.Locale.ROOT);
         boolean protectedSystem=room.source.weapon==null||name.contains("hangar")||name.contains("starport")||
             name.contains("shield")||name.contains("cloak")||name.contains("radar")||name.contains("engine");
         EnergyManager.State state=room.source.weapon==null?EnergyManager.State.UNKNOWN:
             room.cooldown>0?EnergyManager.State.COOLING:room.reload<0?EnergyManager.State.UNKNOWN:
             room.reload==0?EnergyManager.State.READY:EnergyManager.State.CHARGING;
-        return new EnergyManager.Request(key,room.requestedPower,room.source.priority,state,protectedSystem,EnergyManager.primaryDefence(room.source.name));
+        return new EnergyManager.Request(key,room.requestedPower,room.source.priority,state,protectedSystem,EnergyManager.primaryDefence(room.source.name),EnergyManager.strategicRoom(room.source.name,strategy));
     }
     private static EnergyManager.Advice plan(RuntimeShip ship,boolean byId){
         List<EnergyManager.Request> requests=new ArrayList<>();int index=0;long generation=0,demand=0;
@@ -107,7 +107,7 @@ public final class ShipBattleEngine {
             if(room.requestedPower<0||room.source.maxPower<0||room.requestedPower>room.source.maxPower||room.source.priority<1||room.source.priority>50)return null;
             demand+=room.requestedPower;
             String label=byId?room.source.id:room.source.name+" Lv"+room.source.level+" ("+room.source.x+","+room.source.y+") #"+(++index);
-            requests.add(energyRequest(room,label));
+            requests.add(energyRequest(room,label,ship.strategy));
         }
         generation=Math.min(generation,ship.energyCap);
         return demand>generation?(byId?EnergyManager.fitBudget(requests,demand-generation):EnergyManager.recommend(requests,demand-generation)):null;
@@ -216,8 +216,8 @@ public final class ShipBattleEngine {
         Boolean specialPowerAvailable; boolean energyStateKnown=true,allocationHistoryUncertain,emergencyThisTick; double hullHp,shieldHp;
         Long knownGeneration,knownDemand,knownPlannedDemand;
         final EnergyManager.Mode mode;
-        final int energyCap;final boolean economyHypothesis;
-        RuntimeShip(BattleShipModel ship,EnergyManager.Mode mode,int energyCap,boolean economyHypothesis) { source=ship;this.mode=mode;this.energyCap=energyCap;this.economyHypothesis=economyHypothesis;specialPowerAvailable=ship.flags.specialPowerAvailable;
+        final int energyCap;final boolean economyHypothesis;final EnergyManager.Strategy strategy;
+        RuntimeShip(BattleShipModel ship,EnergyManager.Mode mode,int energyCap,boolean economyHypothesis,EnergyManager.Strategy strategy) { source=ship;this.strategy=java.util.Objects.requireNonNull(strategy);this.mode=mode;this.energyCap=energyCap;this.economyHypothesis=economyHypothesis;specialPowerAvailable=ship.flags.specialPowerAvailable;
             hullHp=ship.hullHp==null?-1.0:ship.hullHp.doubleValue();
             shieldHp=ship.shield==null || ship.shield.currentHp==null?-1.0:ship.shield.currentHp.doubleValue();
             for (BattleShipModel.Room room:ship.rooms) rooms.put(room.id,new RuntimeRoom(room)); }
@@ -227,7 +227,7 @@ public final class ShipBattleEngine {
         return simulate(attacker,defender,durationTicks,energyCap,Integer.MAX_VALUE);
     }
     public Result simulate(BattleShipModel attacker,BattleShipModel defender,int durationTicks,int energyCap,int eventLimit) {
-        return simulate(attacker,defender,durationTicks,energyCap,eventLimit,EnergyManager.Mode.LEGACY_NOMINAL,false);
+        return simulate(attacker,defender,durationTicks,energyCap,eventLimit,EnergyManager.Mode.LEGACY_NOMINAL,false,EnergyManager.Strategy.PRIORITY,EnergyManager.Strategy.PRIORITY);
     }
     /** Current PSS1 cap; explicitly isolated sandbox may explore values beyond it. */
     public Result simulate(BattleShipModel attacker,BattleShipModel defender,int durationTicks,int eventLimit,EnergyManager.Mode mode) {
@@ -237,18 +237,21 @@ public final class ShipBattleEngine {
         return simulate(attacker,defender,durationTicks,eventLimit,mode,uncappedHypothesis,true);
     }
     public Result simulate(BattleShipModel attacker,BattleShipModel defender,int durationTicks,int eventLimit,EnergyManager.Mode mode,boolean uncappedHypothesis,boolean economyHypothesis) {
+        return simulate(attacker,defender,durationTicks,eventLimit,mode,uncappedHypothesis,economyHypothesis,EnergyManager.Strategy.PRIORITY,EnergyManager.Strategy.PRIORITY);
+    }
+    public Result simulate(BattleShipModel attacker,BattleShipModel defender,int durationTicks,int eventLimit,EnergyManager.Mode mode,boolean uncappedHypothesis,boolean economyHypothesis,EnergyManager.Strategy attackerStrategy,EnergyManager.Strategy defenderStrategy) {
         if(mode==null||mode==EnergyManager.Mode.LEGACY_NOMINAL)throw new IllegalArgumentException("Select a current energy policy");
         if(uncappedHypothesis&&mode!=EnergyManager.Mode.LINEAR_HYPOTHESIS)
             throw new IllegalArgumentException("Only explicit sandbox hypothesis can exceed current game cap");
-        return simulate(attacker,defender,durationTicks,uncappedHypothesis?Integer.MAX_VALUE:EnergyManager.CURRENT_GAME_CAP,eventLimit,mode,economyHypothesis);
+        return simulate(attacker,defender,durationTicks,uncappedHypothesis?Integer.MAX_VALUE:EnergyManager.CURRENT_GAME_CAP,eventLimit,mode,economyHypothesis,attackerStrategy,defenderStrategy);
     }
-    private Result simulate(BattleShipModel attacker,BattleShipModel defender,int durationTicks,int energyCap,int eventLimit,EnergyManager.Mode mode,boolean economyHypothesis) {
+    private Result simulate(BattleShipModel attacker,BattleShipModel defender,int durationTicks,int energyCap,int eventLimit,EnergyManager.Mode mode,boolean economyHypothesis,EnergyManager.Strategy attackerStrategy,EnergyManager.Strategy defenderStrategy) {
         if (eventLimit<0) throw new IllegalArgumentException("Negative event limit");
         if (attacker==null || defender==null) throw new IllegalArgumentException("Both ship snapshots are required");
         if (attacker.id.equals(defender.id)) throw new IllegalArgumentException("Attacker and defender must be different ships");
         if (durationTicks<1 || durationTicks>40*60*30) throw new IllegalArgumentException("Battle duration must be between 1 tick and 30 minutes");
         if (energyCap<1) throw new IllegalArgumentException("Energy cap must be positive");
-        RuntimeShip a=new RuntimeShip(attacker,mode,energyCap,economyHypothesis), d=new RuntimeShip(defender,mode,energyCap,economyHypothesis);
+        RuntimeShip a=new RuntimeShip(attacker,mode,energyCap,economyHypothesis,attackerStrategy), d=new RuntimeShip(defender,mode,energyCap,economyHypothesis,defenderStrategy);
         EventLog events=new EventLog(eventLimit,attacker.id,defender.id); List<String> limitations=new ArrayList<>();
         events.attackerMetrics.stride=events.defenderMetrics.stride=Math.max(1,(durationTicks+63)/64);
         if(mode==EnergyManager.Mode.LINEAR_HYPOTHESIS)

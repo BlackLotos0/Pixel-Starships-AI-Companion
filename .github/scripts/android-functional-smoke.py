@@ -143,7 +143,7 @@ def multi_room_battle_smoke():
                   "B / K Blaster Lv1 (1,0) | AI: 2"):
         assert label in report, "Missing per-room report: "+label
     assert "Все запрашивающие отсеки имеют один Priority" not in report, "Priority strategy must not add a user warning"
-    assert "Лимит игры: 50 Power" in report and "Последний тик: доступная генерация" in report and "AI-координатор: включён" in report and "Priority " in report, "New energy summary not shown"
+    assert "Лимит игры: 50 Power" in report and "Последний тик: доступная генерация" in report and "AI-координатор: включён" in report and "Priority " in report and "Стратегия A:" in report, "New energy summary not shown"
     tap("График энергии")
     see("График энергобюджета")
     charts=[n for n in hierarchy().iter("node") if n.get("content-desc")=="График генерации, запроса и выделенной мощности" and rect(n)]
