@@ -88,7 +88,7 @@ public final class EnergyManager {
     public static boolean primaryDefence(String label){
         if(label==null)return false;
         String n=label.toLowerCase(Locale.ROOT).replace('-',' ').trim();
-        return n.contains("shield")||n.contains("engine")||n.contains("thruster")||
+        return n.contains("shield")||n.contains("engine")||n.contains("thruster")||n.contains("cloak")||
             n.contains("anti craft")||n.contains("anti missile")||n.contains("anti teleport")||
             n.contains("teleport repulsor")||n.contains("seeker defense")||n.contains("seeker defence")||
             n.contains("point defense")||n.contains("point defence")||n.contains("flak");

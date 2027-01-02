@@ -164,7 +164,7 @@ public class EnergyManagerTest {
         assertEquals(Integer.valueOf(0),ordered.attackerMetrics.rooms.get(2).allocatedPower);
     }
     @Test public void equalPriorityUsesRoomStateAndPrimarilyProtectsCoreDefence(){
-        for(String name:Arrays.asList("Shield Capacitor","Engine","Ship Thrusters","Anti Craft Laser","Teleport Repulsor","Seeker Defense System"))
+        for(String name:Arrays.asList("Shield Capacitor","Engine","Ship Thrusters","Anti Craft Laser","Teleport Repulsor","Seeker Defense System","Cloak Generator"))
             assertTrue(name,EnergyManager.primaryDefence(name));
         assertFalse(EnergyManager.primaryDefence("Defense Hangar"));
         assertFalse(EnergyManager.primaryDefence("Bolter"));
@@ -218,6 +218,16 @@ public class EnergyManagerTest {
         assertEquals(Integer.valueOf(5),result.attackerMetrics.rooms.get(2).plannedPower);
         assertEquals(Integer.valueOf(5),result.attackerMetrics.rooms.get(3).plannedPower);
         assertEquals(Integer.valueOf(0),result.attackerMetrics.rooms.get(4).plannedPower);
+    }
+    @Test public void cloakIsCoreDefenceAndRetainsPowerAheadOfOffence(){
+        BattleShipModel a=ship("A",Arrays.asList(reactor(10,10,10),load("Cloak Generator",5,20,5),
+            load("Shield Capacitor",5,1,5),load("Missile Launcher",5,1,5)));
+        ShipBattleEngine.Result result=new ShipBattleEngine().simulate(a,ship("B",Collections.singletonList(reactor(1,10,10))),1,0,
+            EnergyManager.Mode.STRICT,false,true,EnergyManager.Strategy.MISSILES,EnergyManager.Strategy.PRIORITY);
+        assertEquals(Long.valueOf(10),last(result).plannedDemand);
+        assertEquals(Integer.valueOf(5),result.attackerMetrics.rooms.get(1).plannedPower);
+        assertEquals(Integer.valueOf(5),result.attackerMetrics.rooms.get(2).plannedPower);
+        assertEquals(Integer.valueOf(0),result.attackerMetrics.rooms.get(3).plannedPower);
     }
     @Test public void advisorSavesCoolingAndReadyBeforeSpreadingChargingCuts(){
         List<EnergyManager.Request> req=Arrays.asList(
