@@ -12,6 +12,8 @@ import com.blacklotos0.pixelstarships.core.BattleContext;
 import com.blacklotos0.pixelstarships.core.BattleHistoryProfileMatcher;
 import com.blacklotos0.pixelstarships.core.CrewCandidate;
 import com.blacklotos0.pixelstarships.core.CrewFeedback;
+import com.blacklotos0.pixelstarships.core.ConfirmedBattleEvidence;
+import com.blacklotos0.pixelstarships.data.ai.BattleEvidenceStore;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -58,6 +60,14 @@ final class BattleHistoryController {
     private Map<String, BattleContext> latestModelContexts = new HashMap<>();
     private String latestModelContextsRulesKey;
     private String latestModelContextsProfile;
+    private Supplier<JSONArray> scriptSupplier;
+    void setScriptSupplier(Supplier<JSONArray> supplier){scriptSupplier=supplier;}
+    private String evidenceProfile(){return preferences.getString("user_ship_profiles","active_profile","Мой профиль");}
+    private String pendingEvidenceKey(){return preferences.profileKey(evidenceProfile(),"pending_battle_forecast");}
+    private String exactScriptVersion(){
+        try{return BattleEvidenceStore.scriptVersion(scriptSupplier==null?null:scriptSupplier.get());}
+        catch(Exception invalid){return "";}
+    }
 
     BattleHistoryController(Activity activity, MainActivity host, AppPreferencesStore preferences,
                             Supplier<String> rulesKeySupplier, Supplier<List<CrewCandidate>> candidateSupplier,
@@ -130,7 +140,7 @@ final class BattleHistoryController {
         host.addHeading(page, "Обучение на ваших боях");
         outcomeSpinner = new Spinner(activity);
         outcomeSpinner.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item,
-                new String[]{"Победа", "Поражение"}));
+                new String[]{"Результат ещё не выбран", "Победа", "Поражение"}));
         page.addView(outcomeSpinner);
         ratingInput = host.addField(page, "Оценка рекомендации (1–5)", "3", true);
         host.addHeading(page, "Параметры боя (0–100)");
@@ -141,8 +151,9 @@ final class BattleHistoryController {
         battleNoteInput = host.addField(page, "Заметка к бою", "");
         lossReasonInput = host.addField(page, "Причина поражения (если проигрыш)", "");
         TextView contextHint = new TextView(activity);
-        contextHint.setText("Контекст сравнения и прогноз сохраняются автоматически, если перед этим вы сравнили ту же пару экипажа. Старые записи без контекста тоже участвуют в обучении с нейтральной базой.");
+        contextHint.setText("До боя зафиксируйте прогноз для текущего сценария, состава экипажа и параметров. После боя выберите реальный результат. Только совпадающие зафиксированные прогнозы участвуют в оценке качества; старые записи сохраняются как история.");
         page.addView(contextHint);
+        host.addButton(page, "Зафиксировать прогноз до боя").setOnClickListener(view -> captureForecast());
         host.addButton(page, "Сохранить результат боя").setOnClickListener(view -> saveBattle());
         refreshContextInputs();
         calibrationQualityView = new TextView(activity);
@@ -186,6 +197,42 @@ private CrewCandidate findRosterCandidate(String name) {
         if (enemyDefenseInput != null) enemyDefenseInput.setText("");
     }
 
+    private static JSONObject encodeModelContext(BattleContext modelContext)throws JSONException{
+        JSONObject context=new JSONObject().put("schema",BattleContext.SCHEMA_VERSION)
+                .put("attack",modelContext.getYourAttack()).put("defense",modelContext.getYourDefense())
+                .put("enemy_attack",modelContext.getEnemyAttack()).put("enemy_defense",modelContext.getEnemyDefense())
+                .put("base_probability",modelContext.getBaseModelWinProbability());
+        JSONObject ratings=new JSONObject();
+        for(Map.Entry<String,Integer> item:modelContext.getCrewRatings().entrySet())ratings.put(item.getKey(),item.getValue());
+        return context.put("ratings",ratings);
+    }
+    private Map<String,Integer> pairRatings(CrewCandidate first,CrewCandidate second){
+        if(first==null||second==null||first.getName().equalsIgnoreCase(second.getName()))
+            throw new IllegalArgumentException("Выберите двух разных участников сохранённого ростера.");
+        Map<String,Integer> ratings=new HashMap<>();ratings.put(first.getName(),first.getRating());ratings.put(second.getName(),second.getRating());
+        return ratings;
+    }
+    private ConfirmedBattleEvidence.Context exactContext(Map<String,Integer> ratings,int attack,int defense,int ea,int ed)throws JSONException{
+        return BattleEvidenceStore.context(evidenceProfile(),scriptSupplier==null?null:scriptSupplier.get(),ratings,attack,defense,ea,ed);
+    }
+    private void captureForecast(){
+        if(outcomeSpinner.getSelectedItemPosition()!=0){resultSink.accept("Перед фиксацией прогноза выберите «Результат ещё не выбран».");return;}
+        try{
+            CrewCandidate first=findRosterCandidate(String.valueOf(playedFirstSpinner.getSelectedItem()));
+            CrewCandidate second=findRosterCandidate(String.valueOf(playedSecondSpinner.getSelectedItem()));
+            Map<String,Integer> ratings=pairRatings(first,second);
+            int a=parseBattleRating(yourAttackInput,"Ваша атака"),d=parseBattleRating(yourDefenseInput,"Ваша защита"),
+                ea=parseBattleRating(enemyAttackInput,"Атака соперника"),ed=parseBattleRating(enemyDefenseInput,"Защита соперника");
+            ConfirmedBattleEvidence.Context identity=exactContext(ratings,a,d,ea,ed);
+            com.blacklotos0.pixelstarships.core.SimulationResult forecast=new BattleSimulator()
+                    .compareCrew(Arrays.asList(first,second),a,d,ea,ed,getFeedbackByCrew(),getLearningModelSafe()).get(0);
+            BattleContext model=new BattleContext(a,d,ea,ed,forecast.getModelWinRate(),forecast.getParticipantAdjustedWinRate(),ratings);
+            ConfirmedBattleEvidence.Prediction prediction=ConfirmedBattleEvidence.capture(identity,model.getModelWinProbability(),System.currentTimeMillis());
+            preferences.putString(PREFERENCES,pendingEvidenceKey(),BattleEvidenceStore.capture(prediction,encodeModelContext(model)).toString());
+            resultSink.accept("Прогноз зафиксирован до боя: "+String.format(java.util.Locale.ROOT,"%.1f%%",prediction.probability*100)+". После боя укажите исход в том же контексте.");
+        }catch(Exception error){resultSink.accept("Не удалось зафиксировать прогноз: "+error.getMessage());}
+    }
+
 private void saveBattle() {
         host.hideKeyboard();
         int rating;
@@ -198,7 +245,8 @@ private void saveBattle() {
             resultSink.accept("Оценка должна быть целым числом от 1 до 5.");
             return;
         }
-        boolean won = outcomeSpinner.getSelectedItemPosition() == 0;
+        if(outcomeSpinner.getSelectedItemPosition()<1){resultSink.accept("Явно выберите реальный исход боя.");return;}
+        boolean won = outcomeSpinner.getSelectedItemPosition() == 1;
         try {
             String first = playedFirstSpinner == null || playedFirstSpinner.getSelectedItem() == null ? "" : playedFirstSpinner.getSelectedItem().toString();
             String second = playedSecondSpinner == null || playedSecondSpinner.getSelectedItem() == null ? "" : playedSecondSpinner.getSelectedItem().toString();
@@ -237,38 +285,26 @@ private void saveBattle() {
             if (firstCandidate == null || secondCandidate == null) {
                 resultSink.accept("Оба участника должны присутствовать в сохранённом ростере текущего профиля."); return;
             }
-            com.blacklotos0.pixelstarships.core.SimulationResult forecast = new com.blacklotos0.pixelstarships.core.BattleSimulator()
-                    .compareCrew(Arrays.asList(firstCandidate, secondCandidate), attack, defense, enemyAttack, enemyDefense,
-                            getFeedbackByCrew(), getLearningModelSafe()).get(0);
-            Map<String,Integer> crewRatings = new HashMap<>();
-            crewRatings.put(firstCandidate.getName(), firstCandidate.getRating());
-            crewRatings.put(secondCandidate.getName(), secondCandidate.getRating());
-            BattleContext modelContext = new BattleContext(attack, defense, enemyAttack, enemyDefense,
-                    forecast.getModelWinRate(), forecast.getParticipantAdjustedWinRate(), crewRatings);
-            Map<String, BattleContext> refreshedContext = new HashMap<>();
-            refreshedContext.put(playedCrewKey(playedCrew), modelContext);
-            setLatestModelContexts(refreshedContext, currentRulesKey, currentProfile);
-            if (modelContext != null) {
-                JSONObject context = new JSONObject();
-                context.put("schema", BattleContext.SCHEMA_VERSION);
-                context.put("attack", modelContext.getYourAttack());
-                context.put("defense", modelContext.getYourDefense());
-                context.put("enemy_attack", modelContext.getEnemyAttack());
-                context.put("enemy_defense", modelContext.getEnemyDefense());
-                context.put("base_probability", modelContext.getBaseModelWinProbability());
-                JSONObject ratings = new JSONObject();
-                for (Map.Entry<String, Integer> item : modelContext.getCrewRatings().entrySet()) ratings.put(item.getKey(), item.getValue());
-                context.put("ratings", ratings);
-                entry.put("ctx", context);
-                entry.put("predicted", modelContext.getModelWinProbability());
-            }
+            Map<String,Integer> crewRatings=pairRatings(firstCandidate,secondCandidate);
+            boolean prospective=false;
+            String pendingRaw=preferences.getString(PREFERENCES,pendingEvidenceKey(),"");
+            if(!pendingRaw.isEmpty())try{
+                JSONObject pending=new JSONObject(pendingRaw);
+                long timestamp=entry.getLong("timestamp");
+                ConfirmedBattleEvidence.Context actual=exactContext(crewRatings,attack,defense,enemyAttack,enemyDefense);
+                JSONObject evidence=BattleEvidenceStore.attach(pending,actual,won,timestamp);
+                ConfirmedBattleEvidence.Prediction frozen=BattleEvidenceStore.readPrediction(pending);
+                entry.put("evidence",evidence);entry.put("ctx",pending.getJSONObject("ctx"));entry.put("predicted",frozen.probability);
+                prospective=true;
+            }catch(Exception unmatched){/* Actual result remains valid without a prediction. */}
             history.put(entry);
             preferences.putString(PREFERENCES, "history", history.toString());
+            if(prospective)preferences.putString(PREFERENCES,pendingEvidenceKey(),"");
             if (trainingRecordSink != null) trainingRecordSink.accept(new JSONObject(entry.toString()));
             refreshHistoryViews();
             refreshScenarioStats();
             resetBattleEntryFields();
-            resultSink.accept("Результат сохранён локально. Диагностика сможет учитывать историю для этих правил.");
+            resultSink.accept(prospective?"Результат сохранён с зафиксированным прогнозом.":"Исход сохранён без прогноза: нет совпадающей записи до боя. Это история, не калибровка.");
         } catch (org.json.JSONException error) {
             resultSink.accept("Не удалось сохранить результат: " + error.getMessage());
         } catch (IllegalArgumentException error) {
@@ -317,16 +353,23 @@ void addScenarioComparison(LinearLayout page, Supplier<Map<String, String>> desc
     }
 
 private void refreshCalibrationQuality() {
-        if (calibrationQualityView == null) return;
-        com.blacklotos0.pixelstarships.core.CrewLearningModel model = getLearningModelSafe();
-        int count = model.getContextualBattles();
-        if (!model.hasCalibrationQuality()) {
-            calibrationQualityView.setText("Качество прогноза\nНужно 20 валидных сохранённых прогнозов, сейчас " + count + ".");
-            return;
-        }
-        calibrationQualityView.setText(String.format(java.util.Locale.ROOT,
-                "Качество прогноза\nТочность: %.1f%%\nBrier score: %.3f\nВалидных прогнозов: %d",
-                model.getCalibrationAccuracy() * 100.0, model.getBrierScore(), count));
+        if(calibrationQualityView==null)return;
+        try{
+            JSONArray history=getHistory();List<ConfirmedBattleEvidence.Evidence> admitted=new ArrayList<>();
+            String script=exactScriptVersion(),profile=evidenceProfile();int outcomeOnly=0;
+            for(int i=0;i<history.length();i++){
+                JSONObject item=history.optJSONObject(i);
+                if(!isUsableHistoryRecord(item)||!profile.equals(item.optString("profile","")))continue;
+                ConfirmedBattleEvidence.Evidence evidence=BattleEvidenceStore.readEvidence(item);
+                if(evidence!=null&&script.equals(evidence.context.scriptVersion)&&profile.equals(evidence.context.profile))admitted.add(evidence);
+                else outcomeOnly++;
+            }
+            ConfirmedBattleEvidence.Summary q=ConfirmedBattleEvidence.evaluate(admitted);
+            calibrationQualityView.setText("Проверенные прогнозы текущего сценария: "+q.admitted+
+                " • история/другие версии: "+outcomeOnly+" • конфликтующие записи: "+q.conflictingIds+
+                (q.admitted==0?"\nНет совпадающих прогнозов, зафиксированных до боя.":String.format(java.util.Locale.ROOT,
+                    "\nBrier: %.3f • точность: %s • нейтральных: %d",q.brierScore,q.decisive==0?"нет":String.format(java.util.Locale.ROOT,"%.1f%%",q.accuracy*100),q.abstentions)));
+        }catch(Exception error){calibrationQualityView.setText("Не удалось проверить сохранённые прогнозы.");}
     }
 
 private void refreshHistoryViews() {
@@ -639,7 +682,7 @@ JSONArray getHistory() throws org.json.JSONException {
     }
 
     private static boolean isUsableHistoryRecord(JSONObject item) {
-        return historyRecordStatus(item) == null;
+        return historyRecordStatus(item) == null && item != null && item.opt("won") instanceof Boolean;
     }
 
 Map<String, com.blacklotos0.pixelstarships.core.CrewFeedback> getFeedbackByCrew()
@@ -667,6 +710,12 @@ com.blacklotos0.pixelstarships.core.CrewLearningModel getLearningModel() throws 
     String rules = rulesKeySupplier.get();
     String profile = preferences.getString("user_ship_profiles", "active_profile", "Мой профиль");
     long reset = getLearningResetTimestamp(rules, profile);
+    String currentVersion=exactScriptVersion();
+    Map<String,Integer> evidenceCounts=new HashMap<>();
+    for(int i=0;i<history.length();i++){
+        ConfirmedBattleEvidence.Evidence e=BattleEvidenceStore.readEvidence(history.optJSONObject(i));
+        if(e!=null)evidenceCounts.put(e.prediction.id,evidenceCounts.getOrDefault(e.prediction.id,0)+1);
+    }
     for (int i = 0; i < history.length(); i++) {
         JSONObject item = history.optJSONObject(i); if (!isUsableHistoryRecord(item)) continue;
         long timestamp = item.optLong("timestamp", 0L);
@@ -677,8 +726,11 @@ com.blacklotos0.pixelstarships.core.CrewLearningModel getLearningModel() throws 
                 && recordVersion >= BattleContext.SCHEMA_VERSION;
         JSONObject context = currentRecord ? item.optJSONObject("ctx") : null;
         if (context == null && currentRecord) context = item.optJSONObject("model_context");
-        boolean hasContext = context != null;
-        Double savedPrediction = hasContext ? HistoryMigration.readProbability(item, "predicted") : null;
+        ConfirmedBattleEvidence.Evidence prospective=BattleEvidenceStore.readEvidence(item);
+        if(prospective!=null && evidenceCounts.getOrDefault(prospective.prediction.id,0)>1)continue;
+        boolean hasContext = context != null && prospective!=null && currentVersion.equals(prospective.context.scriptVersion)
+                && profile.equals(prospective.context.profile);
+        Double savedPrediction = hasContext ? prospective.prediction.probability : null;
         boolean hasValidPrediction = savedPrediction != null;
         double predicted = hasValidPrediction ? savedPrediction : 0.5;
         double baseProbability = hasContext ? context.optDouble("base_probability",

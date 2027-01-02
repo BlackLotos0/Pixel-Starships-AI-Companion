@@ -18,6 +18,8 @@ public final class CoreSelfTest {
         AiVariantOptimizerTest.main(args);
         AiObjectiveEstimatorTest.main(args);
         AiScenarioMatrixTest.main(args);
+        CrossRoomAiAuditTest.main(args);
+        ConfirmedBattleEvidenceTest.main(args);
         calculatesOnlyVerifiedEnergyLevels();
         analyzesCatalogCodesWithoutNumericIds();
         gatesAiExecutionOnVerifiedSemantics();

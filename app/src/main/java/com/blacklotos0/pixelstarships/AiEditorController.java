@@ -20,6 +20,8 @@ import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
 import com.blacklotos0.pixelstarships.data.ai.AiCatalogRepository;
 import com.blacklotos0.pixelstarships.data.ai.AiScenarioTools;
 import com.blacklotos0.pixelstarships.data.ai.ShipAiPlanner;
+import com.blacklotos0.pixelstarships.data.ai.ShipAiCoordination;
+import com.blacklotos0.pixelstarships.core.CrossRoomAiAudit;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -119,6 +121,7 @@ final class AiEditorController {
         addButton(page,"Проверить выполнение по тикам (сценарий)").setOnClickListener(view -> showSchedulePreview());
         addButton(page,"Автооптимизатор вариантов ИИ").setOnClickListener(view -> chooseOptimizerPool());
         addButton(page,"Подобрать ИИ для моего корабля").setOnClickListener(view -> chooseShipAiRoom());
+        addButton(page,"Совместная проверка ИИ отсеков").setOnClickListener(view -> chooseCrossRoomScripts());
         addButton(page,"Копировать сценарий").setOnClickListener(view -> copyScript());
         addButton(page,"Сохранить отдельную копию сценария").setOnClickListener(view ->
                 promptSaveNewScenario(activeScenarioName()+" — копия",currentScriptSnapshot(),null));
@@ -463,6 +466,69 @@ final class AiEditorController {
                     showOptimizerInputs(proposed,false);
                 }catch(Exception failure){status.accept("Не удалось подготовить варианты по кораблю: "+failure.getMessage());}
             }).show();
+    }
+
+    private void chooseCrossRoomScripts(){
+        JSONObject ship=shipSnapshotSupplier==null?null:shipSnapshotSupplier.get();
+        if(ship==null){status.accept("Сначала создайте макет корабля.");return;}
+        String profile=activeProfile();
+        List<Scenario> options=new ArrayList<>(scenarios);String[] names=new String[options.size()];boolean[] chosen=new boolean[names.length];
+        for(int i=0;i<names.length;i++){names[i]=options.get(i).name;chosen[i]=options.get(i).id.equals(activeScenarioId);}
+        new AlertDialog.Builder(activity).setTitle("Выберите до 12 предложенных сценариев")
+            .setMultiChoiceItems(names,chosen,(d,i,checked)->chosen[i]=checked).setNegativeButton("Отмена",null)
+            .setPositiveButton("Продолжить",(d,w)->{
+                Map<String,JSONArray> sources=new LinkedHashMap<>();
+                for(int i=0;i<chosen.length;i++)if(chosen[i])sources.put(options.get(i).name,readScenarioScript(profile,options.get(i).id));
+                if(sources.isEmpty()||sources.size()>12){status.accept("Выберите от 1 до 12 сценариев.");return;}
+                configureCrossRoom(ship,sources);
+            }).show();
+    }
+    private void configureCrossRoom(JSONObject ship,Map<String,JSONArray> sources){
+        android.widget.ScrollView scroll=new android.widget.ScrollView(activity);
+        LinearLayout page=new LinearLayout(activity);page.setOrientation(LinearLayout.VERTICAL);page.setPadding(dp(14),0,dp(14),dp(8));scroll.addView(page);
+        TextView note=new TextView(activity);note.setText("Сравнение до 100 наборов уже предложенных сценариев по известному максимуму энергии. Нет прогноза победы или реального распределения. Состояние цели каждого отсека неизвестно.");page.addView(note);
+        String[] tri={"Неизвестно","Нет","Да"};
+        Spinner own=goalSpinner(page,"Свои активные щиты",tri),enemy=goalSpinner(page,"Щиты противника",tri),special=goalSpinner(page,"Спецспособность доступна",tri);
+        android.widget.CheckBox assumed=new android.widget.CheckBox(activity);assumed.setText("В этой гипотезе считать выбранные пары допустимыми");page.addView(assumed);
+        EditText ticks=new EditText(activity);ticks.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);ticks.setText("20");ticks.setHint("Тики (1–100)");page.addView(ticks);
+        AlertDialog config=new AlertDialog.Builder(activity).setTitle("Совместная проверка").setView(scroll)
+            .setNegativeButton("Отмена",null).setPositiveButton("Сравнить",null).create();
+        config.setOnShowListener(ignored->config.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            int total;
+            try{total=Integer.parseInt(ticks.getText().toString());if(total<1||total>100)throw new NumberFormatException();}
+            catch(NumberFormatException e){ticks.setError("1–100");return;}
+            final CrossRoomAiAudit.Phase phase=new CrossRoomAiAudit.Phase(total,GoalInputs.tri(own),GoalInputs.tri(enemy),GoalInputs.tri(special),Collections.emptyMap());
+            boolean validity=assumed.isChecked();Map<String,JSONObject> c=conditionEntriesSnapshot(),a=actionEntriesSnapshot();
+            Set<String> research=researchFilterActive?availableResearchSnapshot():null;
+            config.dismiss();
+            AlertDialog running=new AlertDialog.Builder(activity).setTitle("Сравнение сценариев").setMessage("Проверка общих ограничений…").setNegativeButton("Отмена",null).create();
+            java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean();
+            Thread worker=new Thread(()->{
+                try{
+                    JSONObject energy=null;
+                    try(InputStream in=activity.getAssets().open("room-energy-snapshot.json")){
+                        java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();byte[] bytes=new byte[4096];int n,count=0;
+                        while((n=in.read(bytes))!=-1){count+=n;if(count>512*1024)throw new java.io.IOException();out.write(bytes,0,n);}
+                        energy=new JSONObject(new String(out.toByteArray(),java.nio.charset.StandardCharsets.UTF_8));
+                    }catch(Exception unknown){}
+                    ShipAiCoordination.Report report=ShipAiCoordination.compare(ship,energy,sources,c,a,research,phase,validity);
+                    activity.runOnUiThread(()->{if(cancelled.get()||activity.isDestroyed()||activity.isFinishing())return;running.dismiss();
+                        StringBuilder text=new StringBuilder("Проверено наборов: "+report.evaluated+(report.truncated?" (ограниченный поиск)":"")+"\nРейтинг только по известным энергетическим ограничениям; меньшая мощность не означает более сильный ИИ. UNKNOWN не подтверждает безопасность.\n");
+                        int rank=1;for(ShipAiCoordination.Variant option:report.top){text.append("\n#").append(rank++).append(" — известный пик ").append(option.peak).append(" / ").append(option.capacity)
+                            .append("\nПерегрузка: ").append(option.over).append(" тиков; частичное превышение: ").append(option.partial).append("; неизвестно: ").append(option.unknown)
+                            .append("; неразрешённые запросы: ").append(option.unresolved).append("\nОдновременные спецдействия: ").append(option.special).append("; общий фокус: ").append(option.focus).append("\n");
+                            for(String assignment:option.assignments)text.append("• ").append(assignment).append('\n');}
+                        text.append("\nЗамечания:\n");for(String warning:report.warnings)text.append("• ").append(warning).append('\n');
+                        new AlertDialog.Builder(activity).setTitle("Совместная проверка ИИ").setMessage(text.toString()).setPositiveButton("Закрыть",null).show();
+                    });
+                }catch(java.util.concurrent.CancellationException stopped){}
+                catch(Exception failure){activity.runOnUiThread(()->{if(!cancelled.get()&&!activity.isDestroyed()&&!activity.isFinishing()){running.dismiss();status.accept("Проверка не выполнена: "+failure.getMessage());}});}
+            },"ship-ai-coordination");
+            running.setOnCancelListener(d->{cancelled.set(true);worker.interrupt();});
+            running.setOnShowListener(d->running.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(b->{cancelled.set(true);worker.interrupt();running.dismiss();}));
+            running.show();worker.start();
+        }));
+        config.show();
     }
 
     private void showOptimizerInputs(JSONArray source,boolean recombine){
