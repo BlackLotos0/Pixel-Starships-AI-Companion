@@ -1,0 +1,15 @@
+{
+  "id": "lotos-multi-room-battle",
+  "title": "Assign separate saved AI scripts to rooms on both simulated ships",
+  "goal": "Isolated PR40 simulator UI and new pure assignment helper/tests; room-specific choice from compatible saved scripts, preserve ordered rows and exact binding, no source mutation; run shared existing battle model with both ships' AI and report per-room counts. Overlap limited to SimulatorController battle controls/run and ShipBattleEngine event metrics, no other branches or integration merges.",
+  "paths": [
+    "coordination/active/lotos-multi-room-battle.json",
+    "app/src/main/java/com/blacklotos0/pixelstarships/SimulatorController.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/BattleAiAssignments.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/data/ai/BattleAiAssignmentsTest.java",
+    "core/src/main/java/com/blacklotos0/pixelstarships/core/ShipBattleEngine.java",
+    "coordination/reports/lotos-multi-room-battle.md"
+  ],
+  "exclusive_actions": [],
+  "status": "active"
+}
