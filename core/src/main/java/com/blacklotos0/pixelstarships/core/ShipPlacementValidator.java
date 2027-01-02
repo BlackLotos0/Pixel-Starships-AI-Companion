@@ -18,10 +18,10 @@ public final class ShipPlacementValidator {
     }
 
     public static boolean isValidMask(String mask, int columns, int rows) {
-        if (mask == null || columns < 1 || rows < 1 || mask.length() != columns * rows) return false;
+        if (mask == null || columns < 1 || rows < 1 || mask.length() != (long) columns * rows) return false;
         for (int i = 0; i < mask.length(); i++) {
             char cell = mask.charAt(i);
-            if (cell != '0' && cell != '1') return false;
+            if (cell != '0' && cell != '1' && cell != '2') return false;
         }
         return true;
     }
@@ -35,7 +35,7 @@ public final class ShipPlacementValidator {
         if (x + width > columns || y + height > rows) return false;
         for (int dx = 0; dx < width; dx++) {
             for (int dy = 0; dy < height; dy++) {
-                if (mask.charAt((y + dy) * columns + x + dx) != '1') return false;
+                if (mask.charAt((y + dy) * columns + x + dx) == '0') return false;
             }
         }
         return true;

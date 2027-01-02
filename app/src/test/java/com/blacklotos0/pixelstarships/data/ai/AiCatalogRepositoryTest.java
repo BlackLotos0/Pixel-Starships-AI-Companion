@@ -5,6 +5,9 @@ import org.junit.Test;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -95,6 +98,30 @@ public class AiCatalogRepositoryTest {
         assertEquals(2, snapshot.getConditionLabels().size());
         assertTrue(snapshot.getConditionLabels().get(0).contains("Нет"));
         assertTrue(snapshot.getConditionLabels().get(1).contains("Different description"));
+    }
+
+    @Test public void realBundledCataloguePreservesDuplicateCommandsForTheEditor() throws Exception {
+        Path path = Paths.get("src", "main", "assets", "ai-command-reference.json");
+        if (!Files.isRegularFile(path)) path = Paths.get("app").resolve(path);
+        try (java.io.InputStream input = Files.newInputStream(path)) {
+            AiCatalogRepository.CatalogSnapshot snapshot = new AiCatalogRepository().load(input);
+            assertEquals(610, snapshot.getConditionLabels().size());
+            assertEquals(96, snapshot.getActionLabels().size());
+            assertEquals(610, snapshot.getConditions().size());
+            assertEquals(96, snapshot.getActions().size());
+            assertEquals(610, snapshot.getAnalyzerCatalog().conditionCount());
+            assertEquals(96, snapshot.getAnalyzerCatalog().actionCount());
+            for (String id : new String[]{"C022", "C043"}) {
+                assertNotNull(AiCatalogRepository.findUniqueByCode(snapshot.getConditions(), id));
+                assertNotNull(snapshot.getAnalyzerCatalog().condition(id));
+            }
+            for (String id : new String[]{"A011", "A018"}) {
+                assertNotNull(AiCatalogRepository.findUniqueByCode(snapshot.getActions(), id));
+                assertNotNull(snapshot.getAnalyzerCatalog().action(id));
+            }
+            assertNull(AiCatalogRepository.findUniqueByName(snapshot.getConditions(), "Is Currently Healing"));
+            assertNull(AiCatalogRepository.findUniqueByName(snapshot.getActions(), "Set Highest HP"));
+        }
     }
 
     @Test public void rejectsOversizedInput() throws Exception {

@@ -13,21 +13,19 @@ import android.widget.TextView;
 
 import com.blacklotos0.pixelstarships.core.AiRuleCatalog;
 import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
+import com.blacklotos0.pixelstarships.data.ai.AiCatalogRepository;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.LinkedHashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -39,8 +37,8 @@ final class AiEditorController {
     private final Activity activity;
     private final Consumer<String> status;
     private final AppPreferencesStore preferences;
-    private final Map<String, JSONObject> conditionEntries = new HashMap<>();
-    private final Map<String, JSONObject> actionEntries = new HashMap<>();
+    private final Map<String, JSONObject> conditionEntries = new LinkedHashMap<>();
+    private final Map<String, JSONObject> actionEntries = new LinkedHashMap<>();
     private AutoCompleteTextView conditionSelector;
     private AutoCompleteTextView actionSelector;
     private TextView rulesSummary;
@@ -58,6 +56,7 @@ final class AiEditorController {
     private int selectedRoomLevel = 0;
     private JSONArray currentScript = new JSONArray();
     private AiRuleCatalog catalog = new AiRuleCatalog(Collections.emptyList());
+    private String catalogLoadError;
 
     AiEditorController(Activity activity, AppPreferencesStore preferences, Consumer<String> status) {
         this.activity = activity; this.preferences = preferences; this.status = status;
@@ -115,13 +114,14 @@ final class AiEditorController {
     }
 
     AiRuleCatalog getCatalog() { return catalog; }
+    String getCatalogLoadError() { return catalogLoadError; }
 
     Map<String, JSONObject> conditionEntriesSnapshot() {
-        return Collections.unmodifiableMap(new HashMap<>(conditionEntries));
+        return Collections.unmodifiableMap(new LinkedHashMap<>(conditionEntries));
     }
 
     Map<String, JSONObject> actionEntriesSnapshot() {
-        return Collections.unmodifiableMap(new HashMap<>(actionEntries));
+        return Collections.unmodifiableMap(new LinkedHashMap<>(actionEntries));
     }
 
     Set<String> availableResearchSnapshot() {
@@ -164,30 +164,29 @@ final class AiEditorController {
     }
 
     private void loadAiCatalog() {
+        conditionEntries.clear();
+        actionEntries.clear();
+        researchOptions.clear();
+        catalogLoadError = null;
         try (InputStream input = activity.getAssets().open(ASSET)) {
-            byte[] data = readBounded(input, 2 * 1024 * 1024);
-            JSONObject root = new JSONObject(new String(data, StandardCharsets.UTF_8));
-            JSONArray commands = root.getJSONArray("commands");
-            List<AiRuleCatalog.Entry> entries = new ArrayList<>();
-            for (int i = 0; i < commands.length(); i++) {
-                JSONObject entry = commands.getJSONObject(i);
-                String kind = entry.optString("kind", ""), code = entry.optString("id", "");
-                String english = entry.optString("name_en", "").trim(), russian = entry.optString("name_ru", "").trim();
-                if ((!"condition".equals(kind) && !"action".equals(kind)) || code.isEmpty() || english.isEmpty()) continue;
-                entries.add(new AiRuleCatalog.Entry(code, kind, english, russian, entry.optString("required_research_ru", "-")));
-                String display = english + (russian.isEmpty() || russian.equals(english) ? "" : " — " + russian);
-                String requiredResearch = entry.optString("required_research_ru", "-").trim();
-                if (!requiredResearch.isEmpty() && !"-".equals(requiredResearch)) researchOptions.add(requiredResearch);
-                if ("condition".equals(kind)) conditionEntries.put(display, entry);
-                else actionEntries.put(display, entry);
+            AiCatalogRepository.CatalogSnapshot snapshot = new AiCatalogRepository().load(input);
+            conditionEntries.putAll(snapshot.getConditions());
+            actionEntries.putAll(snapshot.getActions());
+            catalog = snapshot.getAnalyzerCatalog();
+            for (AiRuleCatalog.Entry entry : catalog.entries()) {
+                String required = entry.getRequiredResearch().trim();
+                if (!required.isEmpty() && !"-".equals(required)) researchOptions.add(required);
             }
-            catalog = new AiRuleCatalog(entries);
+            conditionSelector.setEnabled(true);
+            actionSelector.setEnabled(true);
             loadResearchFilter();
             updateCommandSuggestions();
         } catch (Exception error) {
+            conditionEntries.clear(); actionEntries.clear(); researchOptions.clear();
             catalog = new AiRuleCatalog(Collections.emptyList());
+            catalogLoadError = "Не удалось загрузить встроенный каталог ИИ: " + error.getMessage();
             conditionSelector.setEnabled(false); actionSelector.setEnabled(false);
-            rulesSummary.setText("Не удалось загрузить встроенный каталог ИИ: " + error.getMessage());
+            updateCommandSuggestions();
         }
     }
 
@@ -315,6 +314,7 @@ final class AiEditorController {
     }
 
     private void applySelectedTemplate() {
+        if (catalogLoadError != null) { status.accept(catalogLoadError); return; }
         int position = templateSelector == null ? -1 : templateSelector.getSelectedItemPosition();
         if (position < 0 || position >= templates.size()) return;
         AiTemplate template = templates.get(position);
@@ -336,6 +336,10 @@ final class AiEditorController {
                                     + (condition == null ? row[0] : row[1]));
                             return;
                         }
+                        if (!isResearchAvailable(condition) || !isResearchAvailable(action)) {
+                            status.accept("Шаблон не добавлен: не выполнены исследования из фильтра текущего профиля.");
+                            return;
+                        }
                         try { additions.put(createAiCommand(condition, action)); }
                         catch (JSONException error) { status.accept("Ошибка шаблона: " + error.getMessage()); return; }
                     }
@@ -347,10 +351,8 @@ final class AiEditorController {
     }
 
     private JSONObject findCatalogEntry(Map<String, JSONObject> entries, String englishName) {
-        for (JSONObject entry : entries.values()) {
-            if (englishName.equals(entry.optString("name_en", "").trim())) return entry;
-        }
-        return null;
+        // Template labels are not stable identifiers. Refuse ambiguous labels.
+        return AiCatalogRepository.findUniqueByName(entries, englishName);
     }
 
     private static final class AiTemplate {
@@ -364,9 +366,13 @@ final class AiEditorController {
     }
 
     private void appendAiCommand() {
+        if (catalogLoadError != null) { status.accept(catalogLoadError); return; }
         JSONObject condition = conditionEntries.get(conditionSelector.getText().toString());
         JSONObject action = actionEntries.get(actionSelector.getText().toString());
         if (condition == null || action == null) { status.accept("Выберите условие и действие из предложенного каталога."); return; }
+        if (!isResearchAvailable(condition) || !isResearchAvailable(action)) {
+            status.accept("Команда требует исследования, которого нет в фильтре текущего профиля."); return;
+        }
         try {
             currentScript.put(createAiCommand(condition, action)); persistAiScript(); renderAiScript();
             conditionSelector.setText(""); actionSelector.setText("");
@@ -381,7 +387,8 @@ final class AiEditorController {
 
     private void renderAiScript() {
         rulesSummary.setText("Профиль: " + activeProfile() + " • Сценарий: " + activeScenarioName()
-                + "\nКоманд: " + currentScript.length());
+                + "\nКоманд: " + currentScript.length()
+                + (catalogLoadError == null ? "" : "\n" + catalogLoadError));
         commandList.removeAllViews();
         for (int i = 0; i < currentScript.length(); i++) {
             final int index = i;
@@ -602,14 +609,6 @@ final class AiEditorController {
         command.put("action_research", action.optString("required_research_ru", ""));
         command.put("action_semantics_verified", action.optString("semantics_verified", "no"));
         return command;
-    }
-    private static byte[] readBounded(InputStream stream, int maximumBytes) throws Exception {
-        java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
-        byte[] buffer = new byte[8192]; int total = 0, count;
-        while ((count = stream.read(buffer)) != -1) { total += count;
-            if (total > maximumBytes) throw new IllegalArgumentException("Размер каталога превышает лимит.");
-            output.write(buffer, 0, count); }
-        return output.toByteArray();
     }
     private void addHeading(LinearLayout page, String value) {
         TextView heading = new TextView(activity); heading.setText(value); heading.setTextSize(20);

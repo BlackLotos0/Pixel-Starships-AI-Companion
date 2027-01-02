@@ -8,9 +8,11 @@ import java.util.Map;
 import java.util.List;
 
 public final class CoreSelfTest {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         parsesVerifiedRoomDimensions();
         validatesShipPlacementGeometry();
+        ShipHullGridTest.main(args);
+        TrainingOutboxPolicyTest.main(args);
         calculatesOnlyVerifiedEnergyLevels();
         analyzesCatalogCodesWithoutNumericIds();
         gatesAiExecutionOnVerifiedSemantics();
@@ -977,6 +979,18 @@ public final class CoreSelfTest {
         BattleShipModel defender = new BattleShipModel("B", "Defender", Collections.singletonList(target),
                 new BattleShipModel.BattleFlags(null, false, false, false, false));
         ShipBattleEngine.Result result = new ShipBattleEngine().simulate(attacker, defender, 2, 50);
+        ShipBattleEngine.Result limited = new ShipBattleEngine().simulate(attacker, defender, 2, 50, 1);
+        require(limited.events.size()==1 && limited.totalEvents==result.events.size()
+                        && limited.ticksRun==result.ticksRun
+                        && java.util.Objects.equals(limited.winnerShipId,result.winnerShipId),
+                "Bounded log preserves simulation outcome/count");
+        boolean cancelled = false;
+        try {
+            Thread.currentThread().interrupt();
+            new ShipBattleEngine().simulate(attacker, defender, 2, 50, 1);
+        } catch (java.util.concurrent.CancellationException expected) { cancelled = true; }
+        finally { Thread.interrupted(); }
+        require(cancelled, "Interrupted simulation should cancel");
         require(result.events.stream().anyMatch(e -> e.type == ShipBattleEngine.EventType.DAMAGE_APPLIED
                         && e.message.contains("AP damage 5.0") && e.message.contains("target HP 95.0")),
                 "AP damage must bypass adjacent armor without applying System Damage reduction");

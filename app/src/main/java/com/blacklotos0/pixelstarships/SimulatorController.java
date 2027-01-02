@@ -47,6 +47,11 @@ final class SimulatorController {
     private Spinner ownHasCloakInput, enemyHasCloakInput;
     private EditText ownShieldPercentInput, enemyShieldPercentInput, ownHullHpInput, enemyHullHpInput, ownShieldHpInput, enemyShieldHpInput;
     private final List<JSONObject> opponentShips = new ArrayList<>();
+    private final java.util.concurrent.ExecutorService shipBattleExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private java.util.concurrent.Future<?> shipBattleTask;
+    private long shipBattleGeneration;
+    private Button shipBattleButton;
+    private boolean closed;
     private EditText crewInput;
     private EditText newCrewMemberInput;
     private LinearLayout rosterContainer;
@@ -96,9 +101,9 @@ final class SimulatorController {
         ownHullHpInput = host.addField(page, "Ваш Hull HP (если известен)", "", true);
         enemyHullHpInput = host.addField(page, "Hull HP противника (если известен)", "", true);
         armorFormulaInput = addBattleStateSpinner(page, "Броня: применять формулу сообщества?", new String[]{"Нет — не рассчитывать System Damage по броне", "Да — применять приближение сообщества"});
-        Button run = host.addButton(page, "Запустить симуляцию двух кораблей");
+        shipBattleButton = host.addButton(page, "Запустить симуляцию двух кораблей");
         refreshOpponentShips();
-        run.setOnClickListener(view -> runShipBattle());
+        shipBattleButton.setOnClickListener(view -> runShipBattle());
     }
 
     private Spinner addBattleStateSpinner(LinearLayout page,String label,String[] options) {
@@ -114,24 +119,45 @@ final class SimulatorController {
     private static Double optionalNonNegativeNumber(EditText input) {
         if(input==null || input.getText().toString().trim().isEmpty())return null;
         double value=Double.parseDouble(input.getText().toString().trim().replace(',', '.'));
-        if(value<0)throw new IllegalArgumentException("Value cannot be negative");
+        if(!Double.isFinite(value) || value<0)throw new IllegalArgumentException("Value cannot be negative");
         return value;
     }
     private static Double optionalPositiveNumber(EditText input) {
         if(input==null || input.getText().toString().trim().isEmpty())return null;
         double value=Double.parseDouble(input.getText().toString().trim().replace(',', '.'));
-        if(value<=0)throw new IllegalArgumentException("HP must be positive");
+        if(!Double.isFinite(value) || value<=0)throw new IllegalArgumentException("HP must be positive");
         return value;
     }
     private static Double battlePercent(EditText input) {
         if(input==null || input.getText().toString().trim().isEmpty())return null;
         double value=Double.parseDouble(input.getText().toString().trim().replace(',', '.'));
-        if(value<0 || value>100)throw new IllegalArgumentException("Shield percent must be 0..100");
+        if(!Double.isFinite(value) || value<0 || value>100)throw new IllegalArgumentException("Shield percent must be 0..100");
         return value;
     }
 
+    private String selectedOpponentName() {
+        int index = opponentShipSpinner == null ? -1 : opponentShipSpinner.getSelectedItemPosition();
+        return index >= 0 && index < opponentShips.size() ? opponentShips.get(index).optString("name") : null;
+    }
+    private int opponentIndex(String name) {
+        if (name == null) return -1;
+        for (int i=0;i<opponentShips.size();i++) if (name.equals(opponentShips.get(i).optString("name"))) return i;
+        return -1;
+    }
+    private void cancelShipBattle() {
+        shipBattleGeneration++;
+        if (shipBattleTask != null) shipBattleTask.cancel(true);
+        shipBattleTask = null;
+        if (shipBattleButton != null) shipBattleButton.setEnabled(!closed);
+    }
+    void close() {
+        closed = true;
+        cancelShipBattle();
+        shipBattleExecutor.shutdownNow();
+    }
     private void refreshOpponentShips() {
         if (opponentShipSpinner == null) return;
+        String selectedName = selectedOpponentName();
         opponentShips.clear();
         JSONObject own = shipSnapshotSupplier == null ? null : shipSnapshotSupplier.get();
         List<JSONObject> available = shipSnapshotsSupplier == null ? Collections.<JSONObject>emptyList() : shipSnapshotsSupplier.get();
@@ -144,21 +170,28 @@ final class SimulatorController {
         }
         if (labels.isEmpty()) labels.add("Нет второго сохранённого корабля");
         opponentShipSpinner.setAdapter(new ArrayAdapter<>(host, android.R.layout.simple_spinner_dropdown_item, labels));
+        int selected = opponentIndex(selectedName);
+        if (selected >= 0) opponentShipSpinner.setSelection(selected);
     }
 
     private void runShipBattle() {
+        if (closed || shipBattleTask != null) return;
+        String requestedOpponent = selectedOpponentName();
         JSONObject own = shipSnapshotSupplier == null ? null : shipSnapshotSupplier.get();
         if (own == null) { resultSink.accept("Не найден текущий макет первого корабля."); return; }
         refreshOpponentShips();
-        int selected = opponentShipSpinner == null ? -1 : opponentShipSpinner.getSelectedItemPosition();
-        if (selected < 0 || selected >= opponentShips.size()) { resultSink.accept("Сначала сохрани второй корабль в текущем профиле."); return; }
+        int selected = requestedOpponent == null ? (opponentShipSpinner == null ? -1 : opponentShipSpinner.getSelectedItemPosition()) : opponentIndex(requestedOpponent);
+        if (selected < 0 || selected >= opponentShips.size()) { resultSink.accept(requestedOpponent == null ? "Сначала сохрани второй корабль в текущем профиле." : "Выбранный корабль больше недоступен. Выбери соперника заново."); return; }
         int seconds;
         try { seconds = Integer.parseInt(battleDurationInput.getText().toString().trim()); }
         catch (NumberFormatException error) { resultSink.accept("Длительность боя должна быть целым числом секунд."); return; }
         if (seconds < 1 || seconds > 1800) { resultSink.accept("Длительность боя: от 1 до 1800 секунд."); return; }
         try {
-            BattleSnapshotMapper mapper = new BattleSnapshotMapper(host);
-            JSONArray activeAi = aiScriptSupplier == null ? new JSONArray() : aiScriptSupplier.get();
+            JSONArray rawAi = aiScriptSupplier == null ? null : aiScriptSupplier.get();
+            final JSONArray activeAi = rawAi == null ? null : new JSONArray(rawAi.toString());
+            final JSONObject ownSnapshot = new JSONObject(own.toString());
+            final JSONObject opponentSnapshot = new JSONObject(opponentShips.get(selected).toString());
+            final boolean useArmor = armorFormulaInput != null && armorFormulaInput.getSelectedItemPosition() == 1;
             Double ownShieldPercent = battlePercent(ownShieldPercentInput);
             Double enemyShieldPercent = battlePercent(enemyShieldPercentInput);
             Double ownShieldHp = optionalNonNegativeNumber(ownShieldHpInput);
@@ -171,43 +204,69 @@ final class SimulatorController {
                     new com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags(
                             battleTriState(specialPowerStateInput), ownShieldActive, ownCloakActive,
                             enemyShieldActive, enemyCloakActive, ownShieldPercent, enemyShieldPercent,
-                            armorFormulaInput != null && armorFormulaInput.getSelectedItemPosition() == 1,
+                            useArmor,
                             battleTriState(ownHasCloakInput), battleTriState(enemyHasCloakInput));
             Double ownHullHp = optionalPositiveNumber(ownHullHpInput);
             Double enemyHullHp = optionalPositiveNumber(enemyHullHpInput);
-            BattleSnapshotMapper.Result first = mapper.map(own, "ship-A", activeAi, ownFlags, ownHullHp,
-                    new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(ownShieldHp));
             com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags enemyFlags =
                     new com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags(
                             null, enemyShieldActive, enemyCloakActive, ownShieldActive,
                             ownCloakActive, enemyShieldPercent, ownShieldPercent,
-                            armorFormulaInput != null && armorFormulaInput.getSelectedItemPosition() == 1,
+                            useArmor,
                             battleTriState(enemyHasCloakInput), battleTriState(ownHasCloakInput));
-            BattleSnapshotMapper.Result second = mapper.map(opponentShips.get(selected), "ship-B", null, enemyFlags, enemyHullHp,
-                    new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(enemyShieldHp));
+            final String profile = activeProfile();
+            final long generation = ++shipBattleGeneration;
+            final android.content.Context context = host.getApplicationContext();
+            shipBattleButton.setEnabled(false);
+            resultSink.accept("Выполняю симуляцию двух кораблей в фоновом потоке…");
+            shipBattleTask = shipBattleExecutor.submit(() -> {
+                String message;
+                try {
+                    if (Thread.currentThread().isInterrupted()) return;
+                    BattleSnapshotMapper mapper = new BattleSnapshotMapper(context);
+                    BattleSnapshotMapper.Result first = mapper.map(ownSnapshot, "ship-A", activeAi, ownFlags, ownHullHp,
+                            new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(ownShieldHp));
+                    BattleSnapshotMapper.Result second = mapper.map(opponentSnapshot, "ship-B", null, enemyFlags, enemyHullHp,
+                            new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(enemyShieldHp));
             com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result battle =
-                    new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship, second.ship, seconds * 40, 50);
+                    new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship, second.ship, seconds * 40, 50, 80);
             StringBuilder report = new StringBuilder("БОЙ ДВУХ КОРАБЛЕЙ\n")
                     .append("AI строк первого корабля: ").append(activeAi == null ? 0 : activeAi.length()).append("; AI второго корабля не подключён.\n")
-                    .append("Armor formula: ").append(armorFormulaInput != null && armorFormulaInput.getSelectedItemPosition() == 1
+                    .append("Armor formula: ").append(useArmor
                             ? "community approximation enabled (not official)" : "disabled; armored System Damage may remain unresolved").append("\n")
                     .append("Shield regeneration: не моделируется; используется введённый current Shield HP.\n")
                     .append(first.ship.name).append(" против ").append(second.ship.name).append("\n")
                     .append("Тиков: ").append(battle.ticksRun).append(" (40 тиков/с).\n")
                     .append("Победитель: ").append(battle.winnerShipId == null ? (battle.draw ? "ничья" : "не определён (Hull HP не задан или лимит времени)" ) : battle.winnerShipId).append("\n")
-                    .append("Событий: ").append(battle.events.size()).append("\n");
+                    .append("Событий: ").append(battle.totalEvents).append("\n");
             for (String limitation : first.limitations) report.append("[Корабль A] ").append(limitation).append("\n");
             for (String limitation : second.limitations) report.append("[Корабль B] ").append(limitation).append("\n");
             for (String limitation : battle.limitations) report.append("[Бой] ").append(limitation).append("\n");
-            int shown = 0;
             for (com.blacklotos0.pixelstarships.core.ShipBattleEngine.Event event : battle.events) {
-                if (shown++ >= 80) { report.append("Остальные события скрыты в кратком отчёте.\n"); break; }
                 report.append("t=").append(event.tick).append(" ").append(event.type).append(" ")
                         .append(event.shipId).append("/").append(event.roomId).append(" → ")
                         .append(event.targetRoomId).append(": ").append(event.message).append("\n");
             }
-            resultSink.accept(report.toString());
-        } catch (Exception error) { resultSink.accept("Ошибка симуляции двух кораблей: " + error.getMessage()); }
+            if (battle.totalEvents > battle.events.size()) report.append("Остальные события скрыты в кратком отчёте.\n");
+                    message = report.toString();
+                } catch (java.util.concurrent.CancellationException cancelled) {
+                    return;
+                } catch (Exception error) {
+                    message = "Ошибка симуляции двух кораблей: " + error.getMessage();
+                }
+                final String result = message;
+                host.runOnUiThread(() -> {
+                    if (closed || generation != shipBattleGeneration || host.isFinishing() || host.isDestroyed()) return;
+                    shipBattleTask = null;
+                    shipBattleButton.setEnabled(true);
+                    if (profile.equals(activeProfile())) resultSink.accept(result);
+                });
+            });
+        } catch (Exception error) {
+            shipBattleTask = null;
+            shipBattleButton.setEnabled(!closed);
+            resultSink.accept("Ошибка симуляции двух кораблей: " + error.getMessage());
+        }
     }
 
     void addCandidateField(LinearLayout page) {
@@ -223,6 +282,7 @@ final class SimulatorController {
     }
 
     void onProfileChanged() {
+        cancelShipBattle(); opponentShips.clear(); refreshOpponentShips();
         selectedRosterNames.clear();
         if (crewInput != null) crewInput.setText("");
         if (newCrewMemberInput != null) newCrewMemberInput.setText("");

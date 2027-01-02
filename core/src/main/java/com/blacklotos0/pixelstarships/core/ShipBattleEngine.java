@@ -23,10 +23,23 @@ public final class ShipBattleEngine {
     public static final class Result {
         public final int ticksRun; public final String winnerShipId; public final boolean durationExpired;
         public final List<Event> events; public final List<String> limitations; public final boolean draw;
-        Result(int ticks,String winner,boolean durationExpired,boolean draw,List<Event> events,List<String> limitations) {
+        public final long totalEvents;
+        Result(int ticks,String winner,boolean durationExpired,boolean draw,List<Event> events,List<String> limitations,long totalEvents) {
+            this.totalEvents=totalEvents;
             this.ticksRun=ticks; this.winnerShipId=winner; this.durationExpired=durationExpired; this.draw=draw;
             this.events=Collections.unmodifiableList(new ArrayList<>(events));
             this.limitations=Collections.unmodifiableList(new ArrayList<>(limitations));
+        }
+    }
+    /** Append-only diagnostic log; the engine never consumes earlier events. */
+    private static final class EventLog extends ArrayList<Event> {
+        final int limit;
+        long total;
+        EventLog(int limit) { this.limit=limit; }
+        @Override public boolean add(Event event) {
+            total++;
+            if (size()<limit) super.add(event);
+            return true;
         }
     }
     private static final class PendingProjectile {
@@ -55,17 +68,22 @@ public final class ShipBattleEngine {
     }
 
     public Result simulate(BattleShipModel attacker,BattleShipModel defender,int durationTicks,int energyCap) {
+        return simulate(attacker,defender,durationTicks,energyCap,Integer.MAX_VALUE);
+    }
+    public Result simulate(BattleShipModel attacker,BattleShipModel defender,int durationTicks,int energyCap,int eventLimit) {
+        if (eventLimit<0) throw new IllegalArgumentException("Negative event limit");
         if (attacker==null || defender==null) throw new IllegalArgumentException("Both ship snapshots are required");
         if (attacker.id.equals(defender.id)) throw new IllegalArgumentException("Attacker and defender must be different ships");
         if (durationTicks<1 || durationTicks>40*60*30) throw new IllegalArgumentException("Battle duration must be between 1 tick and 30 minutes");
         if (energyCap<1) throw new IllegalArgumentException("Energy cap must be positive");
         RuntimeShip a=new RuntimeShip(attacker), d=new RuntimeShip(defender);
-        List<Event> events=new ArrayList<>(); List<String> limitations=new ArrayList<>();
+        EventLog events=new EventLog(eventLimit); List<String> limitations=new ArrayList<>();
         boolean[] unknown={false};
         List<PendingProjectile> projectiles=new ArrayList<>();
         Random hitRandom=new Random((attacker.id+"|"+defender.id).hashCode());
         validateShipData(a,limitations); validateShipData(d,limitations);
         for (int tick=0;tick<durationTicks;tick++) {
+            if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
             resolveProjectiles(projectiles,a,d,tick,events,hitRandom);
             executeAiRows(a,d,tick,events,unknown); executeAiRows(d,a,tick,events,unknown);
             allocateEnergy(a,energyCap,tick,events,unknown); allocateEnergy(d,energyCap,tick,events,unknown);
@@ -76,13 +94,13 @@ public final class ShipBattleEngine {
                 String winner=aDead?(dDead?null:d.source.id):(dDead?a.source.id:null);
                 boolean draw=aDead && dDead;
                 events.add(new Event(tick,"","","",EventType.BATTLE_FINISHED,draw?"Both hulls destroyed.":"Winner: "+winner));
-                return new Result(tick+1,winner,false,draw,events,limitations);
+                return new Result(tick+1,winner,false,draw,events,limitations,events.total);
             }
         }
         if (unknown[0]) limitations.add("Часть боевых механик пропущена: для них отсутствуют подтверждённые значения.");
         limitations.add("Условие победы не рассчитывается: отсутствует подтверждённая модель Hull HP и завершения боя.");
         events.add(new Event(durationTicks,"","","",EventType.BATTLE_FINISHED,"Достигнут лимит времени симуляции; победитель не определён."));
-        return new Result(durationTicks,null,true,false,events,limitations);
+        return new Result(durationTicks,null,true,false,events,limitations,events.total);
     }
 
     private static void validateShipData(RuntimeShip ship,List<String> limitations) {

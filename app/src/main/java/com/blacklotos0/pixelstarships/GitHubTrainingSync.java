@@ -5,15 +5,13 @@ import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 
+import com.blacklotos0.pixelstarships.core.TrainingOutboxPolicy;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -36,6 +34,8 @@ final class GitHubTrainingSync {
     private final Context context;
     private final File tokenFile;
     private final File queueFile;
+    private boolean syncing;
+    private long credentialGeneration;
 
     GitHubTrainingSync(Context context) {
         this.context = context.getApplicationContext();
@@ -57,12 +57,14 @@ final class GitHubTrainingSync {
         JSONObject saved = new JSONObject();
         saved.put("iv", Base64.encodeToString(iv, Base64.NO_WRAP));
         saved.put("ciphertext", Base64.encodeToString(encrypted, Base64.NO_WRAP));
-        writeFile(tokenFile, saved.toString().getBytes(StandardCharsets.UTF_8));
+        TrainingOutboxPolicy.write(tokenFile, saved.toString(), 64 * 1024);
+        credentialGeneration++;
     }
 
     synchronized void clearToken() {
         // Credential file is private to this app. The Android Keystore key is intentionally retained.
         if (tokenFile.exists()) tokenFile.delete();
+        credentialGeneration++;
     }
 
     private SecretKey getOrCreateKey() throws Exception {
@@ -80,7 +82,7 @@ final class GitHubTrainingSync {
 
     private synchronized String readToken() throws Exception {
         if (!hasToken()) throw new IllegalStateException("Сначала сохраните GitHub-токен.");
-        JSONObject saved = new JSONObject(new String(readFile(tokenFile), StandardCharsets.UTF_8));
+        JSONObject saved = new JSONObject(TrainingOutboxPolicy.read(tokenFile, 64 * 1024));
         byte[] iv = Base64.decode(saved.getString("iv"), Base64.NO_WRAP);
         byte[] encrypted = Base64.decode(saved.getString("ciphertext"), Base64.NO_WRAP);
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
@@ -99,7 +101,7 @@ final class GitHubTrainingSync {
         clean.put("rating", savedBattle.optInt("rating", 3));
         clean.put("timestamp", savedBattle.optLong("timestamp", 0));
         clean.put("record_version", savedBattle.optInt("record_version", 1));
-        if (savedBattle.has("model_context")) clean.put("model_context", savedBattle.getJSONObject("model_context"));
+        if (savedBattle.optJSONObject("model_context") != null) clean.put("model_context", savedBattle.getJSONObject("model_context"));
         String id = sha256(clean.toString());
         clean.put("record_id", id);
         JSONArray queue = readQueue();
@@ -108,13 +110,14 @@ final class GitHubTrainingSync {
             if (queued != null && id.equals(queued.optString("record_id"))) return false;
         }
         queue.put(clean);
-        writeFile(queueFile, queue.toString().getBytes(StandardCharsets.UTF_8));
+        TrainingOutboxPolicy.write(queueFile, queue.toString(), TrainingOutboxPolicy.MAX_LOCAL_BYTES);
         return true;
     }
 
     private boolean isInformative(JSONObject record) {
-        if (record.has("model_context")) {
-            double p = record.optJSONObject("model_context").optDouble("model_win_probability", -1);
+        JSONObject model = record.optJSONObject("model_context");
+        if (model != null) {
+            double p = model.optDouble("model_win_probability", -1);
             if (p >= 0 && p <= 1) {
                 double actual = record.optBoolean("won") ? 1.0 : 0.0;
                 if (Math.abs(p - actual) >= 0.30) return true;
@@ -127,24 +130,52 @@ final class GitHubTrainingSync {
     synchronized int pendingCount() { return readQueue().length(); }
 
     /** Runs on a worker thread. Successful and already-present records leave the durable outbox. */
-    synchronized String syncPending() throws Exception {
-        String token = readToken();
-        JSONArray pending = readQueue();
-        int sent = 0, remaining = 0;
-        JSONArray retry = new JSONArray();
-        for (int i=0;i<pending.length();i++) {
-            JSONObject record = pending.optJSONObject(i);
-            if (record == null) continue;
-            try {
-                uploadIfMissing(token, record);
-                sent++;
-            } catch (Exception error) {
-                retry.put(record);
-                remaining++;
-            }
+    String syncPending() throws Exception {
+        final String token;
+        final JSONArray pending;
+        final long generation;
+        synchronized (this) {
+            if (syncing) return "Синхронизация уже выполняется.";
+            token = readToken();
+            pending = readQueue();
+            generation = credentialGeneration;
+            syncing = true;
         }
-        writeFile(queueFile, retry.toString().getBytes(StandardCharsets.UTF_8));
-        return "Отправлено или уже было в GitHub: " + sent + ". Осталось в очереди: " + remaining + ".";
+        java.util.Set<String> sentIds = new java.util.HashSet<>();
+        try {
+            int attempts = 0;
+            for (int i=0; i<pending.length() && attempts<TrainingOutboxPolicy.MAX_RECORDS_PER_SYNC; i++) {
+                JSONObject record = pending.optJSONObject(i);
+                if (record == null) continue; // Preserve malformed/non-object records for recovery.
+                String id = record.optString("record_id");
+                if (!id.matches("[0-9a-f]{64}")) continue;
+                synchronized (this) {
+                    if (generation != credentialGeneration || Thread.currentThread().isInterrupted()) break;
+                }
+                attempts++;
+                try {
+                    uploadIfMissing(token, record);
+                    sentIds.add(id);
+                } catch (Exception failure) {
+                    // A network/rate-limit/credential failure must not hold up every other app task.
+                    break;
+                }
+            }
+            synchronized (this) {
+                // Re-read under lock: preserve records enqueued while networking was in progress.
+                JSONArray current = readQueue();
+                JSONArray retry = new JSONArray();
+                for (int i=0;i<current.length();i++) {
+                    JSONObject record = current.optJSONObject(i);
+                    if (record == null || !sentIds.contains(record.optString("record_id"))) retry.put(current.get(i));
+                }
+                if (!sentIds.isEmpty()) TrainingOutboxPolicy.write(queueFile, retry.toString(), TrainingOutboxPolicy.MAX_LOCAL_BYTES);
+                return "Отправлено или уже было в GitHub: " + sentIds.size()
+                        + ". Осталось в очереди: " + retry.length() + ". Повторите синхронизацию для следующей части.";
+            }
+        } finally {
+            synchronized (this) { syncing = false; }
+        }
     }
 
     private void uploadIfMissing(String token, JSONObject record) throws Exception {
@@ -162,11 +193,11 @@ final class GitHubTrainingSync {
         put.setDoOutput(true);
         put.setRequestProperty("Content-Type", "application/json; charset=utf-8");
         byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
-        try (OutputStream out = put.getOutputStream()) { out.write(bytes); }
-        status = put.getResponseCode();
-        String response = readResponse(status >= 400 ? put.getErrorStream() : put.getInputStream());
-        put.disconnect();
-        if (status != 201 && status != 200) throw new java.io.IOException("GitHub upload HTTP " + status + ": " + response);
+        try {
+            try (OutputStream out = put.getOutputStream()) { out.write(bytes); }
+            status = put.getResponseCode();
+            if (status != 201 && status != 200) throw new java.io.IOException("GitHub upload HTTP " + status);
+        } finally { put.disconnect(); }
     }
 
     private HttpURLConnection open(String path, String token, String method) throws Exception {
@@ -184,7 +215,7 @@ final class GitHubTrainingSync {
     private JSONArray readQueue() {
         if (!queueFile.isFile()) return new JSONArray();
         try {
-            return new JSONArray(new String(readFile(queueFile), StandardCharsets.UTF_8));
+            return new JSONArray(TrainingOutboxPolicy.read(queueFile, TrainingOutboxPolicy.MAX_LOCAL_BYTES));
         } catch (Exception error) {
             // Never turn a corrupt outbox into an empty queue: the next sync would
             // otherwise overwrite the only remaining copy of pending records.
@@ -198,22 +229,5 @@ final class GitHubTrainingSync {
         StringBuilder result = new StringBuilder();
         for (byte b : digest) result.append(String.format(Locale.ROOT, "%02x", b & 0xff));
         return result.toString();
-    }
-    private static void writeFile(File file, byte[] bytes) throws Exception {
-        File temp = new File(file.getParentFile(), file.getName() + ".tmp");
-        try (FileOutputStream out = new FileOutputStream(temp)) { out.write(bytes); out.getFD().sync(); }
-        if (!temp.renameTo(file)) { if (file.exists()) file.delete(); if (!temp.renameTo(file)) throw new java.io.IOException("Не удалось сохранить локальную очередь."); }
-    }
-    private static byte[] readFile(File file) throws Exception {
-        try (InputStream in = new FileInputStream(file); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[4096]; int n; while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n); return out.toByteArray();
-        }
-    }
-    private static String readResponse(InputStream input) throws Exception {
-        if (input == null) return "";
-        try (InputStream in = input; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[2048]; int n; while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
-        }
     }
 }

@@ -1,0 +1,2 @@
+# Bounded training outbox
+Eliminated delete-before-replace fallback; local writes use AtomicTextFile and capped input. Network sync processes at most three eligible records, stops on first failed transfer, and merges confirmed successes into a fresh queue under lock, preserving concurrent enqueues and malformed records. No actual GitHub training data accessed or uploaded. TrainingOutboxPolicyTest passed locally; device keystore/real network failure injection not yet exercised.

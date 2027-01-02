@@ -56,13 +56,18 @@ void fetchShipCatalog(
                             output.getFD().sync();
                         }
                         activity.runOnUiThread(() -> {
+                            int oldPosition = spinner.getSelectedItemPosition();
                             for (int i = 0; i < ships.length(); i++) {
                                 JSONObject hull = ships.optJSONObject(i);
                                 if (hull != null) upsertHull(hullItems, hullLabels, hull);
                             }
-                            spinner.setAdapter(new ArrayAdapter<>(
-                                    activity, android.R.layout.simple_spinner_dropdown_item, hullLabels
-                            ));
+                            if (spinner.getAdapter() instanceof ArrayAdapter) {
+                                ((ArrayAdapter<?>) spinner.getAdapter()).notifyDataSetChanged();
+                            } else {
+                                spinner.setAdapter(new ArrayAdapter<>(
+                                        activity, android.R.layout.simple_spinner_dropdown_item, hullLabels));
+                            }
+                            if (oldPosition >= 0 && oldPosition < hullItems.size()) spinner.setSelection(oldPosition);
                             status.setText("Список корпусов PixyShip обновлён. Макеты сохраняются локально по профилям.");
                         });
                     } catch (Exception error) {

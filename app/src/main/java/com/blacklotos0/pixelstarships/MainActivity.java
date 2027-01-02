@@ -31,7 +31,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
-import com.blacklotos0.pixelstarships.data.ai.AiCatalogRepository;
+import com.blacklotos0.pixelstarships.core.AiRuleCatalog;
 import com.blacklotos0.pixelstarships.data.ai.AiScriptAnalysisService;
 import com.blacklotos0.pixelstarships.ocr.ScreenshotOcrController;
 
@@ -123,6 +123,7 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         if (officialCrewCatalogController != null) officialCrewCatalogController.close();
         if (screenshotOcrController != null) screenshotOcrController.close();
+        if (simulatorController != null) simulatorController.close();
         executor.shutdown();
         super.onDestroy();
     }
@@ -196,14 +197,20 @@ public final class MainActivity extends Activity {
             catch (Exception ignored) { /* Keep the durable outbox for the next retry. */ }
         });
         backupManager = new PreferencesBackupManager(this);
+        TextView aiReportView = new TextView(this);
         aiEditor = new AiEditorController(this, preferences, message -> {
             if (resultView != null) resultView.setText(message);
+            aiReportView.setText("");
+            aiReportView.setVisibility(View.GONE);
         });
         roomCatalogController = new RoomCatalogController(this, executor, preferences);
         pixyShipCatalogRepository = new PixyShipCatalogRepository(this, executor);
         shipBuilderController = new ShipBuilderController(this, this, roomCatalogController,
                 pixyShipCatalogRepository, preferences, () -> {
                     aiEditor.onProfileChanged();
+                    aiReportView.setText("");
+                    aiReportView.setVisibility(View.GONE);
+                    if (resultView != null) resultView.setText("Профиль изменён. Проверьте сценарий заново.");
                     if (simulatorController != null) simulatorController.onProfileChanged();
                     if (historyController != null) historyController.onProfileChanged();
                 });
@@ -220,7 +227,15 @@ public final class MainActivity extends Activity {
         aiPage.addView(aiEditor.createView());
         historyController.addScenarioComparison(aiPage, aiEditor::scenarioDescriptors);
         Button diagnoseButton = addButton(aiPage, "Проверить сценарий ИИ");
-        diagnoseButton.setOnClickListener(view -> diagnose());
+        aiReportView.setTextIsSelectable(true);
+        aiReportView.setPadding(0, dp(8), 0, dp(8));
+        aiReportView.setVisibility(View.GONE);
+        aiPage.addView(aiReportView, new LinearLayout.LayoutParams(-1, -2));
+        diagnoseButton.setOnClickListener(view -> {
+            diagnose(aiReportView);
+            aiReportView.setVisibility(View.VISIBLE);
+            aiScroll.post(() -> aiScroll.smoothScrollTo(0, Math.max(0, aiReportView.getTop() - dp(8))));
+        });
 
         simulatorController.addCandidateField(crewPage);
         historyController.addCrewField(crewPage);
@@ -346,6 +361,9 @@ public final class MainActivity extends Activity {
 
         resultView = new TextView(this);
         resultView.setTextSize(14);
+        resultView.setMaxLines(8);
+        resultView.setVerticalScrollBarEnabled(true);
+        resultView.setMovementMethod(android.text.method.ScrollingMovementMethod.getInstance());
         resultView.setPadding(0, dp(8), 0, dp(8));
         root.addView(resultView);
         return root;
@@ -512,13 +530,21 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void diagnose() {
+    private void diagnose(TextView reportView) {
         hideKeyboard();
-        try (InputStream input = getAssets().open("ai-command-reference.json")) {
-            AiCatalogRepository.CatalogSnapshot snapshot = new AiCatalogRepository().load(input);
+        try {
+            String catalogError = aiEditor.getCatalogLoadError();
+            if (catalogError != null) throw new IllegalStateException(catalogError);
+            AiRuleCatalog catalog = aiEditor.getCatalog();
+            JSONArray script = aiEditor.currentScriptSnapshot();
+            if (script.length() == 0) {
+                reportView.setText("Сценарий пуст. Добавьте команды из встроенного каталога.");
+                resultView.setText("Нет команд для анализа.");
+                return;
+            }
             JSONArray storedHistory = historyController.getHistory();
             AiScriptAnalysisService.AnalysisReport report = new AiScriptAnalysisService().analyze(
-                    snapshot.getAnalyzerCatalog(), aiEditor.currentScriptSnapshot(), storedHistory,
+                    catalog, script, storedHistory,
                     aiEditor.activeProfileForHistory(), Collections.emptyList(), aiEditor.currentScriptKey());
             int errors = 0;
             int warnings = 0;
@@ -530,7 +556,7 @@ public final class MainActivity extends Activity {
             }
             com.blacklotos0.pixelstarships.core.BattleHistoryStats.Summary stats = report.getHistoryStats();
             StringBuilder output = new StringBuilder("Проверка сценария ИИ\n")
-                    .append("Команд: ").append(aiEditor.currentScriptSnapshot().length())
+                    .append("Команд: ").append(script.length())
                     .append(" • Условий: ").append(report.getConditionCount())
                     .append(" • Действий: ").append(report.getActionCount()).append('\n')
                     .append("Ошибок: ").append(errors).append(" • Предупреждений: ").append(warnings)
@@ -539,9 +565,11 @@ public final class MainActivity extends Activity {
             for (String finding : report.getFindings()) output.append("• ").append(finding).append('\n');
             output.append("\nИстория текущего профиля/сценария: ").append(stats.getWins())
                     .append(" побед, ").append(stats.getLosses()).append(" поражений.");
-            resultView.setText(output.toString());
+            reportView.setText(output.toString());
+            resultView.setText("Проверка завершена. Ошибок: " + errors + " • Предупреждений: " + warnings);
         } catch (Exception error) {
-            resultView.setText("Не удалось выполнить структурный анализ сценария: " + error.getMessage());
+            reportView.setText("Не удалось выполнить структурный анализ сценария: " + error.getMessage());
+            resultView.setText("Не удалось проверить сценарий. Подробности в отчёте.");
         }
     }
 

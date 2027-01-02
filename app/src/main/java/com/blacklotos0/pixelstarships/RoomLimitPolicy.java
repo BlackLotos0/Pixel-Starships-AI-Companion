@@ -49,8 +49,11 @@ final class RoomLimitPolicy {
         for (int i = 0; i < placements.length(); i++) {
             JSONObject item = placements.optJSONObject(i);
             if (item == null) continue;
-            String message = violation(placements, hullLevel, item.optString("name", ""));
-            if (message != null) return message;
+            String name = item.optString("name", "");
+            int limit = limitFor(hullLevel, name);
+            int current = count(placements, name);
+            if (limit >= 0 && current > limit) return "Лимит для «" + name + "» на корпусе Lv" + hullLevel
+                    + " превышен: " + current + "/" + limit + ".";
         }
         return null;
     }

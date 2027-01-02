@@ -8,6 +8,8 @@ import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 
+import com.blacklotos0.pixelstarships.core.ShipHullGrid;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -24,7 +26,7 @@ final class ShipLayoutView extends View {
     private JSONArray rooms = new JSONArray();
     private int columns = 10;
     private int rows = 8;
-    private String hullMask = "";
+    private ShipHullGrid hullGrid = new ShipHullGrid(10, 8, "");
     private CellListener listener;
     private RoomMoveListener moveListener;
     private int draggedRoom = -1;
@@ -71,7 +73,7 @@ final class ShipLayoutView extends View {
     void setLayout(int columns, int rows, String hullMask, JSONArray rooms) {
         this.columns = columns;
         this.rows = rows;
-        this.hullMask = hullMask == null ? "" : hullMask;
+        this.hullGrid = new ShipHullGrid(columns, rows, hullMask);
         this.rooms = rooms;
         invalidate();
     }
@@ -95,9 +97,9 @@ final class ShipLayoutView extends View {
         paint.setStyle(Paint.Style.FILL);
         for (int y = 0; y < rows; y++) {
             for (int x = 0; x < columns; x++) {
-                boolean insideHull = hullMask.length() != columns * rows
-                        || hullMask.charAt(y * columns + x) == '1';
+                boolean insideHull = hullGrid.isPlayable(x, y);
                 if (insideHull) {
+                    paint.setColor(hullGrid.isExpansionCell(x, y) ? 0xff354958 : 0xff263746);
                     canvas.drawRect(
                             left + x * cell + 1,
                             top + y * cell + 1,
@@ -126,20 +128,16 @@ final class ShipLayoutView extends View {
         }
 
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(1);
-        paint.setColor(0xff6e8799);
-        for (int x = 0; x <= columns; x++) {
-            float px = left + x * cell;
-            canvas.drawLine(px, top, px, top + rows * cell, paint);
-        }
-        for (int y = 0; y <= rows; y++) {
-            float py = top + y * cell;
-            canvas.drawLine(left, py, left + columns * cell, py, paint);
-        }
+        hullGrid.forEachEdge((x1, y1, x2, y2, boundary) -> {
+            paint.setColor(boundary ? 0xff9eb8ca : 0xff6e8799);
+            paint.setStrokeWidth(boundary ? 2f : 1f);
+            canvas.drawLine(left + x1 * cell, top + y1 * cell,
+                    left + x2 * cell, top + y2 * cell, paint);
+        });
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0xffd5e0e8);
         paint.setTextSize(12 * getResources().getDisplayMetrics().density);
-        canvas.drawText("Перетащите отсек, чтобы переместить его", 8, getHeight() - 8, paint);
+        canvas.drawText(hullGrid.hasKnownMask() ? "Перетащите отсек, чтобы переместить его" : "Свободная сетка: форма корпуса неизвестна", 8, getHeight() - 8, paint);
     }
 
     @Override
@@ -161,8 +159,8 @@ final class ShipLayoutView extends View {
         float cell = cellSize();
         float left = (getWidth() - columns * cell) / 2f + offsetX;
         float top = (getHeight() - rows * cell) / 2f + offsetY;
-        int column = (int) ((event.getX() - left) / cell);
-        int row = (int) ((event.getY() - top) / cell);
+        int column = (int) Math.floor((event.getX() - left) / cell);
+        int row = (int) Math.floor((event.getY() - top) / cell);
         switch (action) {
             case MotionEvent.ACTION_DOWN:
                 downX = event.getX();
@@ -210,8 +208,7 @@ final class ShipLayoutView extends View {
                     }
                     draggedRoom = -1;
                 } else if (!panned && listener != null && column >= 0 && column < columns && row >= 0 && row < rows) {
-                    int index = row * columns + column;
-                    if (hullMask.length() != columns * rows || hullMask.charAt(index) == '1') {
+                    if (hullGrid.isPlayable(column, row)) {
                         listener.onCellTapped(column, row);
                     }
                 }

@@ -280,12 +280,18 @@ JSONObject currentSnapshot() {
                 };
                 final String[] selectedMask = {""};
                 final int[] gridSize = {10, 8};
+                final JSONObject[] restoredGeometry = {null};
+                final boolean[] applyingSnapshot = {false};
+                final boolean[] updatingGrid = {false};
                 Runnable saveDraft = () -> {
+                    if (applyingSnapshot[0] || updatingGrid[0]) return;
                     try {
                         String draftProfile = normalizedProfile(profile.getText().toString());
                         JSONObject draft = new JSONObject();
                         draft.put("name", shipName.getText().toString());
                         draft.put("hull_key", selectedHull[0] == null ? "custom" : selectedHull[0].optString("id", "custom"));
+                        draft.put("hull_name", selectedHull[0] == null ? "" : selectedHull[0].optString("name"));
+                        draft.put("hull_level", selectedHull[0] == null ? 0 : selectedHull[0].optInt("level", 0));
                         draft.put("columns", gridSize[0]);
                         draft.put("rows", gridSize[1]);
                         draft.put("mask", selectedMask[0]);
@@ -337,12 +343,37 @@ JSONObject currentSnapshot() {
                     } catch (JSONException error) { builderStatus.setText("Не удалось повторить: " + error.getMessage()); }
                 });
                 Runnable updateGrid = () -> {
+                    if (applyingSnapshot[0] || updatingGrid[0]) return;
+                    updatingGrid[0] = true;
+                    try {
                     int hullPosition = hullsSpinner.getSelectedItemPosition();
                     selectedHull[0] = hullPosition >= 0 && hullPosition < hullItems.size()
                             ? hullItems.get(hullPosition) : hullItems.get(0);
-                    if (selectedHull[0] != null && !"custom".equals(selectedHull[0].optString("id"))) {
-                        gridSize[0] = Math.max(1, selectedHull[0].optInt("columns", 10));
-                        gridSize[1] = Math.max(1, selectedHull[0].optInt("rows", 8));
+                    String key = selectedHull[0].optString("id", "custom");
+                    JSONObject savedGeometry = restoredGeometry[0];
+                    if (savedGeometry != null && !key.equals(snapshotHullKey(savedGeometry))) {
+                        restoredGeometry[0] = null;
+                        savedGeometry = null;
+                    }
+                    if (savedGeometry != null && supportedSize(savedGeometry.optInt("columns", 0), savedGeometry.optInt("rows", 0))) {
+                        gridSize[0] = savedGeometry.optInt("columns");
+                        gridSize[1] = savedGeometry.optInt("rows");
+                        String savedMask = savedGeometry.optString("mask", "");
+                        String sourceMask = selectedHull[0].optString("mask", "");
+                        selectedMask[0] = isUsableHullMask(savedMask, gridSize[0], gridSize[1]) ? savedMask :
+                                (selectedHull[0].optInt("columns", 0) == gridSize[0]
+                                        && selectedHull[0].optInt("rows", 0) == gridSize[1]
+                                        && isUsableHullMask(sourceMask, gridSize[0], gridSize[1]) ? sourceMask : "");
+                        columns.setText(String.valueOf(gridSize[0]));
+                        rows.setText(String.valueOf(gridSize[1]));
+                        columns.setEnabled("custom".equals(key));
+                        rows.setEnabled("custom".equals(key));
+                        hullNote.setText("Геометрия сохранённого макета" + (selectedMask[0].isEmpty()
+                                ? " — форма неизвестна, свободная сетка."
+                                : " — форма известна; ограничения типов отсеков на T2 не проверены."));
+                    } else if (!"custom".equals(key) && supportedSize(selectedHull[0].optInt("columns", 0), selectedHull[0].optInt("rows", 0))) {
+                        gridSize[0] = selectedHull[0].optInt("columns");
+                        gridSize[1] = selectedHull[0].optInt("rows");
                         String hullMask = selectedHull[0].optString("mask", "");
                         selectedMask[0] = isUsableHullMask(hullMask, gridSize[0], gridSize[1])
                                 ? hullMask : "";
@@ -354,7 +385,7 @@ JSONObject currentSnapshot() {
                                 + ", уровень " + selectedHull[0].optInt("level", 1)
                                 + (selectedMask[0].isEmpty()
                                 ? ". Достоверная маска корпуса отсутствует — используется сетка без проверки формы."
-                                : ". Отсеки вне формы корпуса будут заблокированы."));
+                                : ". Отсеки вне формы блокируются; ограничения типов отсеков на T2 не проверены."));
                     } else {
                         columns.setEnabled(true);
                         rows.setEnabled(true);
@@ -365,6 +396,7 @@ JSONObject currentSnapshot() {
                     }
                     grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
                     updateRoomLimitStatus.run();
+                    } finally { updatingGrid[0] = false; }
                     saveDraft.run();
                 };
                 hullsSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
@@ -384,7 +416,8 @@ JSONObject currentSnapshot() {
 
                     @Override
                     public void onTextChanged(CharSequence value, int start, int before, int count) {
-                        if (hullsSpinner.getSelectedItemPosition() == 0) {
+                        if (!applyingSnapshot[0] && !updatingGrid[0] && hullsSpinner.getSelectedItemPosition() == 0) {
+                            restoredGeometry[0] = null;
                             updateGrid.run();
                         }
                     }
@@ -396,9 +429,13 @@ JSONObject currentSnapshot() {
                 columns.addTextChangedListener(customSizeWatcher);
                 rows.addTextChangedListener(customSizeWatcher);
                 if (draftToRestore != null) {
-                    hullsSpinner.setSelection(findHullPositionByKey(hullItems, draftToRestore.optString("hull_key", "custom")));
-                    String draftMask = draftToRestore.optString("mask", "");
-                    if (isUsableHullMask(draftMask, gridSize[0], gridSize[1])) selectedMask[0] = draftMask;
+                    applyingSnapshot[0] = true;
+                    try {
+                        restoredGeometry[0] = draftToRestore;
+                        int index = restoreHullPosition(hullItems, hullLabels, draftToRestore);
+                        ((ArrayAdapter<?>) hullsSpinner.getAdapter()).notifyDataSetChanged();
+                        hullsSpinner.setSelection(index);
+                    } finally { applyingSnapshot[0] = false; }
                 }
                 updateGrid.run();
                 updateRoomLimitStatus.run();
@@ -645,21 +682,19 @@ JSONObject currentSnapshot() {
                     preferences.putString(PROFILE_PREFERENCES, "active_profile", profileName);
                     preferences.putString(PROFILE_PREFERENCES, preferences.profileKey(profileName, "active_ship_name"), ship);
                     pushUndo.run();
-                    shipName.setText(saved.optString("name"));
-                    int hullId = saved.optInt("hull_id", -1);
-                    int hullIndex = findHullPosition(hullItems, hullId);
-                    hullsSpinner.setSelection(hullIndex);
-                    columns.setText(String.valueOf(saved.optInt("columns", 10)));
-                    rows.setText(String.valueOf(saved.optInt("rows", 8)));
-                    placements[0] = copyArray(saved.optJSONArray("rooms"));
-                    resolveLegacyPlacementDimensions(placements[0], roomItems);
-                    gridSize[0] = Math.max(1, saved.optInt("columns", 10));
-                    gridSize[1] = Math.max(1, saved.optInt("rows", 8));
-                    String savedMask = saved.optString("mask", "");
-                    selectedMask[0] = isUsableHullMask(savedMask, gridSize[0], gridSize[1])
-                            ? savedMask : "";
-                    grid.setLayout(gridSize[0], gridSize[1], selectedMask[0], placements[0]);
-                    saveDraft.run();
+                    applyingSnapshot[0] = true;
+                    try {
+                        restoredGeometry[0] = saved;
+                        shipName.setText(saved.optString("name"));
+                        int index = restoreHullPosition(hullItems, hullLabels, saved);
+                        ((ArrayAdapter<?>) hullsSpinner.getAdapter()).notifyDataSetChanged();
+                        hullsSpinner.setSelection(index);
+                        columns.setText(String.valueOf(saved.optInt("columns", 10)));
+                        rows.setText(String.valueOf(saved.optInt("rows", 8)));
+                        placements[0] = copyArray(saved.optJSONArray("rooms"));
+                        resolveLegacyPlacementDimensions(placements[0], roomItems);
+                    } finally { applyingSnapshot[0] = false; }
+                    updateGrid.run();
                     onProfileChanged.run();
                     builderStatus.setText("Загружен макет из профиля «" + profileName + "».");
                 });
@@ -700,6 +735,8 @@ JSONObject currentSnapshot() {
                     try {
                         saved.put("name", name);
                         saved.put("hull_id", hullId);
+                        saved.put("hull_key", hull == null ? "custom" : hull.optString("id", "custom"));
+                        saved.put("hull_level", hull == null ? 0 : hull.optInt("level", 0));
                         saved.put("hull_name", hull == null ? "Свободная сетка" : hull.optString("name"));
                         saved.put("columns", gridSize[0]);
                         saved.put("rows", gridSize[1]);
@@ -847,7 +884,7 @@ private static boolean isUsableHullMask(String mask, int columns, int rows) {
 private static int parseBoundedDimension(EditText input, int fallback) {
                 try {
                     int value = Integer.parseInt(input.getText().toString().trim());
-                    return Math.max(1, Math.min(30, value));
+                    return Math.max(1, Math.min(100, value));
                 } catch (NumberFormatException ignored) {
                     return fallback;
                 }
@@ -954,6 +991,30 @@ private static List<Integer> availableRoomLevels(JSONObject room) {
                      new AlertDialog.Builder(activity).setTitle("Энергобаланс корабля").setMessage(message.toString()).setPositiveButton("Закрыть", null).show();
                  } catch (Exception error) { status.setText("Не удалось рассчитать энергобаланс: " + error.getMessage()); }
      }
+
+private static String snapshotHullKey(JSONObject snapshot) {
+    String key = snapshot.optString("hull_key", snapshot.optString("hull_id", "custom")).trim();
+    return key.isEmpty() || "-1".equals(key) ? "custom" : key;
+}
+
+private static boolean supportedSize(int c, int r) { return c >= 1 && c <= 100 && r >= 1 && r <= 100; }
+
+private static int restoreHullPosition(List<JSONObject> hulls, List<String> labels, JSONObject snapshot) {
+    String key = snapshotHullKey(snapshot);
+    int position = findHullPositionByKey(hulls, key);
+    if (position > 0 || "custom".equals(key)) return position;
+    try {
+        JSONObject unavailable = new JSONObject();
+        unavailable.put("id", key);
+        unavailable.put("name", snapshot.optString("hull_name", "Сохранённый корпус"));
+        unavailable.put("level", snapshot.optInt("hull_level", 0));
+        unavailable.put("columns", snapshot.optInt("columns", 0));
+        unavailable.put("rows", snapshot.optInt("rows", 0));
+        unavailable.put("mask", snapshot.optString("mask", ""));
+        upsertHull(hulls, labels, unavailable);
+        return findHullPositionByKey(hulls, key);
+    } catch (JSONException error) { return 0; }
+}
 
 private static int findHullPositionByKey(List<JSONObject> hulls, String key) {
                  for (int i = 0; i < hulls.size(); i++) {
