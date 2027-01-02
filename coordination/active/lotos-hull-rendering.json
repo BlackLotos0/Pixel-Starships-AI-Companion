@@ -1,7 +1,7 @@
 {
   "id": "lotos-hull-rendering",
   "title": "Render verified hull silhouette and reject outside-cell taps",
-  "goal": "Correct full-rectangle grid painting in ShipLayoutView for a valid nonrectangular hull mask; retain explicit free-grid fallback rather than inventing game hull datasets. Official and live PixyShip catalogue masks use 0/1/2; handle tier-2 cells as occupied and preserve saved hull selection on refresh/restore in integration-only hunks; existing offline-catalog claim is not modified or merged.",
+  "goal": "Correct full-rectangle grid painting in ShipLayoutView for a valid nonrectangular hull mask; retain explicit free-grid fallback rather than inventing game hull datasets. Official and live PixyShip catalogue masks use 0/1/2; handle tier-2 cells as occupied and preserve saved hull selection on refresh/restore in integration-only hunks; existing offline-catalog claim is not modified or merged. Fix false rejection when a saved layout is exactly at a known room cap.",
   "paths": [
     "coordination/active/lotos-hull-rendering.json",
     "app/src/main/java/com/blacklotos0/pixelstarships/ShipLayoutView.java",
@@ -10,7 +10,9 @@
     "coordination/reports/lotos-hull-rendering.md",
     "core/src/main/java/com/blacklotos0/pixelstarships/core/ShipPlacementValidator.java",
     "app/src/main/java/com/blacklotos0/pixelstarships/ShipBuilderController.java",
-    "app/src/main/java/com/blacklotos0/pixelstarships/PixyShipCatalogRepository.java"
+    "app/src/main/java/com/blacklotos0/pixelstarships/PixyShipCatalogRepository.java",
+    "app/src/main/java/com/blacklotos0/pixelstarships/RoomLimitPolicy.java",
+    "app/src/test/java/com/blacklotos0/pixelstarships/RoomLimitPolicyTest.java"
   ],
   "exclusive_actions": [],
   "status": "active"
