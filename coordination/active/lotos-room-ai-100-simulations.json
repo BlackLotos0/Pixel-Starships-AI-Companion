@@ -11,7 +11,8 @@
     "app/src/main/java/com/blacklotos0/pixelstarships/data/ai/RoomAiSimulationSearch.java",
     "app/src/test/java/com/blacklotos0/pixelstarships/data/ai/RoomAiSimulationSearchTest.java",
     ".github/scripts/android-functional-smoke.py",
-    "coordination/reports/lotos-room-ai-100-simulations.md"
+    "coordination/reports/lotos-room-ai-100-simulations.md",
+    "app/src/test/java/com/blacklotos0/pixelstarships/RoomAiBattleSearchTest.java"
   ],
   "exclusive_actions": [],
   "status": "active"
