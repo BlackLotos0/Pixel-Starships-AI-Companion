@@ -1,5 +1,6 @@
 package com.blacklotos0.pixelstarships.data.ai;
 
+import com.blacklotos0.pixelstarships.RoomEnergyEvidence;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -65,11 +66,18 @@ public final class ShipAiPlanner {
             String name=r==null?"":r.optString("name","").trim();int level=r==null?0:r.optInt("level",0);
             if(name.isEmpty()||level<1){u++;invalid++;continue;}
             String k=key(name,level);Energy e=conflicted.contains(k)?null:indexed.get(k);
+            try{
+                RoomEnergyEvidence measured=RoomEnergyEvidence.read(r,e==null?null:e.role);
+                if(measured!=null)e=new Energy(measured.power,measured.role,"Параметр экземпляра, введён вручную");
+            }catch(IllegalArgumentException bad){e=null;}
             if(e==null)u++;else if("generator".equals(e.role))g+=e.power;else d+=e.power;
             RoomGroup old=byGroup.get(k);
             String type=r.optString("type","").trim();
             if(old!=null&&!old.type.equals(type))type="";
-            byGroup.put(k,new RoomGroup(old==null?name:old.name,type,level,old==null?1:old.instances+1,e));
+            Energy groupEnergy=e;
+            if(old!=null&&(old.maxPower==null||e==null||old.maxPower!=e.power||!old.energyRole.equals(e.role)))groupEnergy=null;
+            else if(old!=null&&!old.source.equals(e.source))groupEnergy=new Energy(e.power,e.role,"Разные источники, одинаковая мощность");
+            byGroup.put(k,new RoomGroup(old==null?name:old.name,type,level,old==null?1:old.instances+1,groupEnergy));
             String instance=r.optString("instance_id","");
             if(RoomIdentity.valid(layout)&&RoomIdentity.valid(instance)&&counts.getOrDefault(instance,0)==1)
                 individual.add(new RoomGroup(name,r.optString("type",""),level,1,e,layout,instance,r.optInt("x",-1),r.optInt("y",-1)));

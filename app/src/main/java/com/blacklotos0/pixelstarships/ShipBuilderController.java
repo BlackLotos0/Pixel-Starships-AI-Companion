@@ -464,7 +464,19 @@ JSONObject currentSnapshot() {
                         settings.setOrientation(LinearLayout.VERTICAL);
                         settings.setPadding(host.dp(20), host.dp(8), host.dp(20), host.dp(4));
                         EditText power = new EditText(activity); power.setSingleLine(true); power.setInputType(InputType.TYPE_CLASS_NUMBER);
-                        power.setHint("Power 0–6 (пусто = неизвестно)"); power.setText(existingRoom.has("power") ? String.valueOf(existingRoom.optInt("power")) : ""); settings.addView(power);
+                        power.setHint("Запрошенный Power (пусто = неизвестно)"); power.setText(existingRoom.has("power") ? String.valueOf(existingRoom.optInt("power")) : ""); settings.addView(power);
+                        Spinner energyRole=new Spinner(activity);
+                        energyRole.setAdapter(new ArrayAdapter<>(activity,android.R.layout.simple_spinner_dropdown_item,
+                            new String[]{"Мощность из каталога","Измеренное максимальное потребление","Измеренная генерация реактора"}));
+                        EditText nominalPower=new EditText(activity);nominalPower.setSingleLine(true);nominalPower.setInputType(InputType.TYPE_CLASS_NUMBER);
+                        nominalPower.setHint("Измеренная мощность 0–50, на этом уровне");
+                        JSONObject priorEnergy=existingRoom.optJSONObject(RoomEnergyEvidence.KEY);
+                        if(priorEnergy!=null){
+                            String priorRole=priorEnergy.optString("role","");
+                            energyRole.setSelection("consumer".equals(priorRole)?1:"generator".equals(priorRole)?2:0);
+                            nominalPower.setText(priorEnergy.optString("power",""));
+                        }
+                        settings.addView(energyRole);settings.addView(nominalPower);
                         EditText priority = new EditText(activity); priority.setSingleLine(true); priority.setInputType(InputType.TYPE_CLASS_NUMBER);
                         priority.setHint("Priority 1–50 (пусто = неизвестно)"); priority.setText(existingRoom.has("priority") ? String.valueOf(existingRoom.optInt("priority")) : ""); settings.addView(priority);
                         EditText hp = new EditText(activity); hp.setSingleLine(true); hp.setInputType(InputType.TYPE_CLASS_NUMBER);
@@ -575,7 +587,11 @@ JSONObject currentSnapshot() {
                                         String travelValue = travel.getText().toString().trim(), hitValue = hitChance.getText().toString().trim();
                                         String reloadValue = reload.getText().toString().trim(), coolingValue = cooling.getText().toString().trim();
                                         String initialReloadValue = initialReload.getText().toString().trim();
-                                        if (!powerValue.isEmpty() && (Integer.parseInt(powerValue) < 0 || Integer.parseInt(powerValue) > 6)) throw new IllegalArgumentException("Power должен быть от 0 до 6.");
+                                        int energySelection=energyRole.getSelectedItemPosition();
+                                        String manualRole=energySelection==1?"consumer":energySelection==2?"generator":"";
+                                        JSONObject manualEnergy=energySelection==0?null:RoomEnergyEvidence.create(existingRoom,manualRole,nominalPower.getText().toString().trim());
+                                        if (!powerValue.isEmpty() && (Integer.parseInt(powerValue) < 0 || Integer.parseInt(powerValue) > RoomEnergyEvidence.MAX_INPUT)) throw new IllegalArgumentException("Power должен быть от 0 до 50.");
+                                        if(manualEnergy!=null&&"consumer".equals(manualRole)&&!powerValue.isEmpty()&&Integer.parseInt(powerValue)>manualEnergy.getInt("power"))throw new IllegalArgumentException("Запрошенная мощность больше измеренного максимума.");
                                         if (!priorityValue.isEmpty() && (Integer.parseInt(priorityValue) < 1 || Integer.parseInt(priorityValue) > 50)) throw new IllegalArgumentException("Priority должен быть от 1 до 50.");
                                         if (!hpValue.isEmpty() && Integer.parseInt(hpValue) < 0) throw new IllegalArgumentException("HP не может быть отрицательным.");
                                         if (!maxHpValue.isEmpty() && Integer.parseInt(maxHpValue) <= 0) throw new IllegalArgumentException("Max HP должен быть положительным.");
@@ -632,6 +648,7 @@ JSONObject currentSnapshot() {
                                         if (!hitValue.isEmpty() && (Double.parseDouble(hitValue.replace(',', '.')) < 0 || Double.parseDouble(hitValue.replace(',', '.')) > 1)) throw new IllegalArgumentException("Вероятность попадания должна быть от 0 до 1.");
                                         pushUndo.run();
                                         if (powerValue.isEmpty()) existingRoom.remove("power"); else existingRoom.put("power", Integer.parseInt(powerValue));
+                                        if(manualEnergy==null)existingRoom.remove(RoomEnergyEvidence.KEY);else existingRoom.put(RoomEnergyEvidence.KEY,manualEnergy);
                                         if (priorityValue.isEmpty()) existingRoom.remove("priority"); else existingRoom.put("priority", Integer.parseInt(priorityValue));
                                         if (hpValue.isEmpty()) existingRoom.remove("hp"); else existingRoom.put("hp", Integer.parseInt(hpValue));
                                         if (maxHpValue.isEmpty()) existingRoom.remove("max_hp"); else existingRoom.put("max_hp", Integer.parseInt(maxHpValue));

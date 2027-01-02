@@ -60,15 +60,23 @@ final class BattleSnapshotMapper {
                 item.optDouble("shield_capacity_contribution",-1)==1&&item.optDouble("shield_restore_per_cycle",-1)==0&&
                 item.has("shield_capacity_needs_power")&&!item.optBoolean("shield_capacity_needs_power",true);
             Energy known=energy.get(key(name,level));
-            Integer generator=known!=null && "generator".equalsIgnoreCase(known.role)?known.power:null;
-            int maxPower=(armorPlacement||passiveShield)?0:(known!=null && "consumer".equalsIgnoreCase(known.role)?known.power:-1);
+            RoomEnergyEvidence measured=null; boolean invalidOverride=false;
+            if(!armorPlacement&&!passiveShield){
+                try{measured=RoomEnergyEvidence.read(item,known==null?null:known.role);}
+                catch(IllegalArgumentException bad){invalidOverride=true;limitations.add(name+" Lv"+level+": "+bad.getMessage());}
+            }
+            String role=measured!=null?measured.role:known!=null&&!invalidOverride?known.role:"";
+            Integer nominal=measured!=null?Integer.valueOf(measured.power):known!=null&&!invalidOverride?Integer.valueOf(known.power):null;
+            Integer generator="generator".equalsIgnoreCase(role)?nominal:null;
+            int maxPower=(armorPlacement||passiveShield)?0:("consumer".equalsIgnoreCase(role)&&nominal!=null?nominal:-1);
             int requested=(armorPlacement||passiveShield)?0:(item.has("power")?item.optInt("power",-1):-1);
             int priority=(armorPlacement||passiveShield)?50:(item.has("priority")?item.optInt("priority",0):0);
             Integer hp=item.has("hp") && item.optInt("hp",-1)>=0?item.optInt("hp"):null;
             Integer maxHp=item.has("max_hp") && item.optInt("max_hp",0)>0?item.optInt("max_hp"):null;
             if(hp!=null && maxHp==null)limitations.add(name+": max HP not supplied; room HP percentage Conditions are unknown.");
-            if (known==null && !armorPlacement&&!passiveShield) limitations.add(name+" Lv"+level+": exact energy record отсутствует.");
-            else if (known!=null && known.source!=null && !known.source.toLowerCase(Locale.ROOT).contains("user"))
+            if(measured!=null)limitations.add(name+" Lv"+level+": мощность задана вручную для этого экземпляра (не проверена игрой автоматически).");
+            else if (known==null && !armorPlacement&&!passiveShield) limitations.add(name+" Lv"+level+": exact energy record отсутствует.");
+            else if (known!=null && !invalidOverride && known.source!=null && !known.source.toLowerCase(Locale.ROOT).contains("user"))
                 limitations.add(name+" Lv"+level+": energy record source="+known.source+" (third-party catalogue, verify in-game).");
             if (!armorPlacement&&!passiveShield && generator==null && (requested<0 || priority<1 || priority>50)) limitations.add(name+" Lv"+level+": фактические Power/Priority не заданы (Power="+requested+", Priority="+priority+").");
             Timer timer=timers.get(name.toLowerCase(Locale.ROOT));
