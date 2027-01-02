@@ -14,6 +14,18 @@ import java.util.Random;
 public final class ShipBattleEngine {
     public static final int TICKS_PER_SECOND=40;
     public enum EventType { AI_ROW_EXECUTED, AI_ROW_SKIPPED, AI_ROW_UNKNOWN, AI_ROW_UNSUPPORTED, ENERGY_ALLOCATED, ENERGY_UNCERTAIN, POWER_STARVED, WEAPON_READY, WEAPON_FIRED, PROJECTILE_HIT, PROJECTILE_MISSED, SHIELD_DAMAGE, DAMAGE_APPLIED, ROOM_DESTROYED, UNSUPPORTED_MECHANIC, BATTLE_FINISHED }
+    /** Explicit estimates only; the owner has not confirmed the amount or percentage convention. */
+    public enum MissileEvasion {
+        UNKNOWN, POINTS_5, POINTS_6, RELATIVE_5, RELATIVE_6;
+        public Double chance(double initial,int hits){
+            if(!Double.isFinite(initial)||initial<0||initial>1||hits<0)return null;
+            if(hits==0)return initial;
+            if(this==UNKNOWN)return null;
+            double drop=this==POINTS_5||this==RELATIVE_5?0.05:0.06;
+            if(this==POINTS_5||this==POINTS_6)return Math.min(1,initial+hits*drop);
+            return Math.min(1,1-(1-initial)*Math.pow(1-drop,hits));
+        }
+    }
     public static final class Event {
         public final int tick; public final String shipId,roomId,targetRoomId,message; public final EventType type;
         Event(int tick,String shipId,String roomId,String targetRoomId,EventType type,String message) {
@@ -120,12 +132,15 @@ public final class ShipBattleEngine {
         public final String label;
         public final int aiRows;
         public final long executed,skipped,unknown,powerStarved;
-        public final Double remainingHp;
+        public final Double remainingHp,remainingReloadTicks;
+        public final Integer coolingTicks;
         public final Integer requestedPower,plannedPower,allocatedPower,priority;
         public final boolean emergencyCut;
         private RoomMetrics(RuntimeRoom room,long[] counts,boolean allocationKnown){
             label=room.source.name+" Lv"+room.source.level+" ("+room.source.x+","+room.source.y+")";
             aiRows=room.source.aiRows.size();remainingHp=ShipMetrics.knownHp(room.hp);
+            remainingReloadTicks=room.source.weapon==null||room.reload<0?null:room.reload;
+            coolingTicks=room.source.weapon==null?null:room.cooldown;
             priority=room.source.generatorOutput==null&&room.source.priority>=1&&room.source.priority<=50?room.source.priority:null;
             requestedPower=room.source.generatorOutput==null&&room.requestedPower>=0?room.requestedPower:null;
             plannedPower=room.source.generatorOutput==null&&room.plannedPower>=0?room.plannedPower:null;
@@ -197,11 +212,11 @@ public final class ShipBattleEngine {
     }
     private static final class PendingProjectile {
         final String attackerShipId,sourceRoomId,targetRoomId; final int impactTick; final Double damage,hullDamage,shieldDamage,apDamage;
-        final double hitChance; final boolean bypassShield;
+        final double hitChance; final boolean bypassShield,explicitDroneAttack,explicitMissileAttack;
         PendingProjectile(String a,String s,String t,int impact,Double damage,Double apDamage,Double hullDamage,Double shieldDamage,
-                          boolean bypassShield,double chance) {
+                          boolean bypassShield,double chance,boolean explicitDroneAttack,boolean explicitMissileAttack) {
             attackerShipId=a;sourceRoomId=s;targetRoomId=t;impactTick=impact;this.damage=damage;this.apDamage=apDamage;
-            this.hullDamage=hullDamage;this.shieldDamage=shieldDamage;this.bypassShield=bypassShield;hitChance=chance;
+            this.hullDamage=hullDamage;this.shieldDamage=shieldDamage;this.bypassShield=bypassShield;hitChance=chance;this.explicitDroneAttack=explicitDroneAttack;this.explicitMissileAttack=explicitMissileAttack;
         }
     }
     private static final class RuntimeRoom {
@@ -216,8 +231,8 @@ public final class ShipBattleEngine {
         Boolean specialPowerAvailable; boolean energyStateKnown=true,allocationHistoryUncertain,emergencyThisTick; double hullHp,shieldHp;
         Long knownGeneration,knownDemand,knownPlannedDemand;
         final EnergyManager.Mode mode;
-        final int energyCap;final boolean economyHypothesis;final EnergyManager.Strategy strategy;
-        RuntimeShip(BattleShipModel ship,EnergyManager.Mode mode,int energyCap,boolean economyHypothesis,EnergyManager.Strategy strategy) { source=ship;this.strategy=java.util.Objects.requireNonNull(strategy);this.mode=mode;this.energyCap=energyCap;this.economyHypothesis=economyHypothesis;specialPowerAvailable=ship.flags.specialPowerAvailable;
+        final int energyCap;final boolean economyHypothesis;final EnergyManager.Strategy strategy;final MissileEvasion missileEvasion;int missileHits;
+        RuntimeShip(BattleShipModel ship,EnergyManager.Mode mode,int energyCap,boolean economyHypothesis,EnergyManager.Strategy strategy,MissileEvasion missileEvasion) { source=ship;this.strategy=java.util.Objects.requireNonNull(strategy);this.missileEvasion=java.util.Objects.requireNonNull(missileEvasion);this.mode=mode;this.energyCap=energyCap;this.economyHypothesis=economyHypothesis;specialPowerAvailable=ship.flags.specialPowerAvailable;
             hullHp=ship.hullHp==null?-1.0:ship.hullHp.doubleValue();
             shieldHp=ship.shield==null || ship.shield.currentHp==null?-1.0:ship.shield.currentHp.doubleValue();
             for (BattleShipModel.Room room:ship.rooms) rooms.put(room.id,new RuntimeRoom(room)); }
@@ -227,7 +242,7 @@ public final class ShipBattleEngine {
         return simulate(attacker,defender,durationTicks,energyCap,Integer.MAX_VALUE);
     }
     public Result simulate(BattleShipModel attacker,BattleShipModel defender,int durationTicks,int energyCap,int eventLimit) {
-        return simulate(attacker,defender,durationTicks,energyCap,eventLimit,EnergyManager.Mode.LEGACY_NOMINAL,false,EnergyManager.Strategy.PRIORITY,EnergyManager.Strategy.PRIORITY);
+        return simulate(attacker,defender,durationTicks,energyCap,eventLimit,EnergyManager.Mode.LEGACY_NOMINAL,false,EnergyManager.Strategy.PRIORITY,EnergyManager.Strategy.PRIORITY,MissileEvasion.UNKNOWN);
     }
     /** Current PSS1 cap; explicitly isolated sandbox may explore values beyond it. */
     public Result simulate(BattleShipModel attacker,BattleShipModel defender,int durationTicks,int eventLimit,EnergyManager.Mode mode) {
@@ -240,24 +255,28 @@ public final class ShipBattleEngine {
         return simulate(attacker,defender,durationTicks,eventLimit,mode,uncappedHypothesis,economyHypothesis,EnergyManager.Strategy.PRIORITY,EnergyManager.Strategy.PRIORITY);
     }
     public Result simulate(BattleShipModel attacker,BattleShipModel defender,int durationTicks,int eventLimit,EnergyManager.Mode mode,boolean uncappedHypothesis,boolean economyHypothesis,EnergyManager.Strategy attackerStrategy,EnergyManager.Strategy defenderStrategy) {
+        return simulate(attacker,defender,durationTicks,eventLimit,mode,uncappedHypothesis,economyHypothesis,attackerStrategy,defenderStrategy,MissileEvasion.UNKNOWN);
+    }
+    public Result simulate(BattleShipModel attacker,BattleShipModel defender,int durationTicks,int eventLimit,EnergyManager.Mode mode,boolean uncappedHypothesis,boolean economyHypothesis,EnergyManager.Strategy attackerStrategy,EnergyManager.Strategy defenderStrategy,MissileEvasion missileEvasion) {
         if(mode==null||mode==EnergyManager.Mode.LEGACY_NOMINAL)throw new IllegalArgumentException("Select a current energy policy");
         if(uncappedHypothesis&&mode!=EnergyManager.Mode.LINEAR_HYPOTHESIS)
             throw new IllegalArgumentException("Only explicit sandbox hypothesis can exceed current game cap");
-        return simulate(attacker,defender,durationTicks,uncappedHypothesis?Integer.MAX_VALUE:EnergyManager.CURRENT_GAME_CAP,eventLimit,mode,economyHypothesis,attackerStrategy,defenderStrategy);
+        return simulate(attacker,defender,durationTicks,uncappedHypothesis?Integer.MAX_VALUE:EnergyManager.CURRENT_GAME_CAP,eventLimit,mode,economyHypothesis,attackerStrategy,defenderStrategy,missileEvasion);
     }
-    private Result simulate(BattleShipModel attacker,BattleShipModel defender,int durationTicks,int energyCap,int eventLimit,EnergyManager.Mode mode,boolean economyHypothesis,EnergyManager.Strategy attackerStrategy,EnergyManager.Strategy defenderStrategy) {
+    private Result simulate(BattleShipModel attacker,BattleShipModel defender,int durationTicks,int energyCap,int eventLimit,EnergyManager.Mode mode,boolean economyHypothesis,EnergyManager.Strategy attackerStrategy,EnergyManager.Strategy defenderStrategy,MissileEvasion missileEvasion) {
         if (eventLimit<0) throw new IllegalArgumentException("Negative event limit");
         if (attacker==null || defender==null) throw new IllegalArgumentException("Both ship snapshots are required");
         if (attacker.id.equals(defender.id)) throw new IllegalArgumentException("Attacker and defender must be different ships");
         if (durationTicks<1 || durationTicks>40*60*30) throw new IllegalArgumentException("Battle duration must be between 1 tick and 30 minutes");
         if (energyCap<1) throw new IllegalArgumentException("Energy cap must be positive");
-        RuntimeShip a=new RuntimeShip(attacker,mode,energyCap,economyHypothesis,attackerStrategy), d=new RuntimeShip(defender,mode,energyCap,economyHypothesis,defenderStrategy);
+        RuntimeShip a=new RuntimeShip(attacker,mode,energyCap,economyHypothesis,attackerStrategy,missileEvasion), d=new RuntimeShip(defender,mode,energyCap,economyHypothesis,defenderStrategy,missileEvasion);
         EventLog events=new EventLog(eventLimit,attacker.id,defender.id); List<String> limitations=new ArrayList<>();
         events.attackerMetrics.stride=events.defenderMetrics.stride=Math.max(1,(durationTicks+63)/64);
         if(mode==EnergyManager.Mode.LINEAR_HYPOTHESIS)
             limitations.add("Explicit linear hypothesis for reactor health and partial-power reload; not measured game formulas.");
         if(mode!=EnergyManager.Mode.LEGACY_NOMINAL&&energyCap>EnergyManager.CURRENT_GAME_CAP)
             limitations.add("Uncapped sandbox: exceeds current PSS1 50-power limit; not a current-game simulation.");
+        if(missileEvasion!=MissileEvasion.UNKNOWN)limitations.add("Explicit missile evasion-loss hypothesis: "+missileEvasion+"; not a measured game formula.");
         if(economyHypothesis)limitations.add("Explicit economy coordinator hypothesis: temporary reductions to AI requests, not actual game AI or saved script changes.");
         boolean[] unknown={false};
         List<PendingProjectile> projectiles=new ArrayList<>();
@@ -319,18 +338,23 @@ public final class ShipBattleEngine {
             PendingProjectile projectile=iterator.next(); if(projectile.impactTick>tick)continue;
             RuntimeShip defender=projectile.attackerShipId.equals(a.source.id)?b:a;
             RuntimeRoom target=defender.rooms.get(projectile.targetRoomId);
-            if(Boolean.TRUE.equals(defender.source.flags.ownCloakActive)) {
+            Double chance=projectile.explicitMissileAttack?defender.missileEvasion.chance(projectile.hitChance,defender.missileHits):Double.valueOf(projectile.hitChance);
+            if(!projectile.explicitDroneAttack&&Boolean.TRUE.equals(defender.source.flags.ownCloakActive)) {
                 events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
                         EventType.PROJECTILE_MISSED,"Active ship Cloak caused the incoming projectile to miss."));
-            } else if(defender.source.flags.ownCloakActive==null && !Boolean.FALSE.equals(defender.source.flags.ownHasCloak)) {
+            } else if(!projectile.explicitDroneAttack&&defender.source.flags.ownCloakActive==null && !Boolean.FALSE.equals(defender.source.flags.ownHasCloak)) {
                 events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
                         EventType.UNSUPPORTED_MECHANIC,"Projectile impact unresolved: defender Cloak presence/activity is unknown."));
-            } else if(random.nextDouble()>projectile.hitChance) {
+            } else if(chance==null){
+                events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
+                    EventType.UNSUPPORTED_MECHANIC,"Missile hit probability unresolved after earlier hit: evasion loss amount is not confirmed."));
+            } else if(random.nextDouble()>chance) {
                 events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
                         EventType.PROJECTILE_MISSED,"Projectile missed using the supplied hit chance."));
             } else {
                 events.add(new Event(tick,projectile.attackerShipId,projectile.sourceRoomId,projectile.targetRoomId,
                         EventType.PROJECTILE_HIT,"Projectile reached the ship."));
+                if(projectile.explicitMissileAttack)defender.missileHits++;
                 Boolean shieldActive=defender.source.flags.ownShieldActive;
                 if(defender.shieldHp>=0)shieldActive=defender.shieldHp>0;
                 else if(shieldActive==null&&defender.source.flags.ownShieldPercent!=null)
@@ -741,6 +765,19 @@ public final class ShipBattleEngine {
                 "Partial known-only energy allocation completed; unresolved consumers may change actual Priority allocation. Weapon firing remains blocked."));
     }
 
+    /** A model unit explicitly marked Drone or Craft, not an inferred hangar projectile. */
+    private static boolean explicitDroneAttack(BattleShipModel.Room room){
+        String type=room.type.trim().toLowerCase(java.util.Locale.ROOT);
+        return type.equals("drone")||type.equals("craft");
+    }
+    /** Exact missile/rocket room names in the bundled PSS1 catalogue; no inference for torpedoes or anti-craft. */
+    private static boolean explicitMissileAttack(BattleShipModel.Room room){
+        switch(room.name.trim().toLowerCase(java.util.Locale.ROOT)){
+            case "auxiliary missile launcher":case "cruise missile launcher":case "missile array":
+            case "missile launcher":case "missile pod":case "rocket artillery launcher":return true;
+            default:return false;
+        }
+    }
     private static void fireReadyWeapons(RuntimeShip attacker,RuntimeShip defender,int tick,List<Event> events,boolean[] unknown,List<PendingProjectile> projectiles) {
         for (RuntimeRoom room:attacker.rooms.values()) {
             if (room.destroyed || room.source.weapon==null) continue;
@@ -774,7 +811,9 @@ public final class ShipBattleEngine {
                 }else room.reload=progress;
                 continue;
             }
-            if(advanced&&Boolean.TRUE.equals(attacker.source.flags.ownCloakActive))continue;
+            boolean droneAttack=advanced&&explicitDroneAttack(room.source);
+            boolean missileAttack=advanced&&explicitMissileAttack(room.source);
+            if(advanced&&!droneAttack&&Boolean.TRUE.equals(attacker.source.flags.ownCloakActive))continue;
             String targetId=room.targetRoomId;
             RuntimeRoom target=defender.rooms.get(targetId);
             if (target==null || target.destroyed) {
@@ -797,7 +836,7 @@ public final class ShipBattleEngine {
                         tick+room.source.weapon.travelTicks,systemDamageKnown?room.source.weapon.damage:null,
                         apDamageKnown?room.source.weapon.apDamage:null,hullDamageKnown?room.source.weapon.hullDamage:null,
                         room.source.weapon.shieldDamage,
-                        room.source.weapon.bypassShield,room.source.weapon.hitChance));
+                        room.source.weapon.bypassShield||missileAttack,room.source.weapon.hitChance,droneAttack,missileAttack));
             }
             room.reload=room.source.weapon.reloadTicks; room.cooldown=room.source.weapon.cooldownTicks;
         }

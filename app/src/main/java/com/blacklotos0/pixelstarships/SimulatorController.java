@@ -49,7 +49,7 @@ final class SimulatorController {
     private Spinner opponentShipSpinner;
     private EditText battleDurationInput;
     private Spinner specialPowerStateInput, ownShieldStateInput, ownCloakStateInput, enemyShieldStateInput, enemyCloakStateInput, armorFormulaInput;
-    private Spinner ownHasCloakInput, enemyHasCloakInput, energyModelInput, energyPlannerInput, ownStrategyInput, enemyStrategyInput;
+    private Spinner ownHasCloakInput, enemyHasCloakInput, energyModelInput, energyPlannerInput, ownStrategyInput, enemyStrategyInput, missileEvasionInput;
     private EditText ownShieldPercentInput, enemyShieldPercentInput, ownHullHpInput, enemyHullHpInput, ownShieldHpInput, enemyShieldHpInput;
     private final List<JSONObject> opponentShips = new ArrayList<>();
     private final java.util.concurrent.ExecutorService shipBattleExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -121,6 +121,9 @@ final class SimulatorController {
         String[] strategies={"По настроенным Priority","Ракетный билд","Дроновый билд","Прямой огонь","Пробой щита / ЭМИ + гамма"};
         ownStrategyInput=addBattleStateSpinner(page,"Стратегия вашего корабля",strategies);
         enemyStrategyInput=addBattleStateSpinner(page,"Стратегия противника",strategies);
+        missileEvasionInput=addBattleStateSpinner(page,"Потеря уклонения после попадания ракеты",new String[]{
+            "Неизвестно (точная механика не установлена)","Гипотеза: −5 процентных пунктов",
+            "Гипотеза: −6 процентных пунктов","Гипотеза: −5% от оставшегося уклонения","Гипотеза: −6% от оставшегося уклонения"});
         shipBattleButton = host.addButton(page, "Запустить симуляцию двух кораблей");
         refreshOpponentShips();
         shipBattleButton.setOnClickListener(view -> runShipBattle());
@@ -249,6 +252,10 @@ final class SimulatorController {
         return energyModelInput!=null&&energyModelInput.getSelectedItemPosition()>0?
             EnergyManager.Mode.LINEAR_HYPOTHESIS:EnergyManager.Mode.STRICT;
     }
+    private ShipBattleEngine.MissileEvasion missileEvasion(){
+        int index=missileEvasionInput==null?0:missileEvasionInput.getSelectedItemPosition();
+        return index>=0&&index<ShipBattleEngine.MissileEvasion.values().length?ShipBattleEngine.MissileEvasion.values()[index]:ShipBattleEngine.MissileEvasion.UNKNOWN;
+    }
     private static EnergyManager.Strategy energyStrategy(Spinner input){
         int index=input==null?0:input.getSelectedItemPosition();
         return index>=0&&index<EnergyManager.Strategy.values().length?EnergyManager.Strategy.values()[index]:EnergyManager.Strategy.PRIORITY;
@@ -285,6 +292,7 @@ final class SimulatorController {
             Double oh=optionalPositiveNumber(ownHullHpInput),eh=optionalPositiveNumber(enemyHullHpInput);
             EnergyManager.Mode mode=energyMode();boolean uncapped=uncappedEnergyHypothesis(),planner=energyPlanner();
             EnergyManager.Strategy ownStrategy=energyStrategy(ownStrategyInput),enemyStrategy=energyStrategy(enemyStrategyInput);
+            ShipBattleEngine.MissileEvasion evasion=missileEvasion();
             String profile=activeProfile();long generation=++shipBattleGeneration;
             shipBattleButton.setEnabled(false);modelComparisonButton.setEnabled(false);resultSink.accept("Сравниваю сценарии в одинаковой модели боя…");
             shipBattleTask=shipBattleExecutor.submit(()->{
@@ -296,7 +304,7 @@ final class SimulatorController {
                     for(java.util.Map.Entry<String,JSONArray> e:variants.entrySet()){
                         if(Thread.currentThread().isInterrupted())return;
                         BattleSnapshotMapper.Result first=mapper.map(ownSnapshot,"ship-A",e.getValue(),of,oh,new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(osh));
-                        com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result run=new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship,enemy.ship,ticks,0,mode,uncapped,planner,ownStrategy,enemyStrategy);
+                        com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result run=new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship,enemy.ship,ticks,0,mode,uncapped,planner,ownStrategy,enemyStrategy,evasion);
                         results.add(new ModeledOption(e.getKey(),run,first.limitations.size()+enemy.limitations.size()));
                     }
                     StringBuilder report=new StringBuilder("Одинаковые исходные макеты и модельные условия, до "+ticks+" тиков на сценарий.\n"
@@ -427,6 +435,7 @@ final class SimulatorController {
                             battleTriState(enemyHasCloakInput), battleTriState(ownHasCloakInput));
             final EnergyManager.Mode mode=energyMode();final boolean uncapped=uncappedEnergyHypothesis(),planner=energyPlanner();
             final EnergyManager.Strategy ownStrategy=energyStrategy(ownStrategyInput),enemyStrategy=energyStrategy(enemyStrategyInput);
+            final ShipBattleEngine.MissileEvasion evasion=missileEvasion();
             final String profile = activeProfile();
             final long generation = ++shipBattleGeneration;
             final android.content.Context context = host.getApplicationContext();
@@ -442,7 +451,7 @@ final class SimulatorController {
                     BattleSnapshotMapper.Result second = mapper.map(opponentSnapshot, "ship-B", enemyAi, enemyFlags, enemyHullHp,
                             new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(enemyShieldHp));
             com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result battle =
-                    new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship, second.ship, seconds * 40, 80, mode,uncapped,planner,ownStrategy,enemyStrategy);
+                    new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship, second.ship, seconds * 40, 80, mode,uncapped,planner,ownStrategy,enemyStrategy,evasion);
             chartResult=battle;
             StringBuilder report = new StringBuilder("БОЙ ДВУХ КОРАБЛЕЙ\n")
                     .append("AI строк A: ").append(activeAi == null ? 0 : activeAi.length()).append("; AI строк B: ").append(enemyAi==null?0:enemyAi.length()).append("\n")

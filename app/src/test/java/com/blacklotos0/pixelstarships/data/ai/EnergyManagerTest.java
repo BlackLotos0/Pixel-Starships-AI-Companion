@@ -229,6 +229,42 @@ public class EnergyManagerTest {
         assertEquals(Integer.valueOf(5),result.attackerMetrics.rooms.get(2).plannedPower);
         assertEquals(Integer.valueOf(0),result.attackerMetrics.rooms.get(3).plannedPower);
     }
+    @Test public void cloakLetsExplicitDroneAttackButOrdinaryRoomOnlyReloads(){
+        BattleShipModel.Weapon ready=new BattleShipModel.Weapon(3,0,1.0,0,1.0,"fictional",0);
+        BattleShipModel.Weapon charging=new BattleShipModel.Weapon(3,0,1.0,0,1.0,"fictional",2);
+        BattleShipModel.Room normal=new BattleShipModel.Room("ordinary","Ordinary","Weapon",1,1,0,1,1,1,1,null,10,10,1,0,0.0,"target",charging,Collections.emptyList());
+        BattleShipModel.Room drone=new BattleShipModel.Room("drone","Explicit Drone","Drone",1,2,0,1,1,1,2,null,10,10,1,0,0.0,"target",ready,Collections.emptyList());
+        BattleShipModel.BattleFlags cloaked=new BattleShipModel.BattleFlags(false,false,true,false,true);
+        BattleShipModel a=new BattleShipModel("A","A",Arrays.asList(reactor(5,10,10),normal,drone),cloaked,100.0,new BattleShipModel.ShieldState(0.0));
+        BattleShipModel b=new BattleShipModel("B","B",Collections.singletonList(room("target",0,1,1,10,10,0,null,Collections.emptyList())),cloaked,100.0,new BattleShipModel.ShieldState(0.0));
+        ShipBattleEngine.Result r=new ShipBattleEngine().simulate(a,b,3,100,EnergyManager.Mode.STRICT,false,true);
+        assertEquals(1,r.attackerMetrics.firedCount);assertEquals(1,r.attackerMetrics.hitCount);
+        assertEquals(0.0,r.attackerMetrics.rooms.get(1).remainingReloadTicks,0.00001);
+        assertEquals(9.0,r.defenderMetrics.remainingRoomHp,0.00001);
+        assertTrue(r.events.stream().filter(e->e.type==ShipBattleEngine.EventType.WEAPON_FIRED).allMatch(e->e.roomId.equals("drone")));
+    }
+    @Test public void missileBypassesShieldAndUnknownEvasionDoesNotRepeatStaleHitChance(){
+        BattleShipModel.Weapon missile=new BattleShipModel.Weapon(1,0,1.0,0,1.0,"fictional",0,1.0,1.0,false);
+        BattleShipModel.Room launcher=room("Missile Launcher",1,1,null,10,10,1,missile,Collections.emptyList());
+        BattleShipModel a=ship("A",Arrays.asList(reactor(5,10,10),launcher));
+        BattleShipModel b=new BattleShipModel("B","B",Collections.singletonList(room("target",0,1,1,10,10,0,null,Collections.emptyList())),
+            new BattleShipModel.BattleFlags(false,true,false,false,false),100.0,new BattleShipModel.ShieldState(5.0));
+        ShipBattleEngine engine=new ShipBattleEngine();
+        ShipBattleEngine.Result result=engine.simulate(a,b,3,100,EnergyManager.Mode.STRICT,false,true,
+            EnergyManager.Strategy.MISSILES,EnergyManager.Strategy.PRIORITY,ShipBattleEngine.MissileEvasion.UNKNOWN);
+        assertEquals(2,result.attackerMetrics.firedCount);assertEquals(1,result.attackerMetrics.hitCount);
+        assertEquals(5.0,result.defenderMetrics.remainingShieldHp,0.0001);
+        assertEquals(9.0,result.defenderMetrics.remainingRoomHp,0.0001);
+        assertTrue(result.events.stream().anyMatch(e->e.message.contains("evasion loss amount")));
+        ShipBattleEngine.Result hypothesis=engine.simulate(a,b,3,0,EnergyManager.Mode.STRICT,false,true,
+            EnergyManager.Strategy.MISSILES,EnergyManager.Strategy.PRIORITY,ShipBattleEngine.MissileEvasion.POINTS_5);
+        assertEquals(2,hypothesis.attackerMetrics.hitCount);assertEquals(5.0,hypothesis.defenderMetrics.remainingShieldHp,0.0001);
+        assertNull(ShipBattleEngine.MissileEvasion.UNKNOWN.chance(.5,1));
+        assertEquals(.55,ShipBattleEngine.MissileEvasion.POINTS_5.chance(.5,1),1e-9);
+        assertEquals(.56,ShipBattleEngine.MissileEvasion.POINTS_6.chance(.5,1),1e-9);
+        assertEquals(.525,ShipBattleEngine.MissileEvasion.RELATIVE_5.chance(.5,1),1e-9);
+        assertEquals(.53,ShipBattleEngine.MissileEvasion.RELATIVE_6.chance(.5,1),1e-9);
+    }
     @Test public void advisorSavesCoolingAndReadyBeforeSpreadingChargingCuts(){
         List<EnergyManager.Request> req=Arrays.asList(
             new EnergyManager.Request("shield",3,1,EnergyManager.State.UNKNOWN,true),
