@@ -115,7 +115,7 @@ final class AiEditorController {
         applyTemplate.setOnClickListener(view -> applySelectedTemplate());
         Button researchFilterButton = addButton(page, "Фильтр команд по доступным исследованиям");
         researchFilterButton.setOnClickListener(view -> openResearchFilterDialog());
-        addButton(page,"Вставить ИИ пачкой").setOnClickListener(view->showBulkPaste());
+        addButton(page,"Импорт сценария ИИ").setOnClickListener(view->showBulkPaste());
         conditionSelector = addAutocomplete(page, "Условие из каталога игры");
         actionSelector = addAutocomplete(page, "Действие из каталога игры");
         Button append = addButton(page, "Добавить выбранную команду");
@@ -1057,7 +1057,7 @@ final class AiEditorController {
         root.addView(roomChoice);
         TextView preview=new TextView(activity);preview.setTextIsSelectable(true);root.addView(preview);
         android.widget.ScrollView scroll=new android.widget.ScrollView(activity);scroll.addView(root);
-        AlertDialog dialog=new AlertDialog.Builder(activity).setTitle("Пакетный импорт ИИ").setView(scroll).setNegativeButton("Закрыть",null)
+        AlertDialog dialog=new AlertDialog.Builder(activity).setTitle("Импорт сценария из текста").setView(scroll).setNegativeButton("Закрыть",null)
             .setNeutralButton("Новый сценарий",null).setPositiveButton("Добавить все",null).create();
         final AiBulkTextImport.Result[] parsed={null};
         Runnable refresh=()->{

@@ -50,7 +50,7 @@ final class SimulatorController {
     private String crewTransferSnapshot="",crewTransferProfile="";
     private Button clearCrewTransfers;
     private List<com.blacklotos0.pixelstarships.core.CrewTransferPlan> currentTransfers(JSONObject snapshot){
-        if(snapshot==null||!snapshot.toString().equals(crewTransferSnapshot)||!activeProfile().equals(crewTransferProfile))return Collections.emptyList();
+        if(snapshot==null||!CrewTransferSnapshot.signature(snapshot).equals(crewTransferSnapshot)||!activeProfile().equals(crewTransferProfile))return Collections.emptyList();
         return new ArrayList<>(crewTransfers);
     }
     private Spinner opponentShipSpinner;
@@ -101,7 +101,7 @@ final class SimulatorController {
         host.addButton(page,"Маршруты экипажа и время реакции").setOnClickListener(view->{
             JSONObject snapshot=shipSnapshotSupplier==null?null:shipSnapshotSupplier.get();
             CrewRouteDialog.show(host,snapshot,plan->{
-                String fingerprint=snapshot==null?"":snapshot.toString();
+                String fingerprint=CrewTransferSnapshot.signature(snapshot);
                 if(!fingerprint.equals(crewTransferSnapshot)||!activeProfile().equals(crewTransferProfile)){crewTransfers.clear();crewTransferSnapshot=fingerprint;crewTransferProfile=activeProfile();}
                 crewTransfers.removeIf(existing->existing.memberId.equals(plan.memberId));
                 if(crewTransfers.size()>=100)throw new IllegalArgumentException("Слишком много переходов.");
@@ -412,7 +412,7 @@ final class SimulatorController {
             final JSONObject opponentSnapshot = new JSONObject(opponentShips.get(selected).toString());
             if(individual){
                 showBattleAssignments(ownSnapshot,opponentSnapshot,activeAi,seconds);
-            }else launchShipBattle(ownSnapshot,opponentSnapshot,activeAi,null,seconds,"");
+            }else launchShipBattle(ownSnapshot,ownSnapshot,opponentSnapshot,activeAi,null,seconds,"");
         } catch(Exception error){resultSink.accept("Ошибка подготовки боя: "+error.getMessage());}
     }
 
@@ -440,7 +440,7 @@ final class SimulatorController {
                 StringBuilder assignments=new StringBuilder();
                 appendAssignments(assignments,"A",left,ai);appendAssignments(assignments,"B",right,bi);
                 dialog.dismiss();
-                launchShipBattle(left.snapshot,right.snapshot,ar,br,seconds,assignments.toString());
+                launchShipBattle(own,left.snapshot,right.snapshot,ar,br,seconds,assignments.toString());
             }catch(Exception failure){hint.setText("Ошибка выбора: "+failure.getMessage());}
         }));
         dialog.show();
@@ -465,10 +465,10 @@ final class SimulatorController {
         }
     }
 
-    private void launchShipBattle(JSONObject ownSnapshot,JSONObject opponentSnapshot,JSONArray activeAi,JSONArray enemyAi,int seconds,String assignments){
+    private void launchShipBattle(JSONObject sourceSnapshotBeforeBinding,JSONObject ownSnapshot,JSONObject opponentSnapshot,JSONArray activeAi,JSONArray enemyAi,int seconds,String assignments){
         if(closed||shipBattleTask!=null)return;
         try {
-            final List<com.blacklotos0.pixelstarships.core.CrewTransferPlan> transfers=currentTransfers(ownSnapshot);
+            final List<com.blacklotos0.pixelstarships.core.CrewTransferPlan> transfers=currentTransfers(sourceSnapshotBeforeBinding);
             final boolean staleTransfers=!crewTransfers.isEmpty()&&transfers.isEmpty();
             final boolean useArmor = armorFormulaInput != null && armorFormulaInput.getSelectedItemPosition() == 1;
             Double ownShieldPercent = battlePercent(ownShieldPercentInput);

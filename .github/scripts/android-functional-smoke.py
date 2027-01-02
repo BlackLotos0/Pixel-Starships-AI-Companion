@@ -373,8 +373,8 @@ def main():
     see("Покрытие строки 1")
     tap("Закрыть")
     # Insert two commands at once via the same editor used for clipboard content.
-    tap("Вставить ИИ пачкой",swipes=9,toward_top=True)
-    see("Пакетный импорт ИИ")
+    tap("Импорт сценария ИИ",swipes=9,toward_top=True)
+    see("Импорт сценария из текста")
     tap("Текст ИИ для пакетного импорта",description=True)
     adb("shell","input","text","C001%sA035")
     adb("shell","input","keyevent","66")

@@ -39,6 +39,21 @@ public class CrewTransferPlanTest {
         assertTrue(r.events.stream().anyMatch(e->e.tick==3&&e.type==ShipBattleEngine.EventType.CREW_ARRIVED&&e.targetRoomId.equals("full")));
         assertEquals(4,r.attackerMetrics.rooms.get(1).repairStatSum,1e-8);
     }
+    @Test public void originalLayoutKeySurvivesAssignmentBindingAndObjectOrdering()throws Exception {
+        org.json.JSONObject original=new org.json.JSONObject("{\"name\":\"Ship\",\"updated_at\":1,\"rooms\":[{\"name\":\"Lab\",\"level\":2,\"x\":0,\"y\":0}]}");
+        org.json.JSONObject reordered=new org.json.JSONObject("{\"rooms\":[{\"y\":0,\"x\":0,\"level\":2,\"name\":\"Lab\"}],\"updated_at\":2,\"name\":\"Ship\"}");
+        String key=CrewTransferSnapshot.signature(original);
+        assertEquals(key,CrewTransferSnapshot.signature(reordered));
+        com.blacklotos0.pixelstarships.data.ai.BattleAiAssignments.Plan bound=
+            com.blacklotos0.pixelstarships.data.ai.BattleAiAssignments.prepare(original,null,null,true);
+        assertTrue(bound.snapshot.has("layout_id"));
+        assertNotEquals(key,CrewTransferSnapshot.signature(bound.snapshot));
+        assertEquals(key,CrewTransferSnapshot.signature(original));
+        reordered.getJSONArray("rooms").getJSONObject(0).put("x",1);
+        assertNotEquals(key,CrewTransferSnapshot.signature(reordered));
+        original.getJSONArray("rooms").getJSONObject(0).put("crew",new org.json.JSONArray().put("member"));
+        assertNotEquals(key,CrewTransferSnapshot.signature(original));
+    }
     @Test public void duplicateAndUnknownSnapshotRejected(){
         BattleShipModel a=ship("A",room("source",0,1,0,1,null,new double[]{1},0.0,false),room("dest",1,1,0,1,null,new double[0],0.0,false));
         CrewTransferPlan plan=new CrewTransferPlan("m","source","dest",0,1,1,null,null);
