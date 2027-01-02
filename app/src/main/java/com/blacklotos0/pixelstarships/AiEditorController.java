@@ -14,6 +14,7 @@ import android.widget.TextView;
 import com.blacklotos0.pixelstarships.core.AiRuleCatalog;
 import com.blacklotos0.pixelstarships.core.AiSchedulePreview;
 import com.blacklotos0.pixelstarships.core.AiVariantOptimizer;
+import com.blacklotos0.pixelstarships.core.AiObjectiveEstimator;
 import com.blacklotos0.pixelstarships.core.StrategyAnalyzer;
 import com.blacklotos0.pixelstarships.data.ai.AiCatalogRepository;
 import com.blacklotos0.pixelstarships.data.ai.AiScenarioTools;
@@ -477,6 +478,8 @@ final class AiEditorController {
         TextView ticksLabel=new TextView(activity);ticksLabel.setText("Горизонт каждого сценария, тики");page.addView(ticksLabel);page.addView(ticks);
         TextView limitLabel=new TextView(activity);limitLabel.setText("Максимальная длина нового сценария");page.addView(limitLabel);page.addView(limit);
         List<Spinner> aInputs=new ArrayList<>(),bInputs=new ArrayList<>();
+        Button autoScore=addButton(page,"Автоматически оценить по целям и состояниям");
+        autoScore.setOnClickListener(view->showObjectiveScoring(pool,aInputs,bInputs));
         String[] labels={"Неизвестно","Не срабатывает","Полезно +1","Очень полезно +2","Мешает −1","Недопустимо −2"};
         for(int i=0;i<pool.size();i++){
             TextView name=new TextView(activity);name.setText((i+1)+". "+AiScenarioTools.label(pool.get(i)));name.setPadding(0,dp(10),0,dp(3));page.addView(name);
@@ -506,6 +509,77 @@ final class AiEditorController {
             if(!result.hasKnownInput){new AlertDialog.Builder(activity).setMessage("Все оценки неизвестны. Добавьте хотя бы одну фактическую или гипотетическую оценку; иначе выбрать качественный вариант невозможно.").setPositiveButton("OK",null).show();return;}
             dialog.dismiss();
             showOptimizerResults(pool,result);
+        }));
+        dialog.show();
+    }
+
+    private static final class GoalInputs {
+        Spinner action,ownShield,enemyShield,special,targetDestroyed;
+        EditText hp;
+        AiObjectiveEstimator.State state(){
+            String value=hp.getText().toString().trim().replace(',','.');
+            Double percent=value.isEmpty()?null:Double.parseDouble(value);
+            return new AiObjectiveEstimator.State(tri(ownShield),tri(enemyShield),tri(special),tri(targetDestroyed),percent);
+        }
+        static Boolean tri(Spinner input){return input.getSelectedItemPosition()==0?null:input.getSelectedItemPosition()==2;}
+    }
+
+    private Spinner goalSpinner(LinearLayout page,String caption,String[] choices){
+        TextView label=new TextView(activity);label.setText(caption);label.setPadding(0,dp(8),0,0);page.addView(label);
+        Spinner field=new Spinner(activity);
+        field.setAdapter(new ArrayAdapter<>(activity,android.R.layout.simple_spinner_dropdown_item,choices));
+        page.addView(field);return field;
+    }
+    private GoalInputs goalInputs(LinearLayout page,String title,String[] actionLabels){
+        addHeading(page,title);
+        GoalInputs input=new GoalInputs();
+        input.action=goalSpinner(page,"Желаемое действие",actionLabels);
+        String[] tri={"Неизвестно","Нет","Да"};
+        input.ownShield=goalSpinner(page,"Свои активные щиты",tri);
+        input.enemyShield=goalSpinner(page,"Активные щиты противника",tri);
+        input.special=goalSpinner(page,"Спецспособность доступна",tri);
+        input.targetDestroyed=goalSpinner(page,"Текущая цель разрушена",tri);
+        input.hp=new EditText(activity);input.hp.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        input.hp.setHint("HP текущей цели 0–100%, пусто = неизвестно");page.addView(input.hp);
+        return input;
+    }
+    /** Calculate score suggestions from explicit inputs and a small, exact predicate subset. */
+    private void showObjectiveScoring(List<JSONObject> pool,List<Spinner> aInputs,List<Spinner> bInputs){
+        Map<String,String> actions=new LinkedHashMap<>();
+        for(JSONObject row:pool){
+            String code=row.optString("action_code");
+            actions.putIfAbsent(code,row.optString("action_name_ru",row.optString("action_name")));
+        }
+        List<String> actionCodes=new ArrayList<>(actions.keySet());
+        String[] actionLabels=actions.values().toArray(new String[0]);
+        android.widget.ScrollView scroll=new android.widget.ScrollView(activity);
+        LinearLayout page=new LinearLayout(activity);page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(16),0,dp(16),dp(12));scroll.addView(page);
+        TextView hint=new TextView(activity);
+        hint.setText("Укажите требуемое действие и наблюдаемые состояния в двух ситуациях. Поддерживаются только точные условия None, активных щитов, готовности способности и состояния текущей цели. Остальные остаются неизвестными. Это автоматическая оценка по вашей цели, не реальная симуляция.");
+        page.addView(hint);
+        GoalInputs A=goalInputs(page,"Ситуация A",actionLabels),B=goalInputs(page,"Ситуация B",actionLabels);
+        android.widget.CheckBox assumption=new android.widget.CheckBox(activity);
+        assumption.setText("В этой условной проверке считать пары допустимыми (совместимость в игре всё ещё не доказана)");
+        page.addView(assumption);
+        AlertDialog dialog=new AlertDialog.Builder(activity).setTitle("Цели и состояния").setView(scroll)
+                .setNegativeButton("Отмена",null).setPositiveButton("Заполнить оценки",null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{
+                AiObjectiveEstimator.State a=A.state(),b=B.state();
+                int desiredA=A.action.getSelectedItemPosition(),desiredB=B.action.getSelectedItemPosition();
+                int known=0;
+                for(int i=0;i<pool.size();i++){
+                    JSONObject row=pool.get(i);
+                    AiVariantOptimizer.Evaluation ea=AiObjectiveEstimator.estimate(row.optString("condition_code"),row.optString("condition_name"),row.optString("action_code"),actionCodes.get(desiredA),a,assumption.isChecked());
+                    AiVariantOptimizer.Evaluation eb=AiObjectiveEstimator.estimate(row.optString("condition_code"),row.optString("condition_name"),row.optString("action_code"),actionCodes.get(desiredB),b,assumption.isChecked());
+                    aInputs.get(i).setSelection(ea.ordinal());bInputs.get(i).setSelection(eb.ordinal());
+                    if(ea!=AiVariantOptimizer.Evaluation.UNKNOWN)known++;
+                    if(eb!=AiVariantOptimizer.Evaluation.UNKNOWN)known++;
+                }
+                dialog.dismiss();
+                android.widget.Toast.makeText(activity,"Заполнено "+known+" из "+(pool.size()*2)+" оценок. Их можно проверить и изменить.",android.widget.Toast.LENGTH_LONG).show();
+            }catch(Exception error){new AlertDialog.Builder(activity).setMessage("Не удалось оценить: укажите HP от 0 до 100 или оставьте поле пустым.").setPositiveButton("OK",null).show();}
         }));
         dialog.show();
     }

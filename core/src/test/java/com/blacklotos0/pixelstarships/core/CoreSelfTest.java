@@ -16,6 +16,7 @@ public final class CoreSelfTest {
         AiSchedulePreviewTest.main(args);
         BattleSimulatorPerfTest.main(args);
         AiVariantOptimizerTest.main(args);
+        AiObjectiveEstimatorTest.main(args);
         calculatesOnlyVerifiedEnergyLevels();
         analyzesCatalogCodesWithoutNumericIds();
         gatesAiExecutionOnVerifiedSemantics();
