@@ -19,20 +19,27 @@ public class EnergyManagerTest {
         return room(id,power,priority,null,10,10,maxPower,null,Collections.emptyList());
     }
     private static ShipBattleEngine.Result run(List<BattleShipModel.Room> rooms,int ticks,int retain,EnergyManager.Mode mode){
-        return new ShipBattleEngine().simulate(ship("A",rooms),ship("B",Collections.singletonList(room("target",0,1,1,10,10,0,null,Collections.emptyList()))),ticks,retain,mode);
+        return new ShipBattleEngine().simulate(ship("A",rooms),ship("B",Collections.singletonList(room("target",0,1,1,10,10,0,null,Collections.emptyList()))),ticks,retain,mode,false,false);
     }
     private static EnergyManager.Sample last(ShipBattleEngine.Result result){
         List<EnergyManager.Sample> samples=result.attackerMetrics.energyTimeline;return samples.get(samples.size()-1);
     }
-    @Test public void noArtificialFiftyPowerCap(){
+    @Test public void currentGameCapAndExplicitUncappedSandbox(){
         List<BattleShipModel.Room> rooms=new ArrayList<>();rooms.add(reactor(60,10,10));
         for(int i=0;i<12;i++)rooms.add(load("room"+i,5,i+1,5));
         ShipBattleEngine.Result r=run(rooms,4,0,EnergyManager.Mode.STRICT);
-        assertEquals(Long.valueOf(240),r.attackerMetrics.allocatedPowerTicks);
-        assertEquals(Long.valueOf(60),last(r).generation);
+        assertEquals(Long.valueOf(200),r.attackerMetrics.allocatedPowerTicks);
+        assertEquals(Long.valueOf(50),last(r).generation);
         assertEquals(Long.valueOf(60),last(r).demand);
-        assertEquals(Long.valueOf(60),last(r).allocated);
-        assertEquals(0,r.attackerMetrics.deficitTicks);
+        assertEquals(Long.valueOf(50),last(r).allocated);
+        assertEquals(4,r.attackerMetrics.deficitTicks);
+        ShipBattleEngine.Result sandbox=new ShipBattleEngine().simulate(ship("A",rooms),
+            ship("B",Collections.singletonList(reactor(1,10,10))),4,0,EnergyManager.Mode.LINEAR_HYPOTHESIS,true,false);
+        assertEquals(Long.valueOf(240),sandbox.attackerMetrics.allocatedPowerTicks);
+        assertEquals(Long.valueOf(60),last(sandbox).allocated);assertEquals(0,sandbox.attackerMetrics.deficitTicks);
+        try{new ShipBattleEngine().simulate(ship("A",rooms),ship("B",Collections.singletonList(reactor(1,10,10))),4,0,EnergyManager.Mode.STRICT,true);
+            fail("Strict mode cannot exceed game's cap");
+        }catch(IllegalArgumentException expected){}
     }
     @Test public void reactorConstantAtFullHealthDamageUnknownOrExplicitHypothesis(){
         assertEquals(Integer.valueOf(10),EnergyManager.generation(10,10,10,false,EnergyManager.Mode.STRICT));
@@ -55,10 +62,10 @@ public class EnergyManagerTest {
         BattleShipModel.Room bRoom=new BattleShipModel.Room("test","Test","Other",1,1,0,1,1,1,1,null,10,10,1,0,0.0,
             "generator",fictional,Collections.emptyList());
         BattleShipModel b=ship("B",Arrays.asList(bGen,bRoom));
-        ShipBattleEngine.Result strict=new ShipBattleEngine().simulate(a,b,2,40,EnergyManager.Mode.STRICT);
+        ShipBattleEngine.Result strict=new ShipBattleEngine().simulate(a,b,2,40,EnergyManager.Mode.STRICT,false,false);
         assertEquals(Long.valueOf(10),strict.attackerMetrics.energyTimeline.get(0).generation);
         assertNull(last(strict).generation);assertNull(last(strict).allocated);
-        ShipBattleEngine.Result linear=new ShipBattleEngine().simulate(a,b,2,0,EnergyManager.Mode.LINEAR_HYPOTHESIS);
+        ShipBattleEngine.Result linear=new ShipBattleEngine().simulate(a,b,2,0,EnergyManager.Mode.LINEAR_HYPOTHESIS,false,false);
         assertEquals(Long.valueOf(5),last(linear).generation);
         assertEquals(Long.valueOf(5),last(linear).deficit);
         assertNull(last(linear).allocated); // automatic loss selection unverified, no fake priority theft
@@ -101,6 +108,48 @@ public class EnergyManagerTest {
         assertEquals(Long.valueOf(2),last(r).deficit);assertEquals(1000,r.attackerMetrics.deficitTicks);
         assertTrue(r.attackerMetrics.energyTimeline.size()<=65);assertEquals(999,last(r).tick);
         assertNull(r.attackerMetrics.rooms.get(1).allocatedPower);
+    }
+    @Test public void hundredDemandFitsFiftyAutomaticallyAndRetainsOriginalAI(){
+        List<BattleShipModel.Room> rooms=new ArrayList<>();rooms.add(reactor(50,10,10));
+        for(int i=0;i<10;i++){
+            BattleShipModel.Weapon ready=new BattleShipModel.Weapon(10,0,0.0,0,1.0,"fictional",0);
+            rooms.add(room("ready"+i,5,1,null,10,10,5,ready,Collections.emptyList()));
+        }
+        for(int i=0;i<10;i++){
+            BattleShipModel.Weapon charge=new BattleShipModel.Weapon(10,0,0.0,0,1.0,"fictional",10);
+            rooms.add(room("charge"+i,5,40,null,10,10,5,charge,Collections.emptyList()));
+        }
+        BattleShipModel a=ship("A",rooms),b=ship("B",Collections.singletonList(room("target",0,1,1,10,10,0,null,Collections.emptyList())));
+        ShipBattleEngine.Result baseline=new ShipBattleEngine().simulate(a,b,1,0,EnergyManager.Mode.STRICT,false,false);
+        ShipBattleEngine.Result managed=new ShipBattleEngine().simulate(a,b,1,0,EnergyManager.Mode.STRICT,false,true);
+        assertEquals(Long.valueOf(100),last(baseline).demand);
+        assertEquals(Long.valueOf(50),last(baseline).deficit);
+        assertEquals(Long.valueOf(100),last(managed).demand);
+        assertEquals(Long.valueOf(50),last(managed).plannedDemand);
+        assertEquals(Long.valueOf(50),last(managed).allocated);
+        assertEquals(Long.valueOf(0),last(managed).plannedDeficit);
+        assertEquals(0,managed.attackerMetrics.emergencyTicks);
+        assertEquals(1,managed.attackerMetrics.deficitTicks);
+        assertEquals(0,managed.attackerMetrics.plannedDeficitTicks);
+        for(int i=1;i<=10;i++){
+            assertEquals(Integer.valueOf(1),managed.attackerMetrics.rooms.get(i).plannedPower);
+            assertEquals(5,a.rooms.get(i).requestedPower);
+        }
+        for(int i=11;i<=20;i++)assertEquals(Integer.valueOf(4),managed.attackerMetrics.rooms.get(i).plannedPower);
+    }
+    @Test public void emergencyFitsEvenIfSafeCutsDoNotCoverKnownDeficit(){
+        List<EnergyManager.Request> req=Arrays.asList(
+            new EnergyManager.Request("shield",5,1,EnergyManager.State.UNKNOWN,true),
+            new EnergyManager.Request("hangar",5,4,EnergyManager.State.UNKNOWN,true),
+            new EnergyManager.Request("low",5,50,EnergyManager.State.CHARGING,false));
+        EnergyManager.Advice managed=EnergyManager.fitBudget(req,8);
+        assertEquals(0,managed.uncoveredDeficit);
+        assertEquals(Integer.valueOf(0),managed.reducedRequests.get("low"));
+        assertEquals(Integer.valueOf(2),managed.reducedRequests.get("hangar"));
+        assertFalse(managed.reducedRequests.containsKey("shield"));
+        assertTrue(managed.emergencyCuts.contains("low"));
+        assertTrue(managed.emergencyCuts.contains("hangar"));
+        assertEquals(0,EnergyManager.fitBudget(req,15).uncoveredDeficit);
     }
     @Test public void advisorSavesCoolingAndReadyBeforeSpreadingChargingCuts(){
         List<EnergyManager.Request> req=Arrays.asList(

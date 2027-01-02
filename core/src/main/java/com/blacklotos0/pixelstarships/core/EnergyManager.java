@@ -4,6 +4,8 @@ import java.util.*;
 
 /** PSS1 energy policy. Unknown game formulas are never promoted to measured values. */
 public final class EnergyManager {
+    /** Current available energy limit confirmed by the player, not a custom ship setting. */
+    public static final int CURRENT_GAME_CAP=50;
     public enum Mode {
         /** Historical capped fixtures; not used by the Android battle form. */
         LEGACY_NOMINAL,
@@ -36,11 +38,13 @@ public final class EnergyManager {
     /** Bounded UI time sample; null means not determined, never an inferred zero. */
     public static final class Sample {
         public final int tick;
-        public final Long generation,demand,allocated,free,deficit;
-        public Sample(int tick,Long generation,Long demand,Long allocated){
-            this.tick=tick;this.generation=generation;this.demand=demand;this.allocated=allocated;
+        public final Long generation,demand,plannedDemand,allocated,free,deficit,plannedDeficit;
+        public Sample(int tick,Long generation,Long demand,Long allocated){this(tick,generation,demand,demand,allocated);}
+        public Sample(int tick,Long generation,Long demand,Long plannedDemand,Long allocated){
+            this.tick=tick;this.generation=generation;this.demand=demand;this.plannedDemand=plannedDemand;this.allocated=allocated;
             free=generation!=null&&allocated!=null?Math.max(0L,generation-allocated):null;
             deficit=generation!=null&&demand!=null?Math.max(0L,demand-generation):null;
+            plannedDeficit=generation!=null&&plannedDemand!=null?Math.max(0L,plannedDemand-generation):null;
         }
     }
     public enum State { COOLING, READY, CHARGING, UNKNOWN }
@@ -58,8 +62,12 @@ public final class EnergyManager {
     public static final class Advice {
         public final Map<String,Integer> reducedRequests;
         public final long uncoveredDeficit;
-        Advice(Map<String,Integer> result,long uncovered){
+        /** Rooms that needed additional potentially readiness-costing or protection-costing cuts. */
+        public final Set<String> emergencyCuts;
+        Advice(Map<String,Integer> result,long uncovered){this(result,uncovered,Collections.emptySet());}
+        Advice(Map<String,Integer> result,long uncovered,Set<String> emergency){
             reducedRequests=Collections.unmodifiableMap(new LinkedHashMap<>(result));uncoveredDeficit=uncovered;
+            emergencyCuts=Collections.unmodifiableSet(new LinkedHashSet<>(emergency));
         }
     }
     /**
@@ -108,6 +116,43 @@ public final class EnergyManager {
         Map<String,Integer> reduced=new LinkedHashMap<>();
         for(Request r:sorted)if(power.get(r.label)<r.power)reduced.put(r.label,power.get(r.label));
         return new Advice(reduced,rest);
+    }
+    /**
+     * Simulator AI controller, not a claim about the game's internal energy rules.
+     * Fit known requests to the available budget. First preserve readiness, then cut
+     * lower-priority unprotected rooms, lastly protected rooms only if unavoidable.
+     * A zero-power charging cut can reset reload, and a protected cut can impair defense/craft.
+     */
+    public static Advice fitBudget(List<Request> requests,long deficit){
+        Advice safe=recommend(requests,deficit);
+        if(safe.uncoveredDeficit==0)return safe;
+        List<Request> sorted=new ArrayList<>(requests);sorted.sort(Comparator.comparingInt((Request r)->r.priority).reversed().thenComparing(r->r.label));
+        Map<String,Integer> power=new LinkedHashMap<>();
+        for(Request r:sorted)power.put(r.label,safe.reducedRequests.getOrDefault(r.label,r.power));
+        Set<String> emergency=new LinkedHashSet<>();long rest=safe.uncoveredDeficit;
+        // Preserve at least one power when possible, with protected systems last.
+        for(int stage=0;stage<4&&rest>0;stage++){
+            boolean protect=stage>=2;int floor=stage%2==0?1:0;
+            for(int priority=50;priority>=1&&rest>0;priority--){
+                while(rest>0){
+                    List<Request> eligible=new ArrayList<>();int min=Integer.MAX_VALUE;
+                    for(Request r:sorted)if(r.protectedSystem==protect&&r.priority==priority&&power.get(r.label)>floor){
+                        eligible.add(r);min=Math.min(min,power.get(r.label)-floor);
+                    }
+                    if(eligible.isEmpty())break;
+                    long passes=Math.min((long)min,rest/eligible.size());
+                    if(passes>0){
+                        for(Request r:eligible){power.put(r.label,power.get(r.label)-(int)passes);emergency.add(r.label);}
+                        rest-=passes*eligible.size();
+                    }else for(Request r:eligible){
+                        if(rest==0)break;power.put(r.label,power.get(r.label)-1);emergency.add(r.label);rest--;
+                    }
+                }
+            }
+        }
+        Map<String,Integer> reduced=new LinkedHashMap<>();
+        for(Request r:sorted)if(power.get(r.label)<r.power)reduced.put(r.label,power.get(r.label));
+        return new Advice(reduced,rest,emergency);
     }
     private EnergyManager(){}
 }

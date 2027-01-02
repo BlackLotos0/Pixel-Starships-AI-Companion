@@ -49,7 +49,7 @@ final class SimulatorController {
     private Spinner opponentShipSpinner;
     private EditText battleDurationInput;
     private Spinner specialPowerStateInput, ownShieldStateInput, ownCloakStateInput, enemyShieldStateInput, enemyCloakStateInput, armorFormulaInput;
-    private Spinner ownHasCloakInput, enemyHasCloakInput, energyModelInput;
+    private Spinner ownHasCloakInput, enemyHasCloakInput, energyModelInput, energyPlannerInput;
     private EditText ownShieldPercentInput, enemyShieldPercentInput, ownHullHpInput, enemyHullHpInput, ownShieldHpInput, enemyShieldHpInput;
     private final List<JSONObject> opponentShips = new ArrayList<>();
     private final java.util.concurrent.ExecutorService shipBattleExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -112,8 +112,12 @@ final class SimulatorController {
         enemyHullHpInput = host.addField(page, "Hull HP противника (если известен)", "", true);
         armorFormulaInput = addBattleStateSpinner(page, "Броня: применять формулу сообщества?", new String[]{"Нет — не рассчитывать System Damage по броне", "Да — применять приближение сообщества"});
         energyModelInput=addBattleStateSpinner(page,"Модель энергоменеджмента",new String[]{
-            "Строгая: неизвестные формулы не угадывать",
-            "Гипотеза: линейная генерация и зарядка"});
+            "Строгая: лимит игры 50, неизвестные формулы не угадывать",
+            "Гипотеза: линейная генерация и зарядка, лимит 50",
+            "Песочница: линейная гипотеза без лимита 50"});
+        energyPlannerInput=addBattleStateSpinner(page,"AI-координатор энергобюджета",new String[]{
+            "Автоматически подгонять запросы к доступной энергии",
+            "Отключить для сравнения исходных AI"});
         shipBattleButton = host.addButton(page, "Запустить симуляцию двух кораблей");
         refreshOpponentShips();
         shipBattleButton.setOnClickListener(view -> runShipBattle());
@@ -239,12 +243,15 @@ final class SimulatorController {
         return false;
     }
     private EnergyManager.Mode energyMode(){
-        return energyModelInput!=null&&energyModelInput.getSelectedItemPosition()==1?
+        return energyModelInput!=null&&energyModelInput.getSelectedItemPosition()>0?
             EnergyManager.Mode.LINEAR_HYPOTHESIS:EnergyManager.Mode.STRICT;
     }
-    private static String energyModeLabel(EnergyManager.Mode mode){
-        return mode==EnergyManager.Mode.STRICT?"Строгая: полная прочность реактора → номинал; при повреждении и частичной зарядке формула неизвестна.":
+    private boolean energyPlanner(){return energyPlannerInput==null||energyPlannerInput.getSelectedItemPosition()==0;}
+    private boolean uncappedEnergyHypothesis(){return energyModelInput!=null&&energyModelInput.getSelectedItemPosition()==2;}
+    private static String energyModeLabel(EnergyManager.Mode mode,boolean uncapped){
+        String label=mode==EnergyManager.Mode.STRICT?"Строгая: полная прочность реактора → номинал; при повреждении и частичной зарядке формула неизвестна.":
             "Гипотеза: floor(номинал × HP / maxHP); скорость зарядки ∝ выделенная / максимальная мощность. Не подтверждено игрой.";
+        return label+(uncapped?" Песочница: без актуального игрового лимита 50 Power.":" Лимит игры: 50 Power.");
     }
     private static String metric(Number v){return v==null?"UNKNOWN":String.format(java.util.Locale.ROOT,"%.2f",v.doubleValue());}
     private void compareModelVariants(java.util.Map<String,JSONArray> variants,int ticks){
@@ -266,7 +273,7 @@ final class SimulatorController {
             com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags ef=new com.blacklotos0.pixelstarships.core.BattleShipModel.BattleFlags(
                 null,esa,ec,osa,oc,es,os,armor,battleTriState(enemyHasCloakInput),battleTriState(ownHasCloakInput));
             Double oh=optionalPositiveNumber(ownHullHpInput),eh=optionalPositiveNumber(enemyHullHpInput);
-            EnergyManager.Mode mode=energyMode();
+            EnergyManager.Mode mode=energyMode();boolean uncapped=uncappedEnergyHypothesis(),planner=energyPlanner();
             String profile=activeProfile();long generation=++shipBattleGeneration;
             shipBattleButton.setEnabled(false);modelComparisonButton.setEnabled(false);resultSink.accept("Сравниваю сценарии в одинаковой модели боя…");
             shipBattleTask=shipBattleExecutor.submit(()->{
@@ -278,11 +285,11 @@ final class SimulatorController {
                     for(java.util.Map.Entry<String,JSONArray> e:variants.entrySet()){
                         if(Thread.currentThread().isInterrupted())return;
                         BattleSnapshotMapper.Result first=mapper.map(ownSnapshot,"ship-A",e.getValue(),of,oh,new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(osh));
-                        com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result run=new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship,enemy.ship,ticks,0,mode);
+                        com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result run=new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship,enemy.ship,ticks,0,mode,uncapped,planner);
                         results.add(new ModeledOption(e.getKey(),run,first.limitations.size()+enemy.limitations.size()));
                     }
                     StringBuilder report=new StringBuilder("Одинаковые исходные макеты и модельные условия, до "+ticks+" тиков на сценарий.\n"
-                        +"Неизвестные/неполные данные не участвуют в Парето-рейтинге. Работа экипажа, реальная перезарядка и физика боя не доказаны.\n").append(energyModeLabel(mode)).append("\n");
+                        +"Неизвестные/неполные данные не участвуют в Парето-рейтинге. Работа экипажа, реальная перезарядка и физика боя не доказаны.\n").append(energyModeLabel(mode,uncapped)).append(planner?"\nAI-координатор: включён (модель стратегии).\n":"\nAI-координатор: выключен.\n");
                     for(ModeledOption option:results){
                         com.blacklotos0.pixelstarships.core.ShipBattleEngine.ShipMetrics a=option.run.attackerMetrics,b=option.run.defenderMetrics;
                         report.append("\n").append(option.name).append(option.knownObjectives()==null?" [неполный контекст]":dominated(option,results)?" [есть не хуже по всем и лучше по части метрик]":" [Парето среди полных]").append("\n")
@@ -407,7 +414,7 @@ final class SimulatorController {
                             ownCloakActive, enemyShieldPercent, ownShieldPercent,
                             useArmor,
                             battleTriState(enemyHasCloakInput), battleTriState(ownHasCloakInput));
-            final EnergyManager.Mode mode=energyMode();
+            final EnergyManager.Mode mode=energyMode();final boolean uncapped=uncappedEnergyHypothesis(),planner=energyPlanner();
             final String profile = activeProfile();
             final long generation = ++shipBattleGeneration;
             final android.content.Context context = host.getApplicationContext();
@@ -423,13 +430,14 @@ final class SimulatorController {
                     BattleSnapshotMapper.Result second = mapper.map(opponentSnapshot, "ship-B", enemyAi, enemyFlags, enemyHullHp,
                             new com.blacklotos0.pixelstarships.core.BattleShipModel.ShieldState(enemyShieldHp));
             com.blacklotos0.pixelstarships.core.ShipBattleEngine.Result battle =
-                    new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship, second.ship, seconds * 40, 80, mode);
+                    new com.blacklotos0.pixelstarships.core.ShipBattleEngine().simulate(first.ship, second.ship, seconds * 40, 80, mode,uncapped,planner);
             chartResult=battle;
             StringBuilder report = new StringBuilder("БОЙ ДВУХ КОРАБЛЕЙ\n")
                     .append("AI строк A: ").append(activeAi == null ? 0 : activeAi.length()).append("; AI строк B: ").append(enemyAi==null?0:enemyAi.length()).append("\n")
                     .append(assignments)
                     .append("Каждый отсек выполняет собственный цикл; энергия общая в пределах корабля. Это частичная модель, не игровой движок.\n")
-                    .append(energyModeLabel(mode)).append("\nБез общего лимита 50 Power. Начальная выделенная мощность в модели начинается с нуля.\n")
+                    .append(energyModeLabel(mode,uncapped)).append(planner?"\nAI-координатор: включён. Подгоняет запросы к известному бюджету, не изменяет сохранённые AI; результат — модель стратегии.":"\nAI-координатор: выключен.")
+                    .append("\nНачальная выделенная мощность в модели начинается с нуля.\n")
                     .append("Armor formula: ").append(useArmor
                             ? "community approximation enabled (not official)" : "disabled; armored System Damage may remain unresolved").append("\n")
                     .append("Shield regeneration: не моделируется; используется введённый current Shield HP.\n")
@@ -481,19 +489,22 @@ final class SimulatorController {
 
     private static void appendRoomMetrics(StringBuilder report,String side,ShipBattleEngine.ShipMetrics metrics){
         report.append("\nКорабль ").append(side).append(": энергия-тиков ").append(metric(metrics.allocatedPowerTicks))
-            .append("; тики дефицита ").append(metrics.deficitTicks).append("; неизвестный бюджет ").append(metrics.unknownBudgetTicks).append("\n");
+            .append("; тики дефицита исходного AI ").append(metrics.deficitTicks)
+            .append("; после координации ").append(metrics.plannedDeficitTicks).append("; аварийные сокращения (тики) ").append(metrics.emergencyTicks).append("; неизвестный бюджет ").append(metrics.unknownBudgetTicks).append("\n");
         if(!metrics.energyTimeline.isEmpty()){
             EnergyManager.Sample last=metrics.energyTimeline.get(metrics.energyTimeline.size()-1);
-            report.append("Последний тик: генерация ").append(metric(last.generation)).append(", запрос ").append(metric(last.demand))
+            report.append("Последний тик: доступная генерация ").append(metric(last.generation)).append(", запрос ").append(metric(last.demand))
+                .append(", после AI-координатора ").append(metric(last.plannedDemand))
                 .append(", выделено ").append(metric(last.allocated)).append(", свободно ").append(metric(last.free))
-                .append(", дефицит ").append(metric(last.deficit)).append("\n");
+                .append(", дефицит исходный/после координации ").append(metric(last.deficit)).append("/").append(metric(last.plannedDeficit)).append("\n");
         }
         for(ShipBattleEngine.RoomMetrics r:metrics.rooms){
             if(r.aiRows==0&&r.powerStarved==0&&r.requestedPower==null)continue;
             report.append(side).append(" / ").append(r.label).append(" | AI: ").append(r.aiRows).append(" строк, выполнялись ").append(r.executed)
                 .append(", пропущены ").append(r.skipped).append(", неизвестные/неподдержанные ").append(r.unknown)
-                .append("; нехватка энергии ").append(r.powerStarved).append("; запрос/выделено ").append(metric(r.requestedPower))
-                .append("/").append(metric(r.allocatedPower)).append("; HP ").append(metric(r.remainingHp)).append("\n");
+                .append("; нехватка энергии ").append(r.powerStarved).append("; запрос/план/выделено ").append(metric(r.requestedPower))
+                .append("/").append(metric(r.plannedPower)).append("/").append(metric(r.allocatedPower))
+                .append(r.emergencyCut?" [АВАРИЙНО: возможна потеря готовности/эффективности]":"").append("; HP ").append(metric(r.remainingHp)).append("\n");
         }
         if(metrics.energyAdvice!=null){
             report.append("Предложение по экономии (не применяется автоматически):\n");
@@ -506,7 +517,7 @@ final class SimulatorController {
         LinearLayout layout=new LinearLayout(host);layout.setOrientation(LinearLayout.VERTICAL);
         int pad=(int)(12*host.getResources().getDisplayMetrics().density);
         layout.setPadding(pad,pad,pad,pad);
-        TextView legend=new TextView(host);legend.setText("Зелёный — генерация; оранжевый — запрос; голубой — выделено. Пробел на линии означает неизвестные данные. Точки — ограниченная выборка тиков.");
+        TextView legend=new TextView(host);legend.setText("Зелёный — доступная генерация; оранжевый — исходный запрос; фиолетовый — после AI-координатора; голубой — выделено. Пробел на линии означает неизвестные данные. Точки — ограниченная выборка тиков.");
         layout.addView(legend);
         for(ShipBattleEngine.ShipMetrics metrics:new ShipBattleEngine.ShipMetrics[]{result.attackerMetrics,result.defenderMetrics}){
             TextView title=new TextView(host);title.setText("Корабль "+(metrics==result.attackerMetrics?"A":"B"));layout.addView(title);
@@ -525,15 +536,15 @@ final class SimulatorController {
             super.onDraw(canvas);
             float density=getResources().getDisplayMetrics().density,left=34*density,right=getWidth()-8*density,top=12*density,bottom=getHeight()-25*density;
             if(right<=left||bottom<=top)return;
-            long max=1;for(EnergyManager.Sample p:samples)for(Long value:new Long[]{p.generation,p.demand,p.allocated})if(value!=null)max=Math.max(max,value);
+            long max=1;for(EnergyManager.Sample p:samples)for(Long value:new Long[]{p.generation,p.demand,p.plannedDemand,p.allocated})if(value!=null)max=Math.max(max,value);
             int last=samples.isEmpty()?0:samples.get(samples.size()-1).tick;
             paint.setColor(0xff8d9aac);paint.setStrokeWidth(density);canvas.drawLine(left,top,left,bottom,paint);canvas.drawLine(left,bottom,right,bottom,paint);
             paint.setTextSize(10*density);canvas.drawText("0",2*density,bottom,paint);canvas.drawText(Long.toString(max),2*density,top+9*density,paint);canvas.drawText("t="+last,left,bottom+14*density,paint);
-            int[] colors={0xff52c98b,0xffefad54,0xff4dc8f0};
-            for(int i=0;i<3;i++){
+            int[] colors={0xff52c98b,0xffefad54,0xffbd89f7,0xff4dc8f0};
+            for(int i=0;i<4;i++){
                 paint.setColor(colors[i]);paint.setStrokeWidth(2*density);boolean prev=false;float px=0,py=0;
                 for(EnergyManager.Sample p:samples){
-                    Long v=i==0?p.generation:i==1?p.demand:p.allocated;
+                    Long v=i==0?p.generation:i==1?p.demand:i==2?p.plannedDemand:p.allocated;
                     if(v==null){prev=false;continue;}
                     float x=left+(right-left)*(float)p.tick/Math.max(1,last),y=bottom-(bottom-top)*(float)((double)v/max);
                     if(prev)canvas.drawLine(px,py,x,y,paint);else canvas.drawCircle(x,y,2*density,paint);
