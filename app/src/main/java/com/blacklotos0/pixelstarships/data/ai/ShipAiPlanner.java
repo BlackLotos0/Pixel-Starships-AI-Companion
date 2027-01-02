@@ -127,6 +127,18 @@ public final class ShipAiPlanner {
         for(String[] c:conditionSet)if(allowed(c,conditions,researched))availableConditions.add(c);
         for(String[] a:actionSet)if(allowed(a,actions,researched))availableActions.add(a);
         JSONArray raw=new JSONArray();
+        // The owner's reactive anti-boarding pair is a candidate, not an automatic
+        // game retarget. Android facilities get the exact ship-level activation pair.
+        BoardingAiRules.Role boarding=purpose==Purpose.TARGET?BoardingAiRules.Role.WATCH_TELEPORT:
+            purpose==Purpose.POWER&&com.blacklotos0.pixelstarships.core.EnergyManager.androidFacility(room.name)?BoardingAiRules.Role.ANDROID_SUPPORT:null;
+        if(boarding!=null){
+            try{
+                JSONObject row=BoardingAiRules.candidate(boarding,conditions,actions,researched);
+                row.put("room_name",room.name).put("room_level",room.level);
+                if(!room.instanceId.isEmpty())row.put("room_layout_id",room.layoutId).put("room_instance_id",room.instanceId);
+                raw.put(row);
+            }catch(IllegalArgumentException missingOrLocked){/* Do not propose unverified/still locked pair. */}
+        }
         // Round-robin includes each supported condition and action before exhausting the cap.
         combinations:for(int offset=0;offset<availableActions.size();offset++)for(int i=0;i<availableConditions.size();i++){
             String[] c=availableConditions.get(i),a=availableActions.get((i+offset)%availableActions.size());

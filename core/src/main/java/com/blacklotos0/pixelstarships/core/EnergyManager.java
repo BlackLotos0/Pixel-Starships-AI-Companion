@@ -84,6 +84,42 @@ public final class EnergyManager {
             this.power=power;this.priority=priority;this.defensiveSystem=defensiveSystem;this.protectedSystem=protectedSystem||defensiveSystem;this.strategicSystem=strategicSystem;
         }
     }
+    /** Explicit initial boarding observation, never inferred from an enemy's assigned target. */
+    public enum BoardingThreat { UNKNOWN, CLEAR, TARGET_ONLY, TELEPORT_OCCUPIED, ABOARD }
+    public static final class BoardingObservation {
+        public final BoardingThreat threat;
+        public final String observedRoomId;
+        public BoardingObservation(BoardingThreat threat,String observedRoomId){
+            this.threat=Objects.requireNonNull(threat);this.observedRoomId=observedRoomId==null?"":observedRoomId;
+            if(threat!=BoardingThreat.ABOARD&&!this.observedRoomId.isEmpty())throw new IllegalArgumentException("Arrival room requires boarders on ship");
+        }
+        public Boolean shipEnemyCrew(){
+            if(threat==BoardingThreat.ABOARD)return true;
+            if(threat==BoardingThreat.CLEAR||threat==BoardingThreat.TELEPORT_OCCUPIED)return false;
+            return null;
+        }
+        public Boolean roomEnemyCrew(String id){
+            if(Boolean.FALSE.equals(shipEnemyCrew()))return false;
+            if(threat==BoardingThreat.ABOARD&&!observedRoomId.isEmpty()&&observedRoomId.equals(id))return true;
+            return null;
+        }
+        public boolean confirmedThreat(){return threat==BoardingThreat.ABOARD||threat==BoardingThreat.TELEPORT_OCCUPIED;}
+    }
+    public static boolean androidFacility(String label){
+        if(label==null)return false;String n=label.trim().toLowerCase(Locale.ROOT);
+        return n.equals("android room")||n.equals("small android room")||n.equals("android studio");
+    }
+    public static boolean antiTeleportFacility(String label){
+        if(label==null)return false;String n=label.trim().toLowerCase(Locale.ROOT).replace('-',' ');
+        return n.equals("teleport repulsor")||n.contains("anti teleport");
+    }
+    /** Heuristic ordering for defensive positioning only, never an observed crew location. */
+    public static int boardingRisk(String label,boolean generator){
+        String n=label==null?"":label.toLowerCase(Locale.ROOT);
+        if(generator||n.contains("reactor")||n.contains("coal factory"))return 3;
+        if(primaryDefence(label))return 2;
+        return 1;
+    }
     /** Default owner strategy: primary defence is shield, engine, anti-craft/missile and anti-teleport. */
     public static boolean primaryDefence(String label){
         if(label==null)return false;

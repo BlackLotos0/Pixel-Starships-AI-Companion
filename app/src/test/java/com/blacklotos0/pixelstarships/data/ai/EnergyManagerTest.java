@@ -265,6 +265,48 @@ public class EnergyManagerTest {
         assertEquals(.525,ShipBattleEngine.MissileEvasion.RELATIVE_5.chance(.5,1),1e-9);
         assertEquals(.53,ShipBattleEngine.MissileEvasion.RELATIVE_6.chance(.5,1),1e-9);
     }
+    @Test public void boardingPresenceActivatesAndroidAndExactReactiveTeleportFocus(){
+        BattleShipModel.Room android=load("Android Room",0,20,3);
+        BattleShipModel.Room shield=load("Shield Capacitor",5,1,5);
+        BattleShipModel.Room attack=room("focus",1,5,null,10,10,1,null,
+            Collections.singletonList(new BattleShipModel.AiRow(0,1,"C264","A095")));
+        BattleShipModel a=ship("A",Arrays.asList(reactor(10,10,10),android,shield,attack));
+        BattleShipModel b=ship("B",Arrays.asList(reactor(5,10,10),load("Teleport",0,5,2)));
+        ShipBattleEngine engine=new ShipBattleEngine();
+        EnergyManager.BoardingObservation arrived=new EnergyManager.BoardingObservation(EnergyManager.BoardingThreat.ABOARD,"Shield Capacitor");
+        EnergyManager.BoardingObservation clear=new EnergyManager.BoardingObservation(EnergyManager.BoardingThreat.CLEAR,"");
+        ShipBattleEngine.Result board=engine.simulate(a,b,1,100,EnergyManager.Mode.STRICT,false,true,EnergyManager.Strategy.PRIORITY,
+            EnergyManager.Strategy.PRIORITY,ShipBattleEngine.MissileEvasion.UNKNOWN,arrived,clear);
+        assertEquals(Integer.valueOf(3),board.attackerMetrics.rooms.get(1).plannedPower);
+        assertEquals(Long.valueOf(6),last(board).demand);assertEquals(Long.valueOf(9),last(board).plannedDemand);
+        assertTrue(board.events.stream().anyMatch(e->e.type==ShipBattleEngine.EventType.AI_ROW_EXECUTED&&e.message.contains("unique enemy teleport")));
+        assertEquals("Shield Capacitor",board.attackerMetrics.observedBoardingRoom);
+        assertEquals("generator",board.attackerMetrics.boardingRiskRooms.get(0));
+        assertEquals(Boolean.TRUE,arrived.roomEnemyCrew("Shield Capacitor"));assertNull(arrived.roomEnemyCrew("focus"));
+        EnergyManager.BoardingObservation targeting=new EnergyManager.BoardingObservation(EnergyManager.BoardingThreat.TARGET_ONLY,"");
+        ShipBattleEngine.Result no=engine.simulate(a,b,1,100,EnergyManager.Mode.STRICT,false,true,EnergyManager.Strategy.PRIORITY,
+            EnergyManager.Strategy.PRIORITY,ShipBattleEngine.MissileEvasion.UNKNOWN,targeting,clear);
+        assertEquals(Integer.valueOf(0),no.attackerMetrics.rooms.get(1).plannedPower);
+        assertNull(targeting.shipEnemyCrew());assertNull(targeting.roomEnemyCrew("Shield Capacitor"));
+        assertTrue(no.events.stream().noneMatch(e->e.type==ShipBattleEngine.EventType.AI_ROW_EXECUTED&&e.message.contains("unique enemy teleport")));
+        ShipBattleEngine.Result absent=engine.simulate(a,b,1,100,EnergyManager.Mode.STRICT,false,true,EnergyManager.Strategy.PRIORITY,
+            EnergyManager.Strategy.PRIORITY,ShipBattleEngine.MissileEvasion.UNKNOWN,clear,clear);
+        assertTrue(absent.events.stream().anyMatch(e->e.type==ShipBattleEngine.EventType.AI_ROW_SKIPPED));
+    }
+    @Test public void boardingCandidatesAreCatalogueAndResearchChecked()throws Exception{
+        java.util.Map<String,org.json.JSONObject> conditions=new java.util.LinkedHashMap<>(),actions=new java.util.LinkedHashMap<>();
+        conditions.put("ship",new org.json.JSONObject().put("id","C264").put("name_en","Your Ship Has Enemy Crew").put("required_research_ru","Python 3.x"));
+        conditions.put("room",new org.json.JSONObject().put("id","C373").put("name_en","Friendly Room Has Enemy Crew").put("required_research_ru","Python"));
+        actions.put("max",new org.json.JSONObject().put("id","A035").put("name_en","Set Maximum Power").put("required_research_ru","-"));
+        actions.put("teleport",new org.json.JSONObject().put("id","A095").put("name_en","Target Enemy Teleport Room").put("required_research_ru","Python"));
+        actions.put("room",new org.json.JSONObject().put("id","A008").put("name_en","Target Condition Room").put("required_research_ru","-"));
+        Set<String> researched=new HashSet<>(Arrays.asList("Python","Python 3.x"));
+        assertEquals("A095",BoardingAiRules.candidate(BoardingAiRules.Role.WATCH_TELEPORT,conditions,actions,researched).getString("action_code"));
+        assertEquals("A035",BoardingAiRules.candidate(BoardingAiRules.Role.ANDROID_SUPPORT,conditions,actions,researched).getString("action_code"));
+        assertEquals("C373",BoardingAiRules.candidate(BoardingAiRules.Role.ANTI_BOARDER_CREW,conditions,actions,researched).getString("condition_code"));
+        try{BoardingAiRules.candidate(BoardingAiRules.Role.WATCH_TELEPORT,conditions,actions,Collections.emptySet());fail("Locked research");}
+        catch(IllegalArgumentException expected){}
+    }
     @Test public void advisorSavesCoolingAndReadyBeforeSpreadingChargingCuts(){
         List<EnergyManager.Request> req=Arrays.asList(
             new EnergyManager.Request("shield",3,1,EnergyManager.State.UNKNOWN,true),

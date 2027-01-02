@@ -9,6 +9,7 @@ import android.view.View;
 import com.blacklotos0.pixelstarships.core.CrewDesign;
 import com.blacklotos0.pixelstarships.data.ai.AiScenarioTools;
 import com.blacklotos0.pixelstarships.data.ai.CrewAiStore;
+import com.blacklotos0.pixelstarships.data.ai.BoardingAiRules;
 import java.util.*;
 import java.util.function.Supplier;
 import org.json.*;
@@ -67,6 +68,14 @@ final class CrewAiWorkbench {
         rerender[0]=render;
         root.addView(rows);
         button(root,"Добавить строку",()->{if(draft.size()>=AiScenarioTools.MAX_IMPORT_ROWS)throw new IllegalArgumentException("Лимит редактора 50 строк");pair(p,next->{draft.add(next);render.run();});});
+        button(root,"Добавить правило антиабордажника",()->{
+            requireProfile(p);
+            if(draft.size()>=AiScenarioTools.MAX_IMPORT_ROWS)throw new IllegalArgumentException("Лимит редактора 50 строк");
+            JSONObject row=BoardingAiRules.candidate(BoardingAiRules.Role.ANTI_BOARDER_CREW,conditions.get(),actions.get(),research.get());
+            for(JSONObject item:draft)if(row.optString("condition_code").equals(item.optString("condition_code"))&&
+                row.optString("action_code").equals(item.optString("action_code")))return;
+            draft.add(row);render.run();
+        });
         button(root,"Сохранить порядок",()->{requireProfile(p);JSONArray output=new JSONArray();for(JSONObject row:draft)output.put(row);store.replaceRows(p,member.instanceId,output,conditions.get(),actions.get(),research.get());dialog.dismiss();show(selected);});
         button(root,"Переименовать экземпляр",()->name("Имя экземпляра",member.alias,alias->{requireProfile(p);store.rename(p,member.instanceId,alias);dialog.dismiss();show(selected);}));
         button(root,"Удалить экземпляр",()->new AlertDialog.Builder(activity).setTitle("Удалить "+member.alias+"?").setMessage("Будут удалены локальные строки ИИ этого экземпляра.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->run(()->{requireProfile(p);store.remove(p,member.instanceId);dialog.dismiss();show(selected);})).show());
